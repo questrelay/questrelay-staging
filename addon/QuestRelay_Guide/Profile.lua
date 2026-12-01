@@ -1,0 +1,680 @@
+-- Quest Relay guide addon: character profile export.
+-- The app reads QuestRelayProfileJSON from SavedVariables.
+
+local RACE_IDS = {
+  Human = 1, Orc = 2, Dwarf = 3, ["Night Elf"] = 4, Undead = 5,
+  Tauren = 6, Gnome = 7, Troll = 8,
+  ["High Order Skyborne"] = 95, ["Windshaper Skyborne"] = 96,
+}
+
+local CLASS_IDS = {
+  WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5,
+  SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11,
+}
+
+local PROFESSION_NAMES = {
+  alchemy = true, blacksmithing = true, enchanting = true, engineering = true,
+  herbalism = true, inscription = true, jewelcrafting = true, leatherworking = true,
+  mining = true, skinning = true, tailoring = true, cooking = true, fishing = true,
+  ["first aid"] = true,
+}
+
+local function jsonString(value)
+  if value == nil then return "null" end
+  value = tostring(value)
+  value = value:gsub("\\", "\\\\")
+  value = value:gsub('"', '\\"')
+  value = value:gsub("\n", "\\n")
+  value = value:gsub("\r", "\\r")
+  value = value:gsub("\t", "\\t")
+  value = value:gsub("[%z\1-\31]", function(c)
+    return string.format("\\u%04x", string.byte(c))
+  end)
+  return '"' .. value .. '"'
+end
+
+function QuestRelay:RaceID()
+  local race, file, raceID = UnitRace("player")
+  if raceID and raceID > 0 then return raceID end
+  if RACE_IDS[race] then return RACE_IDS[race] end
+  if file == "Skyborne" and UnitFactionGroup then
+    local side = UnitFactionGroup("player")
+    if side == "Alliance" then return 95 end
+    if side == "Horde" then return 96 end
+  end
+  return 0
+end
+
+function QuestRelay:ClassID()
+  local _, classFile, classID = UnitClass("player")
+  return classID or CLASS_IDS[classFile] or 0
+end
+
+function QuestRelay:CompletedQuestIds()
+  local out = {}
+  local seen = {}
+
+  local function add(id)
+    id = tonumber(id)
+    if id and id > 0 and not seen[id] then
+      seen[id] = true
+      out[#out + 1] = id
+    end
+  end
+
+  -- Forever and retail expose the whole history as a list of quest IDs. This is the
+  -- only way to know about quests finished before the addon was installed.
+  if C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs then
+    local ok, ids = pcall(C_QuestLog.GetAllCompletedQuestIDs)
+    if ok and type(ids) == "table" then
+      for key, value in pairs(ids) do
+        if type(value) == "number" then add(value)
+        elseif value and type(key) == "number" then add(key) end
+      end
+    end
+  end
+
+  -- Classic Era fills a table keyed by quest ID; some builds return the table instead.
+  if #out == 0 and GetQuestsCompleted then
+    local filled = {}
+    local ok = pcall(GetQuestsCompleted, filled)
+    if ok then
+      for id, done in pairs(filled) do
+        if done then add(id) end
+      end
+    end
+    if #out == 0 then
+      local ok2, value = pcall(GetQuestsCompleted)
+      if ok2 and type(value) == "table" then
+        for id, done in pairs(value) do
+          if done then add(id) end
+        end
+      end
+    end
+  end
+
+  -- The old account-wide fallback has no ownership information.
+  local key = self:CharacterKey()
+  local observed = key and QuestRelayDB.completedQuestsByCharacter and QuestRelayDB.completedQuestsByCharacter[key]
+  for id in pairs(observed or {}) do
+    add(id)
+  end
+
+  table.sort(out)
+  return out
+end
+
+local function questTimeLeft(questId, index)
+  if questId and C_QuestLog and C_QuestLog.GetTimeAllowed then
+    local total, elapsed = C_QuestLog.GetTimeAllowed(questId)
+    if type(total) == "number" and total > 0 and type(elapsed) == "number" then
+      return math.max(0, math.floor(total - elapsed))
+    end
+  end
+  if GetQuestLogTimeLeft then
+    local seconds = GetQuestLogTimeLeft(index)
+    if type(seconds) == "number" and seconds > 0 then return math.floor(seconds) end
+  end
+end
+
+function QuestRelay:QuestLog()
+  local out = {}
+  for index = 1, self:QuestLogCount() do
+    local info = self:QuestLogInfo(index)
+    if info and not info.isHeader and info.title then
+      local title = info.title
+      local questId = info.questID
+      local failed = self:QuestFailed(info)
+      local objectives = {}
+      for _, objective in ipairs(self:QuestObjectives(questId, index)) do
+        objectives[#objectives + 1] = { text = objective.text, done = objective.done }
+      end
+      out[#out + 1] = {
+        title = title,
+        questId = questId,
+        failed = failed or nil,
+        readyForTurnIn = self:QuestReadyForTurnIn(questId, info),
+        timeLeftSeconds = questTimeLeft(questId, index),
+        objectives = objectives,
+      }
+    end
+  end
+  return out
+end
+
+function QuestRelay:Professions()
+  local out = {}
+  local seen = {}
+  local function add(name, rank, maxRank)
+    if type(name) ~= "string" or name == "" then return end
+    local key = name:lower()
+    if seen[key] then return end
+    seen[key] = true
+    out[#out + 1] = { id = 0, name = name, skill = tonumber(rank) or 0, max = tonumber(maxRank) or 0 }
+  end
+
+  -- Forever returns the profession indices as several values, not a table. The
+  -- table constructor keeps all of them; some clients return a table instead.
+  if GetProfessions and GetProfessionInfo then
+    local ok, list = pcall(function() return { GetProfessions() } end)
+    if ok and type(list) == "table" then
+      if #list == 1 and type(list[1]) == "table" then list = list[1] end
+      for _, index in pairs(list) do
+        if index ~= nil then
+          local infoOk, name, _, rank, maxRank = pcall(GetProfessionInfo, index)
+          if infoOk then add(name, rank, maxRank) end
+        end
+      end
+      if #out > 0 then return out end
+    end
+  end
+
+  -- Older clients only expose the skill lines. Collapsed headers hide their
+  -- children from the scan, so expand them first (as the skills UI does).
+  if GetNumSkillLines and GetSkillLineInfo and ExpandSkillHeader then
+    local okCount, count = pcall(GetNumSkillLines)
+    count = okCount and tonumber(count) or 0
+    for index = count, 1, -1 do
+      local okRow, _, isHeader = pcall(GetSkillLineInfo, index)
+      if okRow and isHeader then pcall(ExpandSkillHeader, index) end
+    end
+  end
+  if GetNumSkillLines and GetSkillLineInfo then
+    local ok, count = pcall(GetNumSkillLines)
+    count = ok and tonumber(count) or 0
+    -- Match by the skills pane's own grouping when possible. That keeps the
+    -- scan working even if a profession's localized name differs.
+    local professionHeader = _G.PROFESSIONS or "Professions"
+    local secondaryHeader = _G.SECONDARY_SKILLS or "Secondary Skills"
+    local category
+    for index = 1, count do
+      local infoOk, name, isHeader, _, rank, _, _, maxRank = pcall(GetSkillLineInfo, index)
+      local key = type(name) == "string" and name:lower() or nil
+      if infoOk then
+        if isHeader then
+          category = name
+        elseif key and (category == professionHeader or category == secondaryHeader or PROFESSION_NAMES[key]) then
+          add(name, rank, maxRank)
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Saved so a failed export can be inspected from the app or the log.
+function QuestRelay:SkillDebug()
+  local out = { api = {}, lines = {}, professions = {} }
+  if GetProfessions then
+    local ok, a, b, c, d, e, f = pcall(GetProfessions)
+    out.api.professionsOk = ok and true or false
+    out.api.professionsValues = { tostring(a), tostring(b), tostring(c), tostring(d), tostring(e), tostring(f) }
+  else
+    out.api.professionsOk = false
+  end
+  if GetNumSkillLines and GetSkillLineInfo then
+    local ok, count = pcall(GetNumSkillLines)
+    count = ok and tonumber(count) or 0
+    out.api.skillLineCount = count
+    for index = 1, count do
+      local rowOk, name, isHeader, isExpanded, rank, _, _, maxRank = pcall(GetSkillLineInfo, index)
+      out.lines[#out.lines + 1] = {
+        index = index,
+        ok = rowOk and true or false,
+        name = tostring(name),
+        header = isHeader and true or false,
+        expanded = isExpanded and true or false,
+        rank = tostring(rank),
+        max = tostring(maxRank),
+      }
+    end
+  else
+    out.api.skillLineCount = 0
+  end
+  out.professions = self:Professions()
+  return out
+end
+
+-- The reputation pane's rows. Forever exposes C_Reputation; older clients only the
+-- globals. Collapsed headers hide their factions, so they are opened for the read and
+-- closed again unless the player has the pane open.
+function QuestRelay:Reputations()
+  local out = {}
+  local countFn, rowFn, expandFn, collapseFn
+  if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
+    countFn = function() return C_Reputation.GetNumFactions() end
+    rowFn = function(index)
+      local ok, data = pcall(C_Reputation.GetFactionDataByIndex, index)
+      if not ok or type(data) ~= "table" then return nil end
+      return {
+        id = data.factionID,
+        name = data.name,
+        standing = data.reaction,
+        value = data.currentStanding,
+        min = data.currentReactionThreshold,
+        max = data.nextReactionThreshold,
+        atWar = data.atWar,
+        header = data.isHeader,
+        hasRep = data.isHeaderWithRep,
+        collapsed = data.isCollapsed,
+      }
+    end
+    expandFn = C_Reputation.ExpandFactionHeader
+    collapseFn = C_Reputation.CollapseFactionHeader
+  elseif GetNumFactions and GetFactionInfo then
+    countFn = function() return GetNumFactions() end
+    rowFn = function(index)
+      local ok, name, _, standing, barMin, barMax, barValue, atWar, _, header, collapsed, hasRep, _, _, id = pcall(GetFactionInfo, index)
+      if not ok or not id then return nil end
+      return {
+        id = id,
+        name = name,
+        standing = standing,
+        value = barValue,
+        min = barMin,
+        max = barMax,
+        atWar = atWar,
+        header = header,
+        hasRep = hasRep,
+        collapsed = collapsed,
+      }
+    end
+    expandFn = ExpandFactionHeader
+    collapseFn = CollapseFactionHeader
+  end
+  if not countFn then return out end
+
+  local function factionCount()
+    local ok, value = pcall(countFn)
+    return ok and tonumber(value) or 0
+  end
+
+  local panelOpen = _G.ReputationFrame and _G.ReputationFrame:IsVisible()
+  local opened = {}
+  if expandFn and collapseFn and not panelOpen then
+    -- Opening a header changes the row count, so restart the scan after each one.
+    for _ = 1, 20 do
+      local count = factionCount()
+      local expanded = false
+      for index = 1, count do
+        local row = rowFn(index)
+        if row and row.header and row.collapsed then
+          local ok = pcall(expandFn, index)
+          if ok then
+            opened[#opened + 1] = row.name or index
+            expanded = true
+            break
+          end
+        end
+      end
+      if not expanded then break end
+    end
+  end
+
+  local count = factionCount()
+  for index = 1, count do
+    local row = rowFn(index)
+    if row and row.id and (not row.header or row.hasRep) then
+      out[#out + 1] = {
+        id = row.id,
+        name = row.name or ("Faction " .. tostring(row.id)),
+        standing = math.max(1, math.min(8, math.floor(tonumber(row.standing) or 4))),
+        value = math.floor(tonumber(row.value) or 0),
+        min = math.floor(tonumber(row.min) or 0),
+        max = math.floor(tonumber(row.max) or 0),
+        atWar = row.atWar and true or false,
+      }
+    end
+  end
+
+  if collapseFn and not panelOpen then
+    for openedIndex = #opened, 1, -1 do
+      local want = opened[openedIndex]
+      local total = factionCount()
+      for index = total, 1, -1 do
+        local row = rowFn(index)
+        if row and row.header and not row.collapsed and row.name == want then
+          pcall(collapseFn, index)
+          break
+        end
+      end
+    end
+  end
+
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
+-- The player unit is not populated on the loading and logout screens: UnitLevel reports
+-- 1, XP reports 0/0 and the map position is 0,0. Writing a profile then would replace a
+-- good one with a level 1 character, so only build it when the unit looks real.
+function QuestRelay:PlayerReady()
+  if UnitExists and not UnitExists("player") then return false end
+  local name = UnitName and UnitName("player")
+  if not name or name == "" then return false end
+  local level = UnitLevel and UnitLevel("player") or 0
+  if not level or level < 1 then return false end
+  if level < 60 then
+    local xpMax = UnitXPMax and UnitXPMax("player") or 0
+    if not xpMax or xpMax <= 0 then return false end
+  end
+  return true
+end
+
+-- Only the backpack and equipped bags travel with the character. An unreadable
+-- slot invalidates the snapshot so a loading screen cannot look like empty bags.
+function QuestRelay:BagItems(countsOnly)
+  local slots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
+  local modern = C_Container and C_Container.GetContainerItemInfo
+  if not slots or (not modern and not GetContainerItemInfo) then return nil end
+  local items = {}
+  local getFree = C_Container and C_Container.GetContainerNumFreeSlots or GetContainerNumFreeSlots
+  local freeSlots = not countsOnly and getFree and 0 or nil
+  for bag = 0, NUM_BAG_SLOTS or 4 do
+    local count = slots(bag)
+    if not count or (bag == 0 and count == 0) then return nil end
+    if freeSlots and count > 0 then
+      local ok, free, family = pcall(getFree, bag)
+      if not ok or type(free) ~= "number" or free < 0 or free > count or (bag ~= 0 and type(family) ~= "number") then
+        freeSlots = nil
+      elseif bag == 0 or family == 0 then
+        freeSlots = freeSlots + free
+      end
+    end
+    for slot = 1, count do
+      local id, amount
+      if modern then
+        local info = modern(bag, slot)
+        if info then
+          id, amount = info.itemID or tonumber((info.hyperlink or ""):match("item:(%d+)")), info.stackCount
+          if not id or not amount or amount < 1 then return nil end
+        end
+      else
+        local texture, quantity, _, _, _, _, link = GetContainerItemInfo(bag, slot)
+        if texture then
+          id = GetContainerItemID and GetContainerItemID(bag, slot) or tonumber((link or ""):match("item:(%d+)"))
+          amount = quantity
+          if not id or not amount or amount < 1 then return nil end
+        end
+      end
+      if id then items[id] = (items[id] or 0) + amount end
+    end
+  end
+  if countsOnly then return items end
+  local stackSizes = {}
+  local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+  if info then
+    for id in pairs(items) do
+      local ok, _, _, _, _, _, _, _, maxStack = pcall(info, id)
+      if ok and type(maxStack) == "number" and maxStack > 0 then stackSizes[id] = maxStack end
+    end
+  end
+  return items, freeSlots, next(stackSizes) and stackSizes or nil
+end
+
+-- The total-item API also includes equipped gear. Only items in carried
+-- container slots can complete a shopping instruction or an item hand-in.
+function QuestRelay:BagItemCount(itemId)
+  local now = GetTime and GetTime()
+  if not now or self.bagCountTime ~= now then
+    local ok, items = pcall(self.BagItems, self, true)
+    self.bagCounts = ok and items or nil
+    self.bagCountTime = now
+  end
+  if self.bagCounts then return self.bagCounts[itemId] or 0 end
+end
+
+function QuestRelay:FlightKnowledge()
+  local key = self:CharacterKey()
+  local observed = key and QuestRelayDB and QuestRelayDB.flightPointsByCharacter and QuestRelayDB.flightPointsByCharacter[key]
+  if not observed or not next(observed) then return nil end
+  local known, unavailable = {}, {}
+  for point, learned in pairs(observed) do
+    local list = learned and known or unavailable
+    list[#list + 1] = point
+  end
+  local function order(a, b)
+    if type(a) == type(b) then return a < b end
+    return type(a) == "number"
+  end
+  table.sort(known, order)
+  table.sort(unavailable, order)
+  local pairsFrom = {}
+  for from, stops in pairs(QuestRelayDB.flightConnectionsByCharacter and QuestRelayDB.flightConnectionsByCharacter[key] or {}) do
+    for to in pairs(stops) do pairsFrom[#pairsFrom + 1] = { from, to } end
+  end
+  table.sort(pairsFrom, function(a, b)
+    if a[1] == b[1] then return order(a[2], b[2]) end
+    return order(a[1], b[1])
+  end)
+  return { known = known, unavailable = unavailable, unavailableFrom = pairsFrom }
+end
+
+local function probeSpell(check, id)
+  if not check then return nil end
+  local ok, value = pcall(check, id)
+  if ok and type(value) == "boolean" then return value end
+end
+
+function QuestRelay:QuestSpellKnown(id)
+  local modern = probeSpell(C_SpellBook and C_SpellBook.IsSpellKnown, id)
+  local player = probeSpell(IsPlayerSpell, id)
+  local legacy = probeSpell(IsSpellKnown, id)
+  if modern or player or legacy then return true end
+  if modern ~= nil or player ~= nil or legacy ~= nil then return false end
+end
+
+function QuestRelay:KnownQuestSpells()
+  local spells, checked = {}, {}
+  for _, id in ipairs(self.QuestGateSpells or {}) do
+    local known = self:QuestSpellKnown(id)
+    if known then spells[#spells + 1] = id end
+    if known ~= nil then checked[#checked + 1] = id end
+  end
+  return #spells > 0 and spells or nil, #checked > 0 and checked or nil
+end
+
+function QuestRelay:HearthCooldownSeconds()
+  local cooldown = C_Container and C_Container.GetItemCooldown or GetItemCooldown
+  if not cooldown or not GetTime then return nil end
+  local ok, start, duration, enabled = pcall(cooldown, 6948)
+  if not ok or type(start) ~= "number" or type(duration) ~= "number" or enabled == 0 then return nil end
+  return math.max(0, math.ceil(start + duration - GetTime()))
+end
+
+function QuestRelay:BuildProfile()
+  local zoneName, x, y = self:PlayerPos()
+  local level = UnitLevel("player") or 1
+  local xp = UnitXP and UnitXP("player") or 0
+  local xpMax = UnitXPMax and UnitXPMax("player") or 0
+  local rested = GetXPExhaustion and GetXPExhaustion() or 0
+  local hearth = GetBindLocation and GetBindLocation() or nil
+  -- A reputation API that misbehaves must not stop the rest of the profile from being
+  -- written; the app simply shows no standings until the next sync.
+  local okReputations, reputations = pcall(function() return self:Reputations() end)
+  if not okReputations or type(reputations) ~= "table" then reputations = {} end
+  local bagsOk, bagItems, bagFreeSlots, bagStackSizes = pcall(self.BagItems, self)
+  local knownSpells, checkedSpells = self:KnownQuestSpells()
+  local profile = {
+    name = UnitName("player") or "Character",
+    realm = GetRealmName and GetRealmName() or nil,
+    race = self:RaceID(),
+    class = self:ClassID(),
+    level = level,
+    xp = xp,
+    xpMax = xpMax,
+    rested = rested,
+    hearth = hearth,
+    moneyCopper = GetMoney and GetMoney() or nil,
+    hearthCooldownSeconds = self:HearthCooldownSeconds(),
+    flightPoints = self:FlightKnowledge(),
+    zone = nil,
+    x = x,
+    y = y,
+    questsDone = self:CompletedQuestIds(),
+    knownSpells = knownSpells,
+    checkedSpells = checkedSpells,
+    questLog = self:QuestLog(),
+    professions = self:Professions(),
+    bagItems = bagsOk and bagItems or nil,
+    bagFreeSlots = bagFreeSlots,
+    bagStackSizes = bagStackSizes,
+    reputations = reputations,
+    source = "addon",
+    updatedAt = date("!%Y-%m-%dT%H:%M:%SZ"),
+  }
+  -- The app resolves the zone by name when it cannot map the client's zone ID.
+  profile.zoneName = zoneName
+  return profile
+end
+
+function QuestRelay:ProfileJSON()
+  local profile = self:BuildProfile()
+  local parts = {}
+  parts[#parts + 1] = "{"
+  parts[#parts + 1] = '"name":' .. jsonString(profile.name) .. ","
+  parts[#parts + 1] = '"realm":' .. jsonString(profile.realm) .. ","
+  parts[#parts + 1] = '"race":' .. tostring(profile.race or 0) .. ","
+  parts[#parts + 1] = '"class":' .. tostring(profile.class or 0) .. ","
+  parts[#parts + 1] = '"level":' .. tostring(profile.level or 1) .. ","
+  parts[#parts + 1] = '"xp":' .. tostring(profile.xp or 0) .. ","
+  parts[#parts + 1] = '"xpMax":' .. tostring(profile.xpMax or 0) .. ","
+  parts[#parts + 1] = '"rested":' .. tostring(profile.rested or 0) .. ","
+  parts[#parts + 1] = '"zone":null,"zoneName":' .. jsonString(profile.zoneName) .. ","
+  -- Unknown position stays null so the app can start from the zone centre instead of
+  -- the map corner.
+  parts[#parts + 1] = '"x":' .. (profile.x and string.format("%.2f", profile.x) or "null") .. ","
+  parts[#parts + 1] = '"y":' .. (profile.y and string.format("%.2f", profile.y) or "null") .. ","
+  parts[#parts + 1] = '"hearth":' .. jsonString(profile.hearth) .. ","
+  if profile.moneyCopper ~= nil then
+    parts[#parts + 1] = '"moneyCopper":' .. tostring(profile.moneyCopper) .. ","
+  end
+  if profile.hearthCooldownSeconds ~= nil then
+    parts[#parts + 1] = '"hearthCooldownSeconds":' .. tostring(profile.hearthCooldownSeconds) .. ","
+  end
+  if profile.flightPoints then
+    local function pointList(points)
+      local values = {}
+      for i, id in ipairs(points) do values[i] = type(id) == "number" and tostring(id) or jsonString(id) end
+      return "[" .. table.concat(values, ",") .. "]"
+    end
+    parts[#parts + 1] = '"flightPoints":{"known":' .. pointList(profile.flightPoints.known)
+      .. ',"unavailable":' .. pointList(profile.flightPoints.unavailable)
+    if #profile.flightPoints.unavailableFrom > 0 then
+      local connections = {}
+      for i, pair in ipairs(profile.flightPoints.unavailableFrom) do connections[i] = pointList(pair) end
+      parts[#parts + 1] = ',"unavailableFrom":[' .. table.concat(connections, ",") .. ']'
+    end
+    parts[#parts + 1] = '},'
+  end
+  local function appendCounts(field, values)
+    if not values then return end
+    local ids = {}
+    for id in pairs(values) do ids[#ids + 1] = id end
+    table.sort(ids)
+    local counts = {}
+    for i, id in ipairs(ids) do counts[i] = '"' .. id .. '":' .. values[id] end
+    parts[#parts + 1] = '"' .. field .. '":{' .. table.concat(counts, ",") .. "},"
+  end
+  appendCounts("bagItems", profile.bagItems)
+  appendCounts("bagStackSizes", profile.bagStackSizes)
+  if profile.bagFreeSlots then parts[#parts + 1] = '"bagFreeSlots":' .. profile.bagFreeSlots .. "," end
+  if profile.knownSpells then parts[#parts + 1] = '"knownSpells":[' .. table.concat(profile.knownSpells, ",") .. "]," end
+  if profile.checkedSpells then parts[#parts + 1] = '"checkedSpells":[' .. table.concat(profile.checkedSpells, ",") .. "]," end
+
+  parts[#parts + 1] = '"questsDone":['
+  for index, id in ipairs(profile.questsDone) do
+    if index > 1 then parts[#parts + 1] = "," end
+    parts[#parts + 1] = tostring(id)
+  end
+  parts[#parts + 1] = "],"
+
+  parts[#parts + 1] = '"questLog":['
+  for index, quest in ipairs(profile.questLog) do
+    if index > 1 then parts[#parts + 1] = "," end
+    local ready = quest.readyForTurnIn
+    parts[#parts + 1] = '{"title":' .. jsonString(quest.title) .. ',"questId":' .. tostring(quest.questId or 0)
+      .. (quest.failed and ',"failed":true' or '')
+      .. (quest.timeLeftSeconds == nil and "" or ',"timeLeftSeconds":' .. tostring(quest.timeLeftSeconds))
+      .. (ready == nil and "" or ',"readyForTurnIn":' .. tostring(ready)) .. ',"objectives":['
+    for objectiveIndex, objective in ipairs(quest.objectives or {}) do
+      if objectiveIndex > 1 then parts[#parts + 1] = "," end
+      parts[#parts + 1] = '{"text":' .. jsonString(objective.text) .. ',"done":' .. (objective.done and "true" or "false") .. "}"
+    end
+    parts[#parts + 1] = "]}"
+  end
+  parts[#parts + 1] = "],"
+
+  parts[#parts + 1] = '"professions":['
+  for index, profession in ipairs(profile.professions) do
+    if index > 1 then parts[#parts + 1] = "," end
+    parts[#parts + 1] = '{"id":' .. tostring(profession.id or 0) .. ',"name":' .. jsonString(profession.name) .. ',"skill":' .. tostring(profession.skill or 0) .. ',"max":' .. tostring(profession.max or 0) .. "}"
+  end
+  parts[#parts + 1] = "],"
+
+  parts[#parts + 1] = '"reputations":['
+  for index, reputation in ipairs(profile.reputations or {}) do
+    if index > 1 then parts[#parts + 1] = "," end
+    parts[#parts + 1] = '{"id":' .. tostring(reputation.id or 0)
+      .. ',"name":' .. jsonString(reputation.name)
+      .. ',"standing":' .. tostring(reputation.standing or 4)
+      .. ',"value":' .. tostring(reputation.value or 0)
+      .. ',"min":' .. tostring(reputation.min or 0)
+      .. ',"max":' .. tostring(reputation.max or 0)
+      .. ',"atWar":' .. (reputation.atWar and "true" or "false") .. "}"
+  end
+  parts[#parts + 1] = "],"
+  parts[#parts + 1] = '"source":"addon",'
+  parts[#parts + 1] = '"updatedAt":' .. jsonString(profile.updatedAt)
+  parts[#parts + 1] = "}"
+  return table.concat(parts)
+end
+
+function QuestRelay:PrintSkillsDebug()
+  local debug = self:SkillDebug()
+  self:Print("Profession scan:")
+  self:Print("GetProfessions ok=" .. tostring(debug.api.professionsOk) .. " values=" .. table.concat(debug.api.professionsValues or {}, ", "))
+  self:Print("Skill lines: " .. tostring(debug.api.skillLineCount or 0))
+  for _, line in ipairs(debug.lines or {}) do
+    self:Print(string.format(" %d: %s%s rank=%s max=%s", line.index, line.name, line.header and " [header]" or "", line.rank, line.max))
+  end
+  self:Print("Professions(): " .. tostring(#(debug.professions or {})))
+  for _, profession in ipairs(debug.professions or {}) do
+    self:Print(" - " .. profession.name .. " " .. tostring(profession.skill) .. "/" .. tostring(profession.max))
+  end
+end
+
+function QuestRelay:UpdateProfile()
+  if not self:PlayerReady() then return end
+  local ok, value = pcall(function() return self:ProfileJSON() end)
+  if ok and value then
+    QuestRelayProfileJSON = value
+    QuestRelayProfile = { json = value }
+  end
+  local debugOk, debug = pcall(function() return self:SkillDebug() end)
+  if debugOk then QuestRelaySkillsDebug = debug end
+end
+
+function QuestRelay:PrintProfile()
+  QuestRelay:UpdateProfile()
+  local text = QuestRelayProfileJSON or ""
+  self:Print("Profile JSON follows. Copy it into the app's Addon page, or use the desktop app's automatic sync.")
+  local chunk = 220
+  for index = 1, #text, chunk do
+    DEFAULT_CHAT_FRAME:AddMessage("|cff9dc2ff" .. text:sub(index, index + chunk - 1) .. "|r")
+  end
+end
+
+function QuestRelay:CreateProfileTicker()
+  if self.ProfileTicker then return end
+  local ticker = CreateFrame("Frame")
+  ticker.elapsed = 0
+  ticker:SetScript("OnUpdate", function(self, elapsed)
+    self.elapsed = self.elapsed + elapsed
+    if self.elapsed >= 60 then
+      self.elapsed = 0
+      QuestRelay:UpdateProfile()
+    end
+  end)
+  self.ProfileTicker = ticker
+end

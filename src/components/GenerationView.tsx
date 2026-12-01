@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useApp } from "../state";
+import { confirmAction, isDesktop } from "../core/desktop";
+import type { Dataset, Guide, PlanProgress, PlanRequest } from "../core/types";
+import { optimizeRouteParallel } from "../core/parallel";
+import { scoreRoute } from "../core/planner";
+import { formatDuration, formatNumber } from "../core/guide";
+import { GenerationRoutePreview } from "./GenerationRoutePreview";
+import { RouteReputationComparison } from "./RouteReputationComparison";
+import { Button, Card, ProgressBar } from "./ui";
+import { CheckCircle2, Circle, Loader2, Pause, Play, X } from "lucide-react";
+
+export function GenerationView({
+  dataset,
+  request,
+  savedGuide,
+  onDone,
+  onCancel,
+  useLabel = "Use this route",
+  workers: workerLimit,
+  budgetMs = 120_000,
+}: {
+  dataset: Dataset;
+  request: PlanRequest;
+  savedGuide?: Guide;
+  onDone: (guide: Guide) => void;
+  onCancel: () => void;
+  useLabel?: string;
+  workers?: number;
+  budgetMs?: number;
+}) {
+  const [progress, setProgress] = useState<PlanProgress | null>(null);
+  const [best, setBest] = useState<Guide | null>(null);
+  const [runs, setRuns] = useState(0);
+  const [searching, setSearching] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [lastImprovement, setLastImprovement] = useState(0);
+  const [workers, setWorkers] = useState(0);
+  const [control, setControl] = useState<{ pause: () => void; resume: () => void } | null>(null);
+  const [paused, setPaused] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  const startedAt = useRef(Date.now());
+  const pausedAt = useRef(0);
+  const pausedTotal = useRef(0);
+  const { setNavigationGuard } = useApp();
+  const leaving = useRef(false);
+  const confirming = useRef(false);
+  const bestRef = useRef<Guide | null>(null);
+  const searchingRef = useRef(true);
+  // The search can report many improvements per second. Buffer them and move
+  // the visible page twice a second instead of on every worker callback.
+  const pending = useRef<{
+    progress: PlanProgress | null;
+    best: Guide | null;
+    runs: number;
+    workers: number;
+    lastImprovement: number;
+    dirty: boolean;
+  }>({ progress: null, best: null, runs: 0, workers: 0, lastImprovement: 0, dirty: false });
+
+  const flushLive = useCallback(() => {
+    const next = pending.current;
+    if (!next.dirty) return;
+    next.dirty = false;
+    bestRef.current = next.best;
+    setProgress(next.progress);
+    setBest(next.best);
+    setRuns(next.runs);
+    setWorkers(next.workers);
+    setLastImprovement(next.lastImprovement);
+  }, []);
+
+  useEffect(() => {
+    bestRef.current = best;
+  }, [best]);
+
+  useEffect(() => {
+    searchingRef.current = searching;
+  }, [searching]);
+
+  const confirmDiscard = useCallback(async (message: string) => {
+    if (leaving.current) return true;
+    if (confirming.current) return false;
+    confirming.current = true;
+    try {
+      return await confirmAction(message);
+    } finally {
+      confirming.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    leaving.current = false;
+    const guard = () => {
+      const message = bestRef.current
+        ? "A route has been generated but not saved. Leave and discard it?"
+        : searchingRef.current
+          ? "A route is still being generated. Leave and discard it?"
+          : "A route was generated but not saved. Leave and discard it?";
+      return confirmDiscard(message);
+    };
+    setNavigationGuard(guard);
+    return () => setNavigationGuard(null);
+  }, [confirmDiscard, setNavigationGuard]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      event.returnValue = "A route is still being generated.";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) =>
+        getCurrentWindow().onCloseRequested(async (event) => {
+          if (cancelled || leaving.current) return;
+          const ok = await confirmDiscard("Close Quest Relay and discard this route?");
+          if (!ok) event.preventDefault();
+          else leaving.current = true;
+        }),
+      )
+      .then((stop) => {
+        if (cancelled) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [confirmDiscard]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const ac = new AbortController();
+    controller.current = ac;
+    startedAt.current = Date.now();
+    pausedAt.current = 0;
+    pausedTotal.current = 0;
+    const tick = window.setInterval(() => {
+      const now = Date.now();
+      const pausedFor = pausedTotal.current + (pausedAt.current ? now - pausedAt.current : 0);
+      setElapsed((now - startedAt.current - pausedFor) / 1000);
+      flushLive();
+    }, 500);
+    optimizeRouteParallel(dataset, request, {
+      signal: ac.signal,
+      timeBudgetMs: budgetMs,
+      workers: workerLimit,
+      onProgress: (next) => {
+        if (cancelled) return;
+        pending.current.progress = next;
+        pending.current.dirty = true;
+      },
+      onWorkers: (count) => {
+        if (cancelled) return;
+        pending.current.workers = count;
+        pending.current.dirty = true;
+      },
+      onRuns: (count) => {
+        if (cancelled) return;
+        pending.current.runs = count;
+        pending.current.dirty = true;
+      },
+      onRoute: (guide) => {
+        if (cancelled) return;
+        pending.current.best = guide;
+        pending.current.lastImprovement = Date.now();
+        pending.current.dirty = true;
+      },
+      onControl: (next) => {
+        if (!cancelled) setControl(next);
+      },
+    })
+      .then((result) => {
+        if (cancelled) return;
+        pending.current.best = result.guide;
+        pending.current.runs = result.runs;
+        pending.current.dirty = true;
+        flushLive();
+      })
+      .catch((err) => {
+        if (cancelled || err?.name === "AbortError") return;
+        setError(String(err));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          flushLive();
+          setSearching(false);
+          setPaused(false);
+          setControl(null);
+        }
+        window.clearInterval(tick);
+      });
+    return () => {
+      cancelled = true;
+      window.clearInterval(tick);
+      ac.abort();
+    };
+  }, [budgetMs, dataset, flushLive, request, workerLimit]);
+
+  const useThis = () => {
+    if (leaving.current || confirming.current) return;
+    flushLive();
+    // Applying a regeneration must save the candidate whose changes are visible.
+    const route = savedGuide ? best : pending.current.best ?? best;
+    if (!route) return;
+    leaving.current = true;
+    setNavigationGuard(null);
+    controller.current?.abort();
+    onDone(route);
+  };
+
+  const stopSearching = () => controller.current?.abort();
+
+  const cancel = async () => {
+    if (leaving.current || !(await confirmDiscard("Discard this route and return to your journey settings?"))) return;
+    leaving.current = true;
+    setNavigationGuard(null);
+    controller.current?.abort();
+    onCancel();
+  };
+
+  const togglePause = () => {
+    if (!control) return;
+    if (paused) {
+      control.resume();
+      if (pausedAt.current) {
+        pausedTotal.current += Date.now() - pausedAt.current;
+        pausedAt.current = 0;
+      }
+      setPaused(false);
+    } else {
+      control.pause();
+      pausedAt.current = Date.now();
+      setPaused(true);
+    }
+  };
+
+  const level = best ? best.summary.reachedLevel : (progress?.level ?? request.character.level);
+  const minutes = best ? best.summary.estimatedMinutes : (progress?.minutes ?? 0);
+  const quests = best ? best.summary.questCount : (progress?.questsScanned ?? 0);
+  const standings = best?.summary.reputations ?? [];
+  const partial = useMemo(() => {
+    if (!best) return false;
+    const score = scoreRoute(best);
+    return !score.reached || score.missingMandatory > 0 || Object.values(score.reputationDeficits).some(points => points > 0);
+  }, [best]);
+  const searchPct = Math.min(1, (elapsed * 1000) / budgetMs);
+  const sinceImprovement = lastImprovement ? Math.max(0, Math.round((Date.now() - lastImprovement) / 1000)) : null;
+  const phases: { key: string; label: string; done: boolean; live?: boolean }[] = [
+    { key: "filter", label: "Read the quest world", done: Boolean(best) || (progress?.progress ?? 0) >= 0.08 },
+    { key: "route", label: "Choose hubs and quests", done: Boolean(best) || (progress?.progress ?? 0) >= 0.9 },
+    { key: "finish", label: searching ? (paused ? "Paused" : "Trying variations") : "Improve the route", done: !searching, live: searching && !paused },
+  ];
+
+  return (
+    <div className="generation">
+      <div className="generation-hero">
+        <div className="generation-copy">
+          <span className="eyebrow">
+            {searching ? (paused ? <Pause size={14} /> : <Loader2 size={14} className="spin" />) : <CheckCircle2 size={14} />}
+            {searching ? (paused ? "Paused" : best ? "Searching for better routes" : "Generating") : "Search finished"}
+          </span>
+          <h1>{!best ? "Building your route" : partial ? "Best partial route" : "Best route so far"}</h1>
+          <p className="page-subtitle">
+            {best
+              ? `${formatDuration(minutes)} · level ${level} · ${formatNumber(quests)} quests · ${formatNumber(best.summary.stepCount)} steps`
+              : (progress?.message ?? "Opening the map of Forever…")}
+            {standings.length > 0 && ` · ${standings.filter(r => r.reached).length}/${standings.length} reputation goals reached`}
+          </p>
+          {searching && (
+            <div className="search-status" role="status" aria-live="polite">
+              <span className="searching-dot" />
+              <span>
+                {paused ? "Paused" : best ? "Still improving" : "Building the first route"} — {runs} route{runs === 1 ? "" : "s"} tried
+                {workers > 1 && !paused ? ` · ${workers} searches in parallel` : ""}
+                {best && sinceImprovement != null && !paused ? ` · last improvement ${sinceImprovement}s ago` : ""}
+              </span>
+            </div>
+          )}
+          <div className="phase-list">
+            {phases.map((phase) => (
+              <div key={phase.key} className={`phase${phase.done ? " done" : ""}`}>
+                {phase.done ? <CheckCircle2 size={17} /> : phase.live ? <Loader2 size={17} className="spin" /> : <Circle size={17} />}
+                <span>{phase.label}</span>
+              </div>
+            ))}
+          </div>
+          {searching && (
+            <div className="search-progress">
+              <ProgressBar
+                value={searchPct}
+                label={paused ? `Paused at ${Math.round(elapsed)}s of ${Math.round(budgetMs / 1000)}s` : `Search time ${Math.round(elapsed)}s of ${Math.round(budgetMs / 1000)}s`}
+                showValue
+                tone="blue"
+              />
+            </div>
+          )}
+          {best && searching && (
+            <p className="muted small generation-note">
+              {partial ? (
+                paused ? "Search is paused. This route still has unmet goals." : "Some selected goals are still open. Save this partial route now, or let the search continue."
+              ) : paused ? (
+                "Search is paused. Resume it, or take the current best route."
+              ) : (
+                <>
+                  This one is ready to use now, and the search keeps running. Press
+                  <strong> {useLabel}</strong> whenever you want to take the current best.
+                </>
+              )}
+            </p>
+          )}
+          {best && !searching && (
+            <p className="muted small generation-note">Search finished after {runs} route{runs === 1 ? "" : "s"}. {partial ? "The best route found still has unmet goals." : "All selected level, dungeon and reputation goals are covered."}</p>
+          )}
+          {best && savedGuide && <RouteReputationComparison dataset={dataset} saved={savedGuide} candidate={best} />}
+        </div>
+        <div className="generation-actions">
+          {best && (
+            <Button variant="primary" onClick={useThis} icon={<CheckCircle2 size={16} />}>
+              {useLabel}
+            </Button>
+          )}
+          {searching && control && (
+            <Button variant="ghost" onClick={togglePause} icon={paused ? <Play size={16} /> : <Pause size={16} />}>
+              {paused ? "Resume" : "Pause"}
+            </Button>
+          )}
+          {searching && best && (
+            <Button variant="ghost" onClick={stopSearching} icon={<X size={16} />}>
+              Stop searching
+            </Button>
+          )}
+          <Button variant="ghost" onClick={cancel}>Cancel</Button>
+        </div>
+      </div>
+
+      <GenerationRoutePreview bestSteps={best?.steps} partialSteps={progress?.partialSteps} profile={request.character} />
+
+      {error && (
+        <Card className="error-card">
+          <h3>Could not finish the route</h3>
+          <p>{error}</p>
+          <Button variant="secondary" onClick={onCancel}>Back to setup</Button>
+        </Card>
+      )}
+    </div>
+  );
+}

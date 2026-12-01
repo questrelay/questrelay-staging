@@ -1,0 +1,107 @@
+import { bestLocation, raceInfo } from "./data";
+import { applyCommonQuestOverrides, QUEST_OVERRIDES } from "./foreverData";
+import type { CharacterProfile, Dataset, EntityRef, Quest } from "./types";
+
+// Each book donation and library reward uses the same quest ID in both capitals.
+const LIBRARIANS = { Horde: 211022, Alliance: 211033 } as const;
+
+function correctQuestStarter(dataset: Dataset, quest: Quest, character: CharacterProfile): Quest {
+  const start = quest.start;
+  // A quest can grant a supply or letter on acceptance. Only the item that
+  // actually starts the quest should produce a loot-and-accept step.
+  if (start?.type === "item") return quest.sourceItem === start.id ? quest : { ...quest, sourceItem: start.id };
+  if (!quest.sourceItem) return quest;
+  if (start?.type === "npc" && dataset.npcs[start.id]?.friendly) return { ...quest, sourceItem: null };
+  const item = dataset.items[quest.sourceItem];
+  if (!item) return quest;
+  if (start) {
+    const drop = item.sources.find(source => source.type === start.type && source.id === start.id);
+    if (!drop) return quest;
+    const locations = start.locations.map(point => ({ ...point, source: drop.type, sourceId: drop.id, chance: drop.chance }));
+    return { ...quest, start: { ...start, locations } };
+  }
+  const locations = item.sources.flatMap(source => (source.locations ?? []).map(point =>
+    ({ ...point, source: source.type, sourceId: source.id, chance: source.chance })));
+  if (!locations.length) return quest;
+  const first = locations[0];
+  const ref: EntityRef = { type: "item", id: quest.sourceItem, name: item.name, zone: first.zone,
+    area: first.area, x: first.x, y: first.y, locations };
+  const closest = bestLocation(ref, character) ?? first;
+  return { ...quest, start: { ...ref, zone: closest.zone, area: closest.area, x: closest.x, y: closest.y } };
+}
+
+/**
+ * Apply known data corrections and derive a start point for item-started quests.
+ * The start is the nearest known spawn of the starter item's source, so a loot
+ * quest becomes "go to the drop source, loot, then turn in" instead of a
+ * fabricated zone-center marker.
+ */
+export function applyPlanningOverrides(dataset: Dataset, character: CharacterProfile): Dataset {
+  dataset = applyCommonQuestOverrides(dataset);
+  const faction = raceInfo(dataset, character.race)?.faction;
+  const side = faction === "Horde" ? 2 : faction === "Alliance" ? 1 : 3;
+  const innSide = faction === "Horde" ? "H" : faction === "Alliance" ? "A" : "";
+  const inns = dataset.inns.filter((inn) => {
+    const friendly = inn.friendly === undefined ? dataset.npcs[inn.id]?.friendly : inn.friendly;
+    return friendly === undefined || Boolean(friendly?.includes(innSide));
+  });
+  if (inns.length !== dataset.inns.length) {
+    const allowed = new Set(inns.map(inn => inn.id));
+    const innByZone = new Map([...dataset.innByZone].map(([zone, list]) =>
+      [zone, list.filter(inn => allowed.has(inn.id))] as const));
+    dataset = { ...dataset, inns, innByZone };
+  }
+  const flights = dataset.flightPoints.filter(p => ((p.factionMask ?? 3) & side) !== 0);
+  if (flights.length !== dataset.flightPoints.length) {
+    const flightByZone: Dataset["flightByZone"] = new Map();
+    for (const point of flights) {
+      const list = flightByZone.get(point.zone);
+      if (list) list.push(point);
+      else flightByZone.set(point.zone, [point]);
+    }
+    dataset = { ...dataset, flightByZone, flightPoints: flights, flightById: new Map(flights.map(p => [p.id, p])) };
+  }
+  let changed = false;
+
+  const quests = dataset.quests.map((quest) => {
+    let next = quest;
+    const override = QUEST_OVERRIDES[quest.id];
+    if (override) {
+      const factionPatch = faction === "Alliance" ? override.alliance : override.horde;
+      if (factionPatch) {
+        next = { ...next, ...factionPatch };
+        changed = true;
+      }
+    }
+    // A carried, assembled pike already contains all twenty skulls. Its only
+    // remaining action is planting it at the documented Witherbark village.
+    if (next.id === 2932 && (character.bagItems?.[9319] ?? 0) > 0) {
+      next = { ...next, objectives: next.objectives.map(o => o.exchangeInput?.id === 9320 ? {
+        ...o, actionItems: [9319], consumesActionItem: true, exchangeInput: undefined,
+        actionTitle: "Plant Nimboya's Laden Pike", instruction: "Use the assembled pike at a Witherbark village.",
+      } : o) };
+      changed = true;
+    }
+
+    if (faction && next.start?.type === "npc" && next.start.id === next.end?.id &&
+      (next.start.id === LIBRARIANS.Horde || next.start.id === LIBRARIANS.Alliance)) {
+      const npc = dataset.npcs[LIBRARIANS[faction]];
+      const point = npc?.locations.find(p => p.zone === npc.zone);
+      if (point && (npc.id !== next.start.id || next.zone !== point.zone)) {
+        const contact: EntityRef = { ...point, type: "npc", id: npc.id, name: npc.name, locations: npc.locations };
+        next = { ...next, start: contact, end: contact, zone: point.zone, area: point.area ?? point.zone };
+        changed = true;
+      }
+    }
+    const corrected = correctQuestStarter(dataset, next, character);
+    if (corrected !== next) changed = true;
+    return corrected;
+  });
+
+  if (!changed) return dataset;
+  return {
+    ...dataset,
+    quests,
+    questById: new Map(quests.map((quest) => [quest.id, quest])),
+  };
+}

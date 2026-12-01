@@ -1,0 +1,314 @@
+import { useState } from "react";
+import { useApp } from "../state";
+import { GuideMapCard } from "../components/MapView";
+import { FarmStanding } from "../components/FarmStanding";
+import {
+  advanceStep,
+  currentStep,
+  formatDuration,
+  formatNumber,
+  formatXp,
+  guideLevelProgress,
+  markStep,
+  nextSteps,
+  progressFraction,
+} from "../core/guide";
+import { classInfo, raceInfo, zoneName } from "../core/data";
+import { sameCharacterIdentity } from "../core/characterLocations";
+import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Ring, Stat, Tabs } from "../components/ui";
+import { LevelCurveChart, XpBreakdown } from "../components/GuideCharts";
+import {
+  ArrowRight,
+  BarChart3,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Compass,
+  Download,
+  Map,
+  MapPin,
+  PlusCircle,
+  RefreshCw,
+  Route,
+  Sparkles,
+  Swords,
+  Timer,
+  UserRound,
+} from "lucide-react";
+import type { GuideStep } from "../core/types";
+
+export function DashboardPage() {
+  const { dataset, activeGuide, activeProgress, profile: syncedProfile, characterLocation, updateProgress, navigate, syncProfile, addon } = useApp();
+  const [tab, setTab] = useState<"journey" | "map" | "insights">("journey");
+
+  if (!dataset) return null;
+  if (!activeGuide || !activeProgress) {
+    return <EmptyDashboard />;
+  }
+
+  const guide = activeGuide;
+  const profile = syncedProfile && sameCharacterIdentity(syncedProfile, guide.character) ? syncedProfile : null;
+  const progress = activeProgress;
+  const cls = classInfo(dataset, guide.character.class);
+  const race = raceInfo(dataset, guide.character.race);
+  const current = currentStep(guide, progress);
+  const upcoming = nextSteps(guide, progress, 4);
+  const fraction = progressFraction(guide, progress);
+  const levelInfo = guideLevelProgress(dataset, guide, progress);
+  const level = profile?.level ?? progress.level ?? levelInfo.level;
+  const stepLevel = current?.level ?? guide.summary.startLevel;
+  const ahead = level - stepLevel;
+  const doneSteps = progress.completed.length;
+  const zoneCount = guide.summary.zones.length;
+  const reputations = guide.summary.reputations ?? [];
+  const reachedReputations = reputations.filter((result) => result.reached).length;
+  const nextZone = current?.zoneName ?? zoneName(dataset, guide.steps[0]?.zone);
+
+  const complete = (step: GuideStep, done: boolean) => {
+    updateProgress(guide.id, (p) => markStep(p, guide, step.id, done));
+  };
+  const advance = () => {
+    updateProgress(guide.id, (p) => advanceStep(p, guide, 1));
+  };
+
+  return (
+    <div className="page dashboard-page">
+      <PageHeader
+        eyebrow={`${race?.name ?? "Adventurer"} ${cls?.name ?? ""}`}
+        title={profile ? `Welcome back, ${profile.name}` : `Your journey to ${guide.summary.targetLevel}`}
+        subtitle={
+          <span>
+            <strong>{guide.name}</strong> · {guide.character.level}–{guide.summary.targetLevel} · {formatDuration(guide.summary.estimatedMinutes)} estimated · Last known location: {characterLocation(guide.character) ?? "Unknown"}
+          </span>
+        }
+        actions={
+          <>
+            {profile?.source === "addon" && <Badge tone="green"><CheckCircle2 size={12} /> Synced · level {profile.level}</Badge>}
+            {profile?.source === "manual" && <Badge tone="neutral">Level {profile.level}</Badge>}
+            <Button variant="secondary" onClick={() => navigate("guides")} icon={<Map size={16} />}>My guides</Button>
+            <Button variant="primary" onClick={() => navigate("new")} icon={<PlusCircle size={16} />}>New guide</Button>
+          </>
+        }
+      />
+
+      <Tabs value={tab} onChange={setTab} label="Dashboard sections" idPrefix="dashboard" options={[
+        { value: "journey", label: "Journey", icon: <Route size={16} /> },
+        { value: "map", label: "Map", icon: <Map size={16} /> },
+        { value: "insights", label: "Insights", icon: <BarChart3 size={16} /> },
+      ]} />
+      <div key={tab} id={`dashboard-panel-${tab}`} role="tabpanel" aria-labelledby={`dashboard-tab-${tab}`} tabIndex={0} className="tab-panel dashboard-panel">
+      {tab === "journey" && <div className="dashboard-hero">
+        <Card className="journey-card">
+          <div className="journey-top">
+            <div>
+              <span className="eyebrow">Journey progress</span>
+              <h2>{nextZone ? `Next: ${nextZone}` : "Route complete"}</h2>
+              <p className="muted small">{doneSteps} of {guide.steps.length} steps · level {level} of {guide.summary.targetLevel}</p>
+            </div>
+            <Ring value={fraction} size={84} stroke={7}>
+              <strong>{Math.round(fraction * 100)}%</strong>
+              <span className="muted small">steps</span>
+            </Ring>
+          </div>
+          <div className="journey-bars">
+            <ProgressBar value={fraction} label="Guide steps" showValue tone="gold" />
+            <div className="level-progress">
+              <div className="level-progress-head">
+                <span>Level {level}</span>
+                <span className="muted small">{formatNumber(levelInfo.xp)} / {formatNumber(levelInfo.needed)} XP</span>
+                <span className="muted small">Target {guide.summary.targetLevel}</span>
+              </div>
+              <ProgressBar value={levelInfo.fraction} tone="blue" />
+            </div>
+          </div>
+          <div className="journey-stats">
+            <Stat label="Quests" value={formatNumber(guide.summary.questCount)} hint="in this guide" tone="gold" />
+            <Stat label="Zones" value={zoneCount} hint="on the route" tone="blue" />
+            <Stat label="Play time" value={formatDuration(guide.summary.estimatedMinutes)} hint="estimate" tone="green" />
+            <Stat
+              label="Level vs guide"
+              value={ahead === 0 ? "0" : ahead > 0 ? `+${ahead}` : `${ahead}`}
+              hint={ahead === 0 ? "on track" : ahead > 0 ? "levels ahead" : "levels behind"}
+              tone={ahead >= 0 ? "green" : "red"}
+            />
+          </div>
+          <div className="journey-actions">
+            {current ? (
+              <>
+                <Button variant="primary" onClick={advance} icon={<Check size={16} />}>Mark current step done</Button>
+                <Button variant="secondary" onClick={() => navigate(`guide/${guide.id}`)} icon={<ArrowRight size={16} />}>Open guide</Button>
+              </>
+            ) : (
+              <div className="complete-banner"><CheckCircle2 size={18} /> Every step is done. Time for the next adventure.</div>
+            )}
+          </div>
+        </Card>
+
+        <Card className="current-card">
+          <div className="card-head">
+            <div>
+              <span className="eyebrow">Current step</span>
+              <h2>{current ? current.title : "Guide complete"}</h2>
+            </div>
+            {current && <Badge tone={current.kind === "turnin" ? "gold" : current.kind === "kill" ? "red" : "blue"}>{current.kind}</Badge>}
+          </div>
+          {current ? (
+            <>
+                <FarmStanding target={current.reputationTarget} profile={profile} />
+              <p className="current-detail">{current.detail ?? "Follow the route on the map."}</p>
+              <div className="current-meta">
+                <span><MapPin size={14} /> {current.zoneName}</span>
+                {current.level != null && <span>Level {current.level}</span>}
+                {current.xp ? <span>{current.xp.toLocaleString()} XP</span> : null}
+              </div>
+              <div className="current-actions">
+                <Button variant="primary" onClick={() => complete(current, true)} icon={<Check size={16} />}>Done</Button>
+                <Button variant="ghost" onClick={() => navigate(`guide/${guide.id}`)}>See all steps</Button>
+              </div>
+              <div className="up-next">
+                <span className="eyebrow">Up next</span>
+                {upcoming.map((step) => (
+                  <button key={step.id} className="up-next-row" onClick={() => navigate(`guide/${guide.id}`)}>
+                    <span className={`step-kind ${step.kind === "kill" ? "red" : step.kind === "travel" || step.kind === "fly" || step.kind === "transport" ? "blue" : "gold"}`}><Route size={14} /></span>
+                    <span>{step.title}</span>
+                    <ChevronRight size={14} />
+                  </button>
+                ))}
+                {upcoming.length === 0 && <span className="muted small">No steps left.</span>}
+              </div>
+            </>
+          ) : (
+            <EmptyState icon={<CheckCircle2 size={26} />} title="You made it" action={<Button onClick={() => navigate("new")}>Plan another run</Button>}>
+              This guide has no remaining steps.
+            </EmptyState>
+          )}
+        </Card>
+      </div>}
+
+      {tab === "map" && <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={current?.id} profile={profile} fill />}
+      {tab === "insights" && <div className="dashboard-insights">
+        <Card className="dashboard-side">
+          <div className="card-head">
+            <div>
+              <span className="eyebrow">How it is going</span>
+              <h2>At a glance</h2>
+            </div>
+            {profile && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} />} onClick={() => syncProfile()}>Sync</Button>}
+          </div>
+          <div className="mini-stats">
+            <div><span>Steps done</span><strong>{doneSteps}<small> / {guide.steps.length}</small></strong></div>
+            <div><span>Estimated total</span><strong>{formatDuration(guide.summary.estimatedMinutes)}</strong></div>
+            <div><span>Quest XP</span><strong>{formatXp(guide.summary.xpBreakdown.quests)}</strong></div>
+            <div><span>Mob XP</span><strong>{formatXp(guide.summary.xpBreakdown.mobs)}</strong></div>
+            <div><span>Dungeons</span><strong>{guide.summary.dungeons}</strong></div>
+            <div><span>Professions</span><strong>{guide.summary.professions.length}</strong></div>
+            <div><span>Reputation goals</span><strong>{reputations.length ? `${reachedReputations}/${reputations.length}` : "0"}</strong></div>
+            <div><span>Class quests</span><strong>{guide.summary.classQuests}</strong></div>
+          </div>
+          <div className="side-note">
+            <Timer size={16} />
+            <span>Times are estimates. The addon compares your real level and quest progress with the route once it is installed.</span>
+          </div>
+          {!profile && (
+            <div className="side-note">
+              <UserRound size={16} />
+              <span>Import your character to track real level and XP instead of manual steps.</span>
+            </div>
+          )}
+          {addon?.addonInstalled && (
+            <div className="side-note success">
+              <Download size={16} />
+              <span>Addon installed. Guides sync automatically.</span>
+            </div>
+          )}
+        </Card>
+      <div className="dashboard-bottom">
+        <Card>
+          <div className="card-head">
+            <div><span className="eyebrow">Level over time</span><h2>The shape of the route</h2></div>
+            <Badge tone="blue">{guide.summary.stepCount} steps</Badge>
+          </div>
+          <LevelCurveChart summary={guide.summary} currentLevel={level} />
+        </Card>
+        <Card>
+          <div className="card-head">
+            <div><span className="eyebrow">Where the XP comes from</span><h2>XP breakdown</h2></div>
+          </div>
+          <XpBreakdown summary={guide.summary} />
+          <div className="zone-mini-list">
+            {guide.summary.zones.slice(0, 6).map((zone) => (
+              <div key={zone.id} className="zone-mini-row">
+                <span>{zone.name}</span>
+                <span className="muted small">lvl {zone.levelMin}–{zone.levelMax}</span>
+                <div className="zone-mini-bar"><span style={{ width: `${Math.min(100, (zone.xp / Math.max(1, guide.summary.totalXp)) * 100 * 4)}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+      </div>}
+      </div>
+    </div>
+  );
+}
+
+function EmptyDashboard() {
+  const { dataset, navigate, settings, profile, characterLocation, guides, addon } = useApp();
+  const checklist = [
+    { label: "Game folder", done: Boolean(settings.wowDir), hint: settings.wowDir ? "Ready" : "Set it in Settings or setup" },
+    { label: "Addon", done: Boolean(addon?.addonInstalled), hint: addon?.addonInstalled ? "Installed" : "Install from the Addon page" },
+    { label: "Character", done: Boolean(profile), hint: profile ? `${profile.name} · level ${profile.level} · Last known location: ${characterLocation(profile) ?? "Unknown"}` : "Create or import one" },
+    { label: "First guide", done: guides.length > 0, hint: guides.length ? `${guides.length} saved` : "Build a route next" },
+  ];
+  const done = checklist.filter((c) => c.done).length;
+  return (
+    <div className="page dashboard-welcome">
+      <PageHeader eyebrow="Welcome" title="Your leveling journey starts here" subtitle="A clear route, a visual map and a companion addon. No wall of settings." />
+      <div className="dashboard-welcome-body" role="region" aria-label="Getting started" tabIndex={0}>
+      <div className="empty-dashboard">
+        <Card className="empty-hero">
+          <div className="empty-hero-copy">
+            <span className="eyebrow"><Sparkles size={14} /> First guide</span>
+            <h2>Make the whole 1–60 road feel manageable.</h2>
+            <p className="lead">Pick a character and the content you care about, and Quest Relay turns the Forever quest world into a route with zones, steps and XP you can actually see.</p>
+            <div className="empty-actions">
+              <Button variant="primary" size="lg" onClick={() => navigate("new")} icon={<PlusCircle size={17} />}>Create my first guide</Button>
+              <Button variant="secondary" size="lg" onClick={() => navigate("setup")} icon={<Compass size={17} />}>Finish setup</Button>
+            </div>
+            <div className="empty-metrics">
+              <span><strong>{dataset?.meta.counts.quests.toLocaleString()}</strong> quests</span>
+              <span><strong>{dataset?.zones.filter((z) => z.quests > 0).length}</strong> zones</span>
+              <span><strong>1–60</strong> Forever</span>
+            </div>
+          </div>
+          <div className="empty-hero-art">
+            <div className="hero-compass"><Compass size={70} strokeWidth={1} /></div>
+            <div className="hero-rings"><span /><span /><span /></div>
+          </div>
+        </Card>
+        <Card className="checklist-card">
+          <div className="card-head">
+            <div><span className="eyebrow">Setup</span><h2>{done} of {checklist.length} ready</h2></div>
+            <Badge tone={done === checklist.length ? "green" : "gold"}>{Math.round((done / checklist.length) * 100)}%</Badge>
+          </div>
+          <div className="checklist">
+            {checklist.map((item) => (
+              <button key={item.label} onClick={() => navigate(item.label === "Addon" ? "addon" : "settings")} className={item.done ? "done" : ""}>
+                <span className="checklist-icon">{item.done ? <CheckCircle2 size={17} /> : <span className="checklist-empty" />}</span>
+                <span><strong>{item.label}</strong><small>{item.hint}</small></span>
+                <ChevronRight size={15} />
+              </button>
+            ))}
+          </div>
+          <p className="muted small">The browser works too. The desktop app adds the WoW folder, addon install and profile sync.</p>
+        </Card>
+      </div>
+      <div className="empty-feature-row">
+        <Card><Map size={22} /><h3>See the route</h3><p className="muted small">Zones, hubs and level badges on a real map of Azeroth.</p></Card>
+        <Card><Swords size={22} /><h3>Know what is next</h3><p className="muted small">Accept, kill, collect, turn in — one clear step at a time.</p></Card>
+        <Card><UserRound size={22} /><h3>Follow your character</h3><p className="muted small">Import level, quests and position from the addon.</p></Card>
+      </div>
+      </div>
+    </div>
+  );
+}

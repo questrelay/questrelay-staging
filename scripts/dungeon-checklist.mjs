@@ -1,0 +1,193 @@
+// Build the addon's readiness catalog from the same faction-corrected data as the planner.
+import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "vite";
+
+const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async url => new Response(await readFile(new URL("../public/data/forever/" + String(url).split("/").at(-1), import.meta.url)));
+
+function lua(value) {
+  if (value == null) return "nil";
+  if (typeof value === "string") return JSON.stringify(value).replace(/\\u00([0-1][0-9a-f])/gi, (_, hex) => "\\" + parseInt(hex, 16).toString().padStart(3, "0"));
+  if (typeof value !== "object") return String(value);
+  if (Array.isArray(value)) return "{" + value.map(lua).join(",") + "}";
+  return "{" + Object.entries(value).filter(([, v]) => v != null && (!Array.isArray(v) || v.length))
+    .map(([k, v]) => (/^\d+$/.test(k) ? "[" + k + "]" : "[" + lua(k) + "]") + "=" + lua(v)).join(",") + "}";
+}
+
+try {
+  const { loadDataset } = await server.ssrLoadModule("/src/core/data.ts");
+  const { QUEST_OVERRIDES } = await server.ssrLoadModule("/src/core/foreverData.ts");
+  const { applyPlanningOverrides } = await server.ssrLoadModule("/src/core/planningOverrides.ts");
+  const { PlannerQuestIndex } = await server.ssrLoadModule("/src/core/plannerIndex.ts");
+  const { defaultPreferences, summonQuestParents } = await server.ssrLoadModule("/src/core/guide.ts");
+  const base = await loadDataset();
+  const contacts = JSON.parse(await readFile(new URL("../public/data/forever/dungeonContacts.json", import.meta.url), "utf8"));
+  const dungeons = {}, aliases = {}, areas = new Map(), entrances = {}, floorMaps = new Set();
+  const entranceOptions = new Map();
+  for (const d of base.dungeons) {
+    for (const area of d.areas) areas.set(area, d.name);
+    const options = entranceOptions.get(d.name) ?? new Map();
+    entranceOptions.set(d.name, options);
+    const e = d.entrance;
+    const zone = base.zoneById.get(e?.zone);
+    if (zone?.map && validPoint(e)) {
+      options.set([e.zone, e.x, e.y].join("/"), { name: d.name, zone: zone.name, map: zone.map.id, x: e.x, y: e.y });
+    }
+  }
+  for (const [name, options] of entranceOptions) {
+    if (options.size === 1) entrances[name] = options.values().next().value;
+  }
+  for (const d of base.dungeons.filter(d => d.instanceType === 1)) {
+    const group = dungeons[d.name] ??= { level: d.levelMin, maxLevel: d.levelMax, quests: [] };
+    group.level = Math.min(group.level, d.levelMin);
+    group.maxLevel = Math.max(group.maxLevel, d.levelMax);
+    group.quests = [...new Set([...group.quests, ...d.quests])].filter(id => base.questById.has(id));
+    for (const alias of d.aliases ?? []) aliases[alias.toLowerCase()] = d.name;
+  }
+  const previewMaps = new Set(Object.values(entrances).map(entrance => entrance.map));
+  for (const [zone, dungeon] of Object.entries(dungeons)) {
+    const floor = contacts.previews[zone];
+    if (floor) {
+      dungeon.preview = { zone, map: floor.map, floor: floor.floor };
+      previewMaps.add(floor.map);
+    }
+  }
+  const outdoorMaps = new Map(base.zones.filter(z => z.map).map(z => [z.name, z.map.id]));
+  const previewZones = {};
+  const ids = [...new Set(Object.values(dungeons).flatMap(d => d.quests))].sort((a,b) => a-b);
+  const names = {}, bySide = {};
+  for (const [side, race] of [["Alliance", 1], ["Horde", 2]]) {
+    const character = { race, class: 1, level: 1, questLog: [], questsDone: [], professions: [] };
+    const data = applyPlanningOverrides(base, character);
+    const index = new PlannerQuestIndex(data, { character, preferences: defaultPreferences() });
+    const rows = bySide[side] = {};
+    for (const id of ids) {
+      const q = data.questById.get(id);
+      const override = QUEST_OVERRIDES[q.id];
+      const patch = { ...override?.common, ...override?.[side.toLowerCase()] };
+      const start = contactFor(q, "start", patch, side, data);
+      const finish = contactFor(q, "end", patch, side, data);
+      for (const contact of [start, finish]) {
+        if (contact?.inside) {
+          if (contact.map) floorMaps.add(contact.map);
+        } else if (contact?.zone) {
+          const map = contact.map ?? outdoorMaps.get(contact.zone);
+          if (map) {
+            previewMaps.add(map);
+            previewZones[contact.zone] = map;
+          }
+        }
+      }
+      const record = data.repeatables.find(r => r.id === id);
+      const all = [...new Set([...q.preAll, ...(record?.preAll ?? [])])];
+      const quota = q.preCount > 1 ? { count: q.preCount, ids: [...new Set(q.preAny)] } : undefined;
+      const any = quota ? [] : [q.preAny].filter(a => a?.length);
+      if (record?.preAny?.length && !any.some(group =>
+        group.length === record.preAny.length && group.every(prereq => record.preAny.includes(prereq)))) any.push(record.preAny);
+      const conflicts = [...(index.exclusiveWith.get(id) ?? [])], held = [...(index.heldConflicts.get(id) ?? [])];
+      for (const other of [id, q.activeParent, q.pickupWhileActive, q.availableAfterStarting, q.unavailableAfter, q.unavailableWhileActive,
+        ...all, ...any.flat(), ...conflicts, ...held]) {
+        if (other != null) names[other] = data.questById.get(other)?.name ?? ("Quest " + other);
+      }
+      rows[id] = { races: q.races || undefined, classes: q.classes || undefined, min: Math.max(q.minLevel, record?.minLevel ?? 0), max: q.maxLevel,
+        all, any, quota, conflicts, held, parent: q.activeParent ?? q.pickupWhileActive,
+        afterStarting: q.availableAfterStarting, untilCompleted: q.unavailableAfter,
+        whileHeld: q.unavailableWhileActive, unavailableSpells: q.unavailableSpells, excludedArtisanSkills: q.excludedArtisanSkills,
+        liveOffer: q.liveOffer, liveTurnIn: q.liveTurnIn,
+        minRep: [q.minRepGate, record?.minRepGate].filter(g => g?.[1] != null),
+        maxRep: [q.maxRepGate, record?.maxRepGate].filter(g => g?.[1] != null),
+        skill: q.requiredSkill, skillValue: q.requiredSkillValue, spell: q.requiredSpell,
+        repeatable: record?.schedule === "repeatable" || undefined,
+        instructions: [...new Set(q.objectives.map(o => o.instruction).filter(Boolean))],
+        start, finish };
+    }
+  }
+  const horde = Object.fromEntries(Object.entries(bySide.Horde)
+    .filter(([id, row]) => lua(row) !== lua(bySide.Alliance[id])));
+  const out = ["-- Generated by scripts/dungeon-checklist.mjs from Quest Relay's Forever data.",
+    "QuestRelay.SummonParents = " + lua(Object.fromEntries(summonQuestParents(base.quests))),
+    "QuestRelay.RepeatableQuests = " + lua(Object.fromEntries(base.repeatables.filter(r => r.schedule !== "once").map(r => [r.id, true]))),
+    "QuestRelay.QuestGateSpells = " + lua([...new Set(base.quests.flatMap(q =>
+      [...(q.requiredSpell ? [Math.abs(q.requiredSpell)] : []), ...(q.unavailableSpells ?? [])]))].sort((a, b) => a - b)),
+    "QuestRelay.DungeonData = {", "  dungeons=" + lua(dungeons) + ",", "  aliases=" + lua(aliases) + ",",
+    "  entrances=" + lua(entrances) + ",", "  floorMaps=" + lua([...floorMaps].sort((a,b) => a-b)) + ",",
+    "  previewMaps=" + lua([...previewMaps].filter(id => !floorMaps.has(id)).sort((a,b) => a-b)) + ",",
+    "  previewZones=" + lua(previewZones) + ",",
+    "  names=" + lua(names) + ",", "  professions=" + lua(Object.fromEntries(base.meta.professions.map(p => [p.id,p.name]))) + ",",
+    "  factions=" + lua(Object.fromEntries(base.factions.map(f => [f.id,f.name]))) + ","];
+  for (const [key, records] of [["quests", bySide.Alliance], ["horde", horde]]) {
+    out.push("  " + key + "={");
+    for (const [id, row] of Object.entries(records)) out.push("    [" + id + "]=" + lua(row) + ",");
+    out.push("  },");
+  }
+  await writeFile(new URL("../addon/QuestRelay_Guide/DungeonData.lua", import.meta.url), out.join("\n") + "\n}\n");
+  console.log("Packed " + ids.length + " quests across " + Object.keys(dungeons).length + " dungeon checklists.");
+
+  function validPoint(p) {
+    return p && Number.isFinite(p.x) && p.x >= 0 && p.x <= 100 && Number.isFinite(p.y) && p.y >= 0 && p.y <= 100;
+  }
+
+  function place(entity, hint, corrected = false) {
+    const points = entity?.points ?? [];
+    if (hint?.source === "approach") return { zone: entity?.zoneName ?? base.zoneById.get(hint.area)?.name };
+    const area = hint?.area ?? hint?.zone ?? entity?.areas?.[0] ?? points[0]?.area;
+    const inside = areas.get(area);
+    if (inside) {
+      const p = points.find(p => p.map && p.area === area) ?? points.find(p => p.map && areas.get(p.area) === inside);
+      return { zone: inside, inside: true, ...(p && { map: p.map, floor: p.floor, x: p.x, y: p.y }) };
+    }
+    const zone = base.zoneById.get(hint?.zone ?? area);
+    const p = corrected && validPoint(hint) ? hint : points.find(p => !p.map && p.area === area)
+      ?? (hint?.source !== "entrance" && validPoint(hint) ? hint : undefined);
+    return { zone: zone?.name ?? entity?.zoneName, ...(zone?.map && p && { map: zone.map.id, x: p.x, y: p.y }) };
+  }
+
+  function contactFor(quest, role, patch, side, data) {
+    const ref = quest[role];
+    const refKey = ref && ref.type + "/" + ref.id;
+    const relations = contacts.relations[quest.id]?.[role] ?? [];
+    const friendly = key => (contacts.entities[key]?.side ?? "AH").includes(side[0]);
+    // Routing substitutes the other endpoint when a giver has no spawn.
+    // Prefer its actual relation; only an explicit Forever correction overrides it.
+    const corrected = Object.hasOwn(patch, role);
+    let key = refKey;
+    if (!corrected && (!relations.includes(key) || !friendly(key))) {
+      key = relations.find(friendly) ?? relations[0];
+    }
+    const [kind, idText] = key?.split("/") ?? [];
+    const id = Number(idText);
+    const entity = contacts.entities[key];
+    const matchedRef = key && key === refKey ? ref : null;
+    const hint = matchedRef && (matchedRef.locations?.find(p => p.zone === ref.zone && p.x === ref.x && p.y === ref.y) ?? matchedRef);
+    const starterItem = kind === "item" ? id : quest.sourceItem;
+    const itemId = role === "start" && (kind === "item" || !key || corrected) && starterItem;
+    if (itemId) {
+      const item = data.items[itemId];
+      const contact = { kind: "item", id: itemId, name: item?.name ?? contacts.entities["item/" + itemId]?.name };
+      let source = hint?.sourceId ? { type: hint.source, id: hint.sourceId } : undefined;
+      if (!source && matchedRef && kind !== "item") source = { type: kind, id };
+      if (!source) source = item?.sources.find(s => ["npc", "object", "vendor"].includes(s.type) && contacts.entities[(s.type === "vendor" ? "npc" : s.type) + "/" + s.id]);
+      if (source) {
+        const sourceType = source.type === "vendor" ? "npc" : source.type;
+        const sourceKey = sourceType + "/" + source.id;
+        const catalog = contacts.entities[sourceKey];
+        const name = catalog?.name ?? (sourceType === "npc" ? data.npcs : data.objects)[source.id]?.name
+          ?? (ref?.id === source.id && ref.type === sourceType ? ref.name : undefined);
+        if (name) Object.assign(contact, { sourceName: name, sourceKind: source.type });
+        Object.assign(contact, place(catalog, hint, corrected));
+      } else if (corrected && hint) {
+        Object.assign(contact, place(null, hint, true));
+      }
+      return contact.name ? contact : undefined;
+    }
+    if (!key) return undefined;
+    const name = matchedRef?.name ?? entity?.name;
+    if (!name) return undefined;
+    return { kind, id, name, ...place(entity, hint, corrected), instruction: matchedRef?.instruction,
+      useItem: entity?.useItem, useItemId: entity?.useItemId };
+  }
+} finally {
+  globalThis.fetch = originalFetch;
+  await server.close();
+}

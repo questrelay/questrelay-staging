@@ -1,0 +1,163 @@
+import type { CharacterProfile, Dataset, Quest, QuestLogEntry, QuestObjective, RepeatableQuest } from "./types";
+import { hasClass, hasRace } from "./data";
+
+const titlesByCatalog = new WeakMap<Quest[], Map<string, Quest[]>>();
+function questTitle(title: string): string {
+  return title.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+type QuestOwner = Partial<Pick<CharacterProfile, "race" | "class">>;
+
+export function questsNamed(dataset: Dataset, title: string, character: QuestOwner): Quest[] {
+  let titles = titlesByCatalog.get(dataset.quests);
+  if (!titles) {
+    titles = new Map();
+    for (const quest of dataset.quests) {
+      const key = questTitle(quest.name);
+      const matches = titles.get(key) ?? [];
+      matches.push(quest);
+      titles.set(key, matches);
+    }
+    titlesByCatalog.set(dataset.quests, titles);
+  }
+  return (titles.get(questTitle(title)) ?? []).filter(quest =>
+    (!character.race || hasRace(quest, character.race)) && (!character.class || hasClass(quest, character.class)));
+}
+
+/** Older clients sometimes supply only a title. An instant hand-in cannot be
+ * carried, and distinct objectives can identify the stage of a same-name chain. */
+export function carriedQuestId(dataset: Dataset, entry: QuestLogEntry, character: QuestOwner): number | undefined {
+  if (entry.questId && Number.isSafeInteger(entry.questId) && entry.questId > 0) return entry.questId;
+  const matches = questsNamed(dataset, entry.title, character).filter(q => !q.instantTurnIn);
+  if (matches.length === 1) return matches[0].id;
+  if (entry.objectives?.length) {
+    const matchingRows = matches.filter(quest => entry.objectives!.every(row =>
+      quest.objectives.some(o => matchedLogObjective([row], o.name))));
+    if (matchingRows.length === 1) return matchingRows[0].id;
+  }
+}
+
+/** Reaching a later stage proves its mandatory hand-ins, even on clients
+ * without a complete history. Alternative prerequisites do not identify a winner. */
+export function completedQuestHistory(dataset: Dataset, character: CharacterProfile): Set<number> {
+  const done = new Set(character.questsDone);
+  const held = new Set((character.questLog ?? []).map(entry => carriedQuestId(dataset, entry, character)));
+  const reached = new Set([...done, ...held]);
+  for (const id of reached) {
+    const quest = id && dataset.questById.get(id);
+    if (!quest) continue;
+    const alternatives = new Set(quest.preAny);
+    const required = (quest.preCount ?? 1) >= alternatives.size ? [...quest.preAll, ...alternatives] : quest.preAll;
+    for (const parent of required) {
+      if (!held.has(parent)) done.add(parent);
+      reached.add(parent);
+    }
+  }
+  return done;
+}
+
+export function heldQuestStarter(quest: Quest, stock: ReadonlyMap<number, number>): number | undefined {
+  if (quest.sourceItem && stock.has(quest.sourceItem)) return quest.sourceItem;
+  return quest.alternateStarterItems?.find(id => stock.has(id));
+}
+
+/** One copy of the same material can appear in both structured catalogs. */
+export function questMaterialCosts(quest: Quest, record?: RepeatableQuest): Map<number, number> {
+  const inputs = new Map<number, number>();
+  for (const o of quest.objectives) {
+    if (o.type === "item" && o.target != null) inputs.set(o.target, (inputs.get(o.target) ?? 0) + Math.max(1, o.amount));
+  }
+  for (const item of record?.requiredItems ?? []) inputs.set(item.id, Math.max(item.amount, inputs.get(item.id) ?? 0));
+  if (quest.requiredWrit) inputs.set(quest.requiredWrit, 1);
+  if (quest.requiredParcel) inputs.set(quest.requiredParcel, Math.max(1, inputs.get(quest.requiredParcel) ?? 0));
+  return inputs;
+}
+
+export function isNamedEvent(objective: QuestObjective): boolean {
+  return objective.type === "trigger" && objective.target == null && !!objective.name && !!objective.instruction;
+}
+
+/** Client rows may omit an objective or list kills and items in a different order. */
+export function matchedLogObjective(rows: QuestLogEntry["objectives"], name?: string | null) {
+  if (!rows || !name) return;
+  const label = (text: string) => text.toLowerCase().replace(/\b\d+\s*\/\s*\d+\b/g, "")
+    .replace(/^[\s:.]+|[\s:.]+$/g, "").replace(/ (?:slain|killed)$/, "").replace(/\s+/g, " ");
+  const wanted = label(name);
+  const matches = rows.filter(row => label(row.text) === wanted);
+  if (wanted && matches.length === 1) return matches[0];
+}
+
+export function questLogReady(entry: QuestLogEntry, quest?: Quest): boolean {
+  if (entry.failed) return false;
+  if (typeof entry.readyForTurnIn === "boolean") return entry.readyForTurnIn;
+  if (quest?.requiredParcel) return false;
+  if (quest?.routeRestriction || quest?.unresolvedRequirements?.length) return false;
+  // Older clients can omit the escort line while showing a satisfied
+  // reputation or kill requirement. Require evidence for the event itself.
+  return !!entry.objectives?.length && entry.objectives.length >= (quest?.objectives.length ?? 0) && entry.objectives.every(row => row.done) &&
+    (quest?.objectives ?? []).filter(isNamedEvent).every(event => matchedLogObjective(entry.objectives, event.name)?.done);
+}
+
+function logCount(progress: QuestLogEntry["objectives"], objective: QuestObjective): number {
+  const entry = matchedLogObjective(progress, objective.name);
+  if (entry?.done) return objective.amount;
+  const match = entry?.text.match(/\b(\d+)\s*\/\s*(\d+)\b/);
+  return match && Number(match[2]) === objective.amount && Number(match[1]) <= objective.amount ? Number(match[1]) : 0;
+}
+
+export function openingBagItems(character: CharacterProfile, dataset: Dataset): Map<number, number> {
+  const stock = new Map<number, number>();
+  if (character.bagItems != null) {
+    for (const [id, count] of Object.entries(character.bagItems)) {
+      if (Number.isSafeInteger(count) && count > 0) stock.set(Number(id), count);
+    }
+    // A positive client hand-in can see a courier parcel omitted by a bag
+    // snapshot. One shared parcel still pays for at most one delivery.
+    for (const entry of character.questLog ?? []) {
+      if (!entry.readyForTurnIn || entry.failed) continue;
+      const id = carriedQuestId(dataset, entry, character);
+      const parcel = id && dataset.questById.get(id)?.requiredParcel;
+      if (parcel && !stock.has(parcel)) stock.set(parcel, 1);
+    }
+    return stock;
+  }
+  // Older profiles contain quest-log counters only. Several quests may show
+  // the same stack, so take the highest observed count rather than summing it.
+  const observe = (id: number, count: number) => {
+    if (count > (stock.get(id) ?? 0)) stock.set(id, count);
+  };
+  for (const entry of character.questLog ?? []) {
+    if (entry.failed) continue;
+    const id = carriedQuestId(dataset, entry, character);
+    const quest = id ? dataset.questById.get(id) : undefined;
+    if (!quest) continue;
+    const complete = questLogReady(entry, quest);
+    if (complete) {
+      const record = dataset.repeatables.find(r => r.id === quest.id);
+      for (const [item, count] of questMaterialCosts(quest, record)) observe(item, count);
+      continue;
+    }
+    for (const objective of quest.objectives) {
+      if (objective.type === "item" && objective.target != null) observe(objective.target, logCount(entry.objectives, objective));
+    }
+    const writ = quest.requiredWrit;
+    if (writ && entry.objectives?.some(o => o.done && o.text.toLowerCase().includes(quest.name.toLowerCase()))) {
+      observe(writ, 1);
+    }
+  }
+  return stock;
+}
+
+/** Return original objectives when no bag contents change the required work. */
+export function missingQuestItems<T extends QuestObjective>(objectives: T[], stock: ReadonlyMap<number, number>): T[] {
+  if (!stock.size || !objectives.some(o => o.type === "item" && o.target != null && stock.has(o.target))) return objectives;
+  const allocated = new Map<number, number>();
+  return objectives.flatMap(o => {
+    if (o.type !== "item" || o.target == null) return [o];
+    const used = allocated.get(o.target) ?? 0;
+    const held = Math.min(o.amount, (stock.get(o.target) ?? 0) - used);
+    if (held <= 0) return [o];
+    allocated.set(o.target, used + held);
+    return o.amount > held ? [{ ...o, amount: o.amount - held }] : [];
+  });
+}

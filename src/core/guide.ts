@@ -1,0 +1,460 @@
+import type {
+  AppSettings,
+  CharacterProfile,
+  Dataset,
+  FactionInfo,
+  Guide,
+  GuideProgress,
+  GuideStep,
+  PlanPreferences,
+  ProfessionState,
+  Quest,
+  QuestLogEntry,
+  ReputationGoal,
+  ReputationState,
+  Standing,
+  CurrentStanding,
+  StepKind,
+} from "./types";
+import { dungeonForArea, questXpFactor, xpForLevel } from "./data";
+import { normalizeFlightKnowledge } from "./flightRoutes";
+import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady } from "./questInventory";
+
+export const STANDINGS: { key: Standing; label: string; points: number }[] = [
+  { key: "friendly", label: "Friendly", points: 3000 },
+  { key: "honored", label: "Honored", points: 9000 },
+  { key: "revered", label: "Revered", points: 21000 },
+  { key: "exalted", label: "Exalted", points: 42000 },
+];
+
+export function standingPoints(standing: Standing): number {
+  return STANDINGS.find((entry) => entry.key === standing)?.points ?? 0;
+}
+
+/** Keep the first goal in each mutually exclusive group; later conflicts are dropped. */
+export function filterExclusiveGoals(
+  goals: ReputationGoal[],
+  factions: Map<number, FactionInfo>,
+): ReputationGoal[] {
+  const seen = new Set<number>();
+  return goals.filter((goal) => {
+    const faction = factions.get(goal.factionId);
+    if (faction?.exclusiveWith?.some((id) => seen.has(id))) return false;
+    seen.add(goal.factionId);
+    return true;
+  });
+}
+
+export function standingFor(points: number): CurrentStanding {
+  if (points < -6000) return "hated";
+  if (points < -3000) return "hostile";
+  if (points < 0) return "unfriendly";
+  let result: Standing = "neutral";
+  for (const entry of STANDINGS) {
+    if (points >= entry.points) result = entry.key;
+  }
+  return result;
+}
+
+export function standingLabel(standing: CurrentStanding): string {
+  return REPUTATION_STANDINGS.find(entry => entry.key === standing)?.label ?? standing;
+}
+
+/** The client numbers standings 1 (Hated) to 8 (Exalted). */
+export const REPUTATION_STANDINGS: { index: number; key: string; label: string; color: string }[] = [
+  { index: 1, key: "hated", label: "Hated", color: "#c0392b" },
+  { index: 2, key: "hostile", label: "Hostile", color: "#e06a5a" },
+  { index: 3, key: "unfriendly", label: "Unfriendly", color: "#e0a05a" },
+  { index: 4, key: "neutral", label: "Neutral", color: "#9aa4b2" },
+  { index: 5, key: "friendly", label: "Friendly", color: "#5fd97a" },
+  { index: 6, key: "honored", label: "Honored", color: "#4fc3f7" },
+  { index: 7, key: "revered", label: "Revered", color: "#b48cff" },
+  { index: 8, key: "exalted", label: "Exalted", color: "#f0cf7a" },
+];
+
+export function reputationStanding(index: number) {
+  return REPUTATION_STANDINGS.find((entry) => entry.index === index) ?? REPUTATION_STANDINGS[3];
+}
+
+export function standingIndex(standing: Standing): number {
+  return { neutral: 4, friendly: 5, honored: 6, revered: 7, exalted: 8 }[standing] ?? 4;
+}
+
+/** How far the bar has filled inside the current standing. */
+export function reputationProgress(reputation: ReputationState): number {
+  if (reputation.standing >= 8) return 1;
+  const span = reputation.max - reputation.min;
+  if (span <= 0) return 0;
+  return Math.max(0, Math.min(1, (reputation.value - reputation.min) / span));
+}
+
+export function reputationPointsLabel(reputation: ReputationState): string {
+  if (reputation.standing >= 8) return "Maximum standing";
+  const span = Math.max(0, reputation.max - reputation.min);
+  const earned = Math.max(0, reputation.value - reputation.min);
+  return `${earned.toLocaleString()} / ${span.toLocaleString()} rep`;
+}
+
+export function defaultSettings(): AppSettings {
+  return {
+    wowDir: "",
+    addonInstalled: false,
+    addonVersion: null,
+    onboardingDone: false,
+    theme: "midnight",
+    compactSidebar: false,
+  };
+}
+
+export function defaultPreferences(targetLevel = 60): PlanPreferences {
+  return {
+    targetLevel,
+    professions: [],
+    preferredZones: [],
+    excludedZones: [],
+    dungeons: [],
+    mandatoryDungeons: [],
+    reputationGoals: [],
+    includeClassQuests: true,
+    allowGroupQuests: false,
+  };
+}
+
+export function emptyCharacter(race = 1, classId = 1, level = 1): CharacterProfile {
+  return {
+    name: "New character",
+    race,
+    class: classId,
+    level,
+    xp: 0,
+    questsDone: [],
+    questLog: [],
+    professions: [],
+    source: "manual",
+  };
+}
+
+export function cloneGuide(guide: Guide): Guide {
+  return {
+    ...guide,
+    id: makeId(),
+    name: `${guide.name} (copy)`,
+    createdAt: new Date().toISOString(),
+    character: { ...guide.character, questsDone: [...guide.character.questsDone], questLog: [...guide.character.questLog] },
+    preferences: {
+      ...guide.preferences,
+      professions: [...guide.preferences.professions],
+      preferredZones: [...guide.preferences.preferredZones],
+      excludedZones: [...guide.preferences.excludedZones],
+      dungeons: [...(guide.preferences.dungeons ?? [])],
+      mandatoryDungeons: [...(guide.preferences.mandatoryDungeons ?? [])],
+      reputationGoals: [...(guide.preferences.reputationGoals ?? [])],
+    },
+    steps: guide.steps.map((s) => ({ ...s })),
+    summary: { ...guide.summary, zones: guide.summary.zones.map((z) => ({ ...z })), xpBreakdown: { ...guide.summary.xpBreakdown }, levelCurve: guide.summary.levelCurve.map((p) => ({ ...p })), professions: [...guide.summary.professions] },
+  };
+}
+
+export function createProgress(guide: Guide, profile?: CharacterProfile | null): GuideProgress {
+  return {
+    guideId: guide.id,
+    completed: [],
+    currentStepId: guide.steps[0]?.id ?? null,
+    level: profile?.level ?? guide.summary.startLevel,
+    xp: profile?.xp ?? 0,
+    source: "manual",
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function markStep(progress: GuideProgress, guide: Guide, stepId: string, done: boolean): GuideProgress {
+  const set = new Set(progress.completed);
+  if (done) set.add(stepId);
+  else set.delete(stepId);
+  const current = guide.steps.find((s) => !set.has(s.id));
+  return {
+    ...progress,
+    completed: [...set],
+    currentStepId: current?.id ?? null,
+    updatedAt: new Date().toISOString(),
+    source: "manual",
+  };
+}
+
+export function advanceStep(progress: GuideProgress, guide: Guide, direction: 1 | -1 = 1): GuideProgress {
+  const completed = new Set(progress.completed);
+  const currentIndex = Math.max(0, guide.steps.findIndex((s) => s.id === progress.currentStepId));
+  if (direction > 0) {
+    const step = guide.steps[currentIndex];
+    if (step) completed.add(step.id);
+    const next = guide.steps.find((s) => !completed.has(s.id));
+    return { ...progress, completed: [...completed], currentStepId: next?.id ?? null, updatedAt: new Date().toISOString(), source: "manual" };
+  }
+  const previous = guide.steps[Math.max(0, currentIndex - 1)];
+  if (previous) completed.delete(previous.id);
+  return { ...progress, completed: [...completed], currentStepId: previous?.id ?? guide.steps[0]?.id ?? null, updatedAt: new Date().toISOString(), source: "manual" };
+}
+
+export function progressFraction(guide: Guide, progress: GuideProgress): number {
+  if (!guide.steps.length) return 0;
+  const done = guide.steps.filter((s) => progress.completed.includes(s.id)).length;
+  return done / guide.steps.length;
+}
+
+export function currentStep(guide: Guide, progress: GuideProgress): GuideStep | null {
+  return guide.steps.find((s) => s.id === progress.currentStepId) ?? guide.steps.find((s) => !progress.completed.includes(s.id)) ?? null;
+}
+
+export function nextSteps(guide: Guide, progress: GuideProgress, count = 4): GuideStep[] {
+  const done = new Set(progress.completed);
+  const currentIndex = progress.currentStepId ? guide.steps.findIndex((s) => s.id === progress.currentStepId) : 0;
+  return guide.steps.slice(Math.max(0, currentIndex + 1)).filter((s) => !done.has(s.id)).slice(0, count);
+}
+
+export function completedCount(progress: GuideProgress): number {
+  return progress.completed.length;
+}
+
+/** Merge an addon profile into a guide's progress. */
+const OBJECTIVE_KINDS = new Set<StepKind>(["kill", "collect", "use", "talk", "explore"]);
+
+/** A completed summon can be repeated while its parent quest still needs the encounter. */
+export function summonQuestParents(quests: readonly Quest[]): Map<number, number> {
+  const parents = new Map<number, number>();
+  for (const quest of quests) {
+    const repeat = quest.turnInHelpers?.at(-1);
+    if (repeat) parents.set(repeat, quest.id);
+    for (const objective of quest.objectives) {
+      if (objective.summonQuest) parents.set(objective.summonQuest, quest.id);
+    }
+  }
+  return parents;
+}
+
+export function applyProfile(
+  dataset: Dataset,
+  guide: Guide,
+  progress: GuideProgress,
+  profile: CharacterProfile,
+): GuideProgress {
+  const completed = new Set(progress.completed);
+  const doneIds = completedQuestHistory(dataset, profile);
+
+  // Quests the player is carrying. An accept step is done, and when every objective is
+  // ticked the objective steps are done too, which leaves the turn-in as the next step.
+  const logById = new Map<number, QuestLogEntry>();
+  for (const entry of profile.questLog ?? []) {
+    if (entry.failed) continue;
+    const id = carriedQuestId(dataset, entry, profile);
+    if (id) logById.set(id, entry);
+  }
+  const readyIds = new Set<number>();
+  for (const [id, entry] of logById) {
+    if (questLogReady(entry, dataset.questById.get(id))) readyIds.add(id);
+  }
+
+  const summonParents = summonQuestParents(dataset.quests);
+  const repeatableIds = new Set(dataset.repeatables.filter(record => record.schedule !== "once").map(record => record.id));
+  const repeatSteps = new Set<string>();
+  const objectiveDone = (ref: NonNullable<GuideStep["objectiveRefs"]>[number]) =>
+    (!repeatableIds.has(ref.questId) && doneIds.has(ref.questId)) || readyIds.has(ref.questId) ||
+    matchedLogObjective(logById.get(ref.questId)?.objectives, ref.name)?.done;
+  for (const step of guide.steps) {
+    if (!step.questId) continue;
+    const parent = summonParents.get(step.questId);
+    if (parent) {
+      const exclusivelyForSummon = !step.objectiveRefs?.some(ref => ref.questId !== step.questId);
+      if (exclusivelyForSummon && (doneIds.has(parent) || readyIds.has(parent))) completed.add(step.id);
+      continue;
+    }
+    if (step.shoppingItem) {
+      // A one-time hand-in already consumed its own materials. Other
+      // deliveries and purchases for future repeats still need bag evidence.
+      if (doneIds.has(step.questId) && !repeatableIds.has(step.questId) &&
+        !step.objectiveRefs?.some(ref => ref.questId !== step.questId)) completed.add(step.id);
+      continue;
+    }
+    if (repeatableIds.has(step.questId) || step.objectiveRefs?.some(ref => repeatableIds.has(ref.questId))) {
+      repeatSteps.add(step.id);
+      continue;
+    }
+    if (OBJECTIVE_KINDS.has(step.kind) && step.objectiveRefs?.length) {
+      if (step.objectiveRefs.every(objectiveDone)) completed.add(step.id);
+      continue;
+    }
+    if (doneIds.has(step.questId)) {
+      completed.add(step.id);
+      continue;
+    }
+    if (!logById.has(step.questId)) continue;
+    if (step.kind === "accept") completed.add(step.id);
+    else if (readyIds.has(step.questId) && OBJECTIVE_KINDS.has(step.kind)) completed.add(step.id);
+  }
+  const standings = new Map((profile.source === "addon" ? profile.reputations ?? [] : []).map(r => [r.id, r.value]));
+  let current: GuideStep | undefined;
+  for (const step of guide.steps) {
+    if (completed.has(step.id)) continue;
+    const item = step.shoppingItem;
+    if (item && (profile.bagItems?.[item.id] ?? 0) >= item.bagTarget) {
+      completed.add(step.id);
+      continue;
+    }
+    const target = step.kind === "reputation" ? step.reputationTarget : undefined;
+    const points = target && standings.get(target.faction);
+    if (target && Number.isInteger(target.points) && points != null && Number.isFinite(points) && points >= target.points) {
+      completed.add(step.id);
+      continue;
+    }
+    if (step.questId && repeatSteps.has(step.id) &&
+      ((step.kind === "accept" && logById.has(step.questId)) || (OBJECTIVE_KINDS.has(step.kind) &&
+        (step.objectiveRefs?.length ? step.objectiveRefs.every(objectiveDone) : readyIds.has(step.questId))))) {
+      completed.add(step.id);
+      continue;
+    }
+    current = step;
+    break;
+  }
+  return {
+    ...progress,
+    completed: [...completed],
+    currentStepId: current?.id ?? null,
+    level: Math.max(progress.level, profile.level),
+    xp: profile.xp,
+    source: "addon",
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function guideLevelProgress(dataset: Dataset, guide: Guide, progress: GuideProgress): { level: number; xp: number; needed: number; fraction: number } {
+  const level = progress.level ?? guide.summary.startLevel;
+  const needed = xpForLevel(dataset.meta, level) || 1;
+  const xp = Math.max(0, progress.xp ?? 0);
+  return { level, xp, needed, fraction: Math.max(0, Math.min(1, xp / needed)) };
+}
+
+export function estimateQuestXp(dataset: Dataset, guide: Guide, level: number): number {
+  return guide.steps
+    .filter((s) => s.kind === "turnin" && s.questId)
+    .reduce((sum, step) => {
+      const quest = step.questId ? dataset.questById.get(step.questId) : undefined;
+      return sum + (quest ? quest.xp * questXpFactor(level, quest.level) : 0);
+    }, 0);
+}
+
+export function makeId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function formatDuration(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "0m";
+  const total = Math.round(minutes);
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours <= 0) return `${mins}m`;
+  if (mins === 0) return `${hours}h`;
+  return `${hours}h ${mins}m`;
+}
+
+export function formatXp(xp: number): string {
+  if (xp >= 1_000_000) return `${(xp / 1_000_000).toFixed(1)}M`;
+  if (xp >= 1_000) return `${(xp / 1_000).toFixed(1)}k`;
+  return `${Math.round(xp)}`;
+}
+
+export function formatNumber(value: number): string {
+  return Math.round(value).toLocaleString("en-US");
+}
+
+export function formatMoney(copper: number): string {
+  const total = Math.round(copper || 0);
+  const absolute = Math.abs(total);
+  const gold = Math.floor(absolute / 10_000);
+  const silver = Math.floor((absolute % 10_000) / 100);
+  const rest = absolute % 100;
+  const parts: string[] = [];
+  if (gold > 0) parts.push(`${gold.toLocaleString()}g`);
+  if (silver > 0) parts.push(`${silver}s`);
+  if (rest > 0 || parts.length === 0) parts.push(`${rest}c`);
+  return `${total < 0 ? "-" : ""}${parts.join(" ")}`;
+}
+
+export function formatDurationLong(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "0 minutes";
+  const total = Math.round(minutes);
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours <= 0) return `${mins} min`;
+  return `${hours}h ${mins}m`;
+}
+
+export function professionState(name: string, id: number, skill = 0, max = 75): ProfessionState {
+  return { id, name, skill, max };
+}
+
+function sanitizeItemCounts(values?: Record<number, number>): Record<number, number> | undefined {
+  if (!values || typeof values !== "object" || Array.isArray(values)) return undefined;
+  return Object.fromEntries(Object.entries(values).filter(([id, count]) =>
+    /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) && Number.isSafeInteger(count) && count > 0));
+}
+
+export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dataset): CharacterProfile {
+  const race = dataset.meta.races.some((r) => r.id === profile.race) ? profile.race! : 1;
+  const cls = dataset.meta.classes.some((c) => c.id === profile.class) ? profile.class! : 1;
+  const level = Math.max(1, Math.min(60, Math.round(profile.level ?? 1)));
+  const zone =
+    profile.zone != null && (dataset.zoneById.has(profile.zone) || dungeonForArea(dataset, profile.zone))
+      ? profile.zone
+      : dataset.zones.find((z) => z.name.toLowerCase() === String(profile.zoneName ?? "").toLowerCase())?.id;
+  return {
+    name: profile.name?.trim() || "Imported character",
+    realm: profile.realm,
+    race,
+    class: cls,
+    level,
+    xp: Math.max(0, Math.round(profile.xp ?? 0)),
+    xpMax: profile.xpMax,
+    rested: profile.rested,
+    zone,
+    zoneName: profile.zoneName,
+    x: profile.x,
+    y: profile.y,
+    hearth: profile.hearth?.trim() || undefined,
+    moneyCopper: Number.isSafeInteger(profile.moneyCopper) && profile.moneyCopper! >= 0 ? profile.moneyCopper : undefined,
+    hearthCooldownSeconds: typeof profile.hearthCooldownSeconds === "number" && Number.isFinite(profile.hearthCooldownSeconds)
+      && profile.hearthCooldownSeconds >= 0 ? Math.ceil(profile.hearthCooldownSeconds) : undefined,
+    flightPoints: normalizeFlightKnowledge(profile.flightPoints, dataset.flightPoints,
+      dataset.meta.races.find(r => r.id === race)?.faction === "Horde" ? 2 : 1),
+    bagItems: sanitizeItemCounts(profile.bagItems),
+    bagFreeSlots: profile.bagFreeSlots != null && Number.isSafeInteger(profile.bagFreeSlots) && profile.bagFreeSlots >= 0
+      ? profile.bagFreeSlots : undefined,
+    bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),
+    knownSpells: Array.isArray(profile.knownSpells)
+      ? [...new Set(profile.knownSpells.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,
+    checkedSpells: Array.isArray(profile.checkedSpells)
+      ? [...new Set(profile.checkedSpells.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,
+    questsDone: (profile.questsDone ?? []).map((q) => (typeof q === "number" ? q : Number(q))).filter((n) => Number.isFinite(n)),
+    ambiguousCompletedQuestIds: profile.ambiguousCompletedQuestIds?.length
+      ? [...new Set(profile.ambiguousCompletedQuestIds.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,
+    questLog: (profile.questLog ?? []).map((q) => ({ title: q.title, questId: q.questId,
+      ...(q.failed === true ? { failed: true } : {}),
+      ...(typeof q.timeLeftSeconds === "number" && Number.isFinite(q.timeLeftSeconds) && q.timeLeftSeconds >= 0
+        ? { timeLeftSeconds: Math.floor(q.timeLeftSeconds) } : {}),
+      ...(typeof q.readyForTurnIn === "boolean" ? { readyForTurnIn: q.readyForTurnIn } : {}), objectives: q.objectives })),
+    professions: (profile.professions ?? []).map((p) => ({ id: Number(p.id), name: String(p.name), skill: Number(p.skill || 0), max: Number(p.max || 0) })),
+    reputations: (profile.reputations ?? [])
+      .filter((r) => r != null && (typeof r.value === "number" || (typeof r.value === "string" && /\S/.test(r.value))))
+      .map((r) => ({
+        id: Number(r.id),
+        name: String(r.name ?? ""),
+        standing: Math.max(1, Math.min(8, Math.round(Number(r.standing) || 4))),
+        value: Number(r.value),
+        min: Number(r.min || 0),
+        max: Number(r.max || 0),
+        atWar: Boolean(r.atWar),
+      }))
+      .filter((r) => r.id > 0 && Number.isFinite(r.value)),
+    source: profile.source ?? "manual",
+    updatedAt: profile.updatedAt,
+  };
+}

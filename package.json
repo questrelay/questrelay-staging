@@ -1,0 +1,46 @@
+{
+  "name": "quest-relay",
+  "private": true,
+  "version": "0.0.3",
+  "type": "module",
+  "description": "A simpler, visual World of Warcraft leveling planner",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "audit:routes": "node scripts/audit-routes.mjs",
+    "test:addon": "luajit tests/addon/objectives.lua && luajit tests/addon/tracker.lua && luajit tests/addon/compass.lua && luajit tests/addon/grinds.lua && luajit tests/addon/map-pins.lua && luajit tests/addon/waypoints.lua && luajit tests/addon/walking.lua && luajit tests/addon/walking-maps.lua && luajit tests/addon/flights.lua && luajit tests/addon/hearth.lua && luajit tests/addon/inventory.lua && luajit tests/addon/merchants.lua && luajit tests/addon/farms.lua && luajit tests/addon/rejoin.lua && luajit tests/addon/dungeons.lua && luajit tests/addon/dungeon-map.lua && luajit tests/addon/dungeon-floor.lua && luajit tests/addon/dungeon-preview-selection.lua && luajit tests/addon/dungeon-preview.lua",
+    "test:watch": "vitest",
+    "data": "python scripts/extract-data.py",
+    "addon:data": "node scripts/dungeon-checklist.mjs && python scripts/dungeon-floor-art.py && node scripts/rejoin-terrain.mjs",
+    "addon:zip": "python scripts/package-addon.py",
+    "tauri": "tauri",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource/cinzel": "^5.3.0",
+    "@radix-ui/react-select": "^2.4.1",
+    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "fflate": "^0.8.3",
+    "lucide-react": "^0.577.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.3.0",
+    "playwright": "^1.65.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}

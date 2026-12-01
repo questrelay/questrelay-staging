@@ -1,0 +1,176 @@
+import type { AppSettings, CharacterProfile, Guide, GuideProgress } from "./types";
+import { characterLocationKey, type CharacterLocations } from "./characterLocations";
+import { isRecord, isStoredProfile, readGuideFile } from "./guideFile";
+import { clearPlannerValues, isStoredProgress, isStoredSettings, readPlannerValue, writePlannerValue, STORAGE_PREFIX } from "./storageMigration";
+
+const KEYS = {
+  settings: `${STORAGE_PREFIX}settings`,
+  guides: `${STORAGE_PREFIX}guides`,
+  active: `${STORAGE_PREFIX}active`,
+  progress: `${STORAGE_PREFIX}progress`,
+  profile: `${STORAGE_PREFIX}profile`,
+  characterLocations: `${STORAGE_PREFIX}characterLocations`,
+  onboarding: `${STORAGE_PREFIX}onboarding`,
+} as const;
+
+function read<T>(key: string, fallback: T): T {
+  try {
+    const raw = readPlannerValue(localStorage, key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    writePlannerValue(localStorage, key, value);
+  } catch (error) {
+    console.error(`Could not save ${key}`, error);
+  }
+}
+
+export function loadSettings(fallback: AppSettings): AppSettings {
+  return { ...fallback, ...read<Partial<AppSettings>>(KEYS.settings, {}) };
+}
+
+export function saveSettings(settings: AppSettings): void {
+  write(KEYS.settings, settings);
+}
+
+export function loadGuides(): Guide[] {
+  const guides = read<Guide[]>(KEYS.guides, []);
+  if (!Array.isArray(guides)) return [];
+  return guides.flatMap(guide => readGuideFile(guide) ?? []);
+}
+
+export function saveGuides(guides: Guide[]): void {
+  write(KEYS.guides, guides);
+}
+
+export function loadActiveGuideId(): string | null {
+  return read<string | null>(KEYS.active, null);
+}
+
+export function saveActiveGuideId(id: string | null): void {
+  write(KEYS.active, id);
+}
+
+export function loadProgressMap(): Record<string, GuideProgress> {
+  return read<Record<string, GuideProgress>>(KEYS.progress, {});
+}
+
+export function saveProgressMap(progress: Record<string, GuideProgress>): void {
+  write(KEYS.progress, progress);
+}
+
+export function loadProfile(): CharacterProfile | null {
+  return read<CharacterProfile | null>(KEYS.profile, null);
+}
+
+export function saveProfile(profile: CharacterProfile | null): void {
+  write(KEYS.profile, profile);
+}
+
+function isCharacterLocationKey(key: string): boolean {
+  try {
+    const identity: unknown = JSON.parse(key);
+    return Array.isArray(identity) && identity.length === 2
+      && typeof identity[0] === "string" && identity[0].trim() !== ""
+      && typeof identity[1] === "string" && key === characterLocationKey(identity[0], identity[1]);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeCharacterLocations(value: unknown): CharacterLocations {
+  const locations: CharacterLocations = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return locations;
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isCharacterLocationKey(key) || typeof entry?.zoneName !== "string") continue;
+    const zoneName = entry.zoneName.trim();
+    if (!zoneName || zoneName.toLowerCase() === "unknown") continue;
+    const updatedAt = entry.updatedAt;
+    locations[key] = typeof updatedAt === "string" && Number.isFinite(Date.parse(updatedAt))
+      ? { zoneName, updatedAt } : { zoneName };
+  }
+  return locations;
+}
+
+export function loadCharacterLocations(): CharacterLocations {
+  return sanitizeCharacterLocations(read<unknown>(KEYS.characterLocations, {}));
+}
+
+export function saveCharacterLocations(locations: CharacterLocations): void {
+  write(KEYS.characterLocations, locations);
+}
+
+export function hasSeenOnboarding(): boolean {
+  return read<boolean>(KEYS.onboarding, false);
+}
+
+export function markOnboardingSeen(): void {
+  write(KEYS.onboarding, true);
+}
+
+export function storageKeys() {
+  return KEYS;
+}
+
+export interface Backup {
+  format: "questrelay.backup";
+  version: 1;
+  exportedAt: string;
+  settings: AppSettings;
+  guides: Guide[];
+  active: string | null;
+  progress: Record<string, GuideProgress>;
+  profile: CharacterProfile | null;
+  characterLocations?: CharacterLocations;
+}
+
+export function exportBackup(
+  settings: AppSettings, guides: Guide[], active: string | null, progress: Record<string, GuideProgress>,
+  profile: CharacterProfile | null, characterLocations: CharacterLocations = {},
+): string {
+  const backup: Backup = {
+    format: "questrelay.backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings,
+    guides,
+    active,
+    progress,
+    profile,
+    characterLocations,
+  };
+  return JSON.stringify(backup, null, 2);
+}
+
+export function importBackup(text: string): Backup {
+  const value: unknown = JSON.parse(text);
+  const tag = isRecord(value) && typeof value.format === "string" && /^([a-z][a-z0-9-]*)\.backup$/.exec(value.format)?.[1];
+  if (!isRecord(value) || !tag || value.version !== 1 || !isStoredSettings(value.settings)
+    || !isStoredProgress(value.progress) || (value.active !== null && typeof value.active !== "string")
+    || (value.profile !== null && !isStoredProfile(value.profile)) || typeof value.exportedAt !== "string"
+    || !Number.isFinite(Date.parse(value.exportedAt)) || !Array.isArray(value.guides)) {
+    throw new Error("Choose a backup file exported from Quest Relay.");
+  }
+  const guides = value.guides.map(guide => readGuideFile(guide, tag));
+  if (guides.some(guide => guide === null)) throw new Error("The backup contains an invalid guide.");
+  return {
+    ...(value as unknown as Backup),
+    format: "questrelay.backup",
+    guides: guides as Guide[],
+    characterLocations: sanitizeCharacterLocations(value.characterLocations),
+  };
+}
+
+export function resetAll(): void {
+  try {
+    clearPlannerValues(localStorage);
+  } catch {
+    // Nothing to clear when storage is unavailable.
+  }
+}

@@ -1,0 +1,95 @@
+-- Missing coordinates must survive a clipboard round trip without placing a pin.
+dofile("addon/QuestRelay_Guide/Core.lua")
+dofile("addon/QuestRelay_Guide/Compass.lua")
+SlashCmdList = {}
+dofile("addon/QuestRelay_Guide/Commands.lua")
+assert(SLASH_QUESTRELAY1 == "/qr" and SLASH_QUESTRELAY2 == "/questrelay")
+assert(SLASH_QUESTRELAY3 == nil, "Only the two Quest Relay commands should be registered")
+time = os.time
+QuestRelay:InitDB()
+function QuestRelay:Print() end
+function QuestRelay:RefreshAll() end
+function QuestRelay:MapForZone() return 1 end
+local added = 0
+TomTom = { AddWaypoint = function(_, map, x, y, options)
+  assert(map == 1 and x >= 0 and y <= 1 and options.title)
+  added = added + 1
+  return {}
+end }
+
+local header = "QR1~Test~1~60\n"
+local row = "s1~travel~1~Badlands~~~0~~Go to Badlands~"
+for pass = 1, 2 do
+  assert(QuestRelay:ImportGuideString(header .. row))
+  local guide = QuestRelayDB.imported.Test
+  local step = guide.steps[1]
+  assert(step.x == nil and step.y == nil, "Missing waypoint became a fabricated destination")
+  assert(QuestRelay:StepPositionOnMap(step, 1) == nil)
+  QuestRelay:SetWaypoint(step)
+  assert(added == 0)
+  row = QuestRelay:EncodeGuideText(guide):match("\n(.+)")
+end
+
+local escortRow = "e1~explore~33~Stranglethorn Vale~~~97331~Zimmix's Great Escape~Escort Zimmix Sputterspark to safety~~0~0~0~0~~0~97331:1:Escort Zimmix Sputterspark to safety"
+assert(QuestRelay:ImportGuideString(header .. escortRow))
+local escort = QuestRelayDB.imported.Test.steps[1]
+assert(escort.objectives[1].quest == 97331 and escort.objectives[1].index == 1)
+assert(escort.x == nil and escort.y == nil and QuestRelay:BearingTo(escort) == nil)
+assert(QuestRelay:StepPositionOnMap(escort, 1) == nil and not QuestRelay:SetWaypoint(escort) and added == 0,
+  "the escort's zone and objective reference cannot supply a pin or compass bearing")
+
+local edge = { id = "edge", zoneName = "Badlands", x = 0, y = 100 }
+local x, y = QuestRelay:StepPositionOnMap(edge, 1)
+assert(x == 0 and y == 1)
+QuestRelay:SetWaypoint(edge)
+assert(added == 1)
+local invalid = {id = "invalid", zoneName = "Badlands", x = -1, y = 120}
+assert(QuestRelay:StepPositionOnMap(invalid, 1) == nil)
+QuestRelay:SetWaypoint(invalid)
+assert(added == 1)
+function QuestRelay:CurrentStep() return invalid end
+local message
+function QuestRelay:Print(text) message = text end
+SlashCmdList.QUESTRELAY("way")
+assert(message and not message:find("Waypoint set", 1, true), "The command announced a waypoint at an unknown position")
+
+local replacement = {id = edge.id, zoneName = "Badlands", x = 41, y = 32}
+QuestRelay:SetWaypoint(edge)
+QuestRelay:SetWaypoint(replacement)
+assert(added == 3, "Switching guides with shared step IDs kept the old destination")
+QuestRelay:SetWaypoint(replacement)
+assert(added == 3, "The compass re-created the waypoint for the same step")
+local firstTurn = {mapID=1415, x=0.51, y=0.47}
+local secondTurn = {mapID=1415, x=0.50, y=0.48}
+local turn = firstTurn
+function QuestRelay:WalkingTarget() return turn end
+local placed, removed = {}, {}
+TomTom = {
+  AddWaypoint = function(_, map, x, y)
+    placed[#placed + 1] = { map, x, y }
+    return placed[#placed]
+  end,
+  RemoveWaypoint = function(_, uid) removed[#removed + 1] = uid end,
+}
+QuestRelay:SetWaypoint(edge)
+assert(#placed == 1 and placed[1][1] == 1415 and placed[1][2] == firstTurn.x, "the external waypoint should point at the terrain turn")
+QuestRelay:SetWaypoint(edge)
+assert(#placed == 1, "the same turn must not create duplicate waypoints")
+turn = secondTurn
+QuestRelay:SetWaypoint(edge)
+assert(#placed == 2 and removed[#removed] == placed[1], "passing a corner replaces the addon's previous turn marker")
+function QuestRelay:WalkingTarget() return nil, nil, nil, "In transit" end
+assert(not QuestRelay:SetWaypoint(edge) and removed[#removed] == placed[2] and #placed == 2, "boarding clears our walking waypoint")
+function QuestRelay:WalkingTarget() return firstTurn end
+function CreateVector2D(x, y) return {GetXY=function() return x, y end} end
+C_Map = {
+  GetBestMapForUnit = function() return 1434 end,
+  GetWorldPosFromMapPos = function(map, pos) assert(map == 1415); return 0, pos end,
+  GetMapPosFromWorldPos = function(instance, pos, map)
+    assert(instance == 0 and map == 1434)
+    return map, CreateVector2D(.34, .89)
+  end,
+}
+QuestRelay:SetWaypoint(edge)
+assert(placed[3][1] == 1434 and placed[3][2] == .34 and placed[3][3] == .89, "use the player's zone map for a turn in that zone")
+print("Waypoint validity and clipboard round trips passed")

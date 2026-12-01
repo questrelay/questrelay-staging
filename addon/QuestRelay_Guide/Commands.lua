@@ -1,0 +1,820 @@
+-- Quest Relay guide addon: slash commands and guide import/export.
+
+local function clean(value)
+  if value == nil then return "" end
+  value = tostring(value)
+  value = value:gsub("[~\r\n]+", " ")
+  return value
+end
+
+local function escapeName(name)
+  return (name:gsub("([%%,:~\r\n])", function(c) return string.format("%%%02x", c:byte()) end))
+end
+
+local function unescapeName(name)
+  return (name:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end))
+end
+
+local function validReputationTarget(faction, points, name)
+  return type(faction) == "number" and faction > 0 and faction <= 9007199254740991 and faction == math.floor(faction)
+    and type(points) == "number" and points >= -42000 and points <= 42999 and points == math.floor(points)
+    and type(name) == "string" and name:find("%S")
+end
+
+-- LibDeflate registers itself with LibStub. Keep the global fallback for safety.
+local function getDeflate()
+  local lib = LibStub and LibStub("LibDeflate", true)
+  return lib or LibDeflate
+end
+
+-- Preserve empty fields, including those at the end of a row.
+local function splitFields(line, separator)
+  local fields = {}
+  local start = 1
+  while true do
+    local position = line:find(separator or "~", start, true)
+    if not position then
+      fields[#fields + 1] = line:sub(start)
+      return fields
+    end
+    fields[#fields + 1] = line:sub(start, position - 1)
+    start = position + 1
+  end
+end
+
+local function validKillGroups(groups)
+  if type(groups) ~= "table" or #groups == 0 then return false end
+  local seen = {}
+  for i = 1, #groups do
+    local group = groups[i]
+    if type(group) ~= "table" or type(group.repPerKill) ~= "number"
+        or not (group.repPerKill > 0 and group.repPerKill < math.huge)
+        or type(group.npcs) ~= "table" or #group.npcs == 0 then return false end
+    for j = 1, #group.npcs do
+      local npc = group.npcs[j]
+      if type(npc) ~= "number" or npc < 1 or npc > 9007199254740991 or npc ~= math.floor(npc)
+          or seen[npc] then return false end
+      seen[npc] = true
+    end
+  end
+  return true
+end
+
+local function encodeKillGroups(groups)
+  if not validKillGroups(groups) then return "" end
+  local result = {}
+  for _, group in ipairs(groups) do
+    local rate = tostring(group.repPerKill)
+    if tonumber(rate) ~= group.repPerKill then rate = string.format("%.17g", group.repPerKill) end
+    local parts = {rate}
+    for _, npc in ipairs(group.npcs) do parts[#parts + 1] = string.format("%.0f", npc) end
+    result[#result + 1] = table.concat(parts, ":")
+  end
+  return table.concat(result, ",")
+end
+
+local function decodeKillGroups(field)
+  if not field or field == "" then return nil end
+  local groups = {}
+  for _, encoded in ipairs(splitFields(field, ",")) do
+    local parts = splitFields(encoded, ":")
+    local mantissa = parts[1]:match("^(.-)[eE][+-]?%d+$") or parts[1]
+    if not (mantissa:match("^%d+$") or mantissa:match("^%d+%.%d+$")) then return nil end
+    local npcs = {}
+    for i = 2, #parts do
+      if not parts[i]:match("^%d+$") then return nil end
+      npcs[#npcs + 1] = tonumber(parts[i])
+    end
+    groups[#groups + 1] = {repPerKill = tonumber(parts[1]), npcs = npcs}
+  end
+  if validKillGroups(groups) then return groups end
+end
+
+local function walkField(self, value)
+  if value and value ~= "" and self:DecodeWalk(value) then return value end
+end
+
+local function safeInteger(value)
+  return type(value) == "number" and math.abs(value) <= 9007199254740991 and value == math.floor(value)
+end
+
+local function validDungeonRewards(rewards)
+  if type(rewards) ~= "table" or #rewards == 0 then return false end
+  local seen = {}
+  for _, reward in ipairs(rewards) do
+    if type(reward) ~= "table" or not safeInteger(reward.id) or reward.id < 1 or seen[reward.id]
+        or not safeInteger(reward.xp) or reward.xp < 0 or not safeInteger(reward.money)
+        or type(reward.name) ~= "string" or not reward.name:find("%S") then return false end
+    seen[reward.id] = true
+  end
+  return true
+end
+
+local function encodeDungeonRewards(rewards)
+  if not validDungeonRewards(rewards) then return "" end
+  local encoded = {}
+  for i, reward in ipairs(rewards) do
+    encoded[i] = string.format("%.0f:%.0f:%.0f:%s", reward.id, reward.xp, reward.money, escapeName(reward.name))
+  end
+  return table.concat(encoded, ",")
+end
+
+local function decodeDungeonRewards(field)
+  if not field or field == "" then return end
+  local rewards = {}
+  for i, value in ipairs(splitFields(field, ",")) do
+    local id, xp, money, name = value:match("^(%d+):(%d+):(%-?%d+):(.+)$")
+    if not id then return end
+    rewards[i] = {id=tonumber(id), xp=tonumber(xp), money=tonumber(money), name=unescapeName(name)}
+  end
+  if validDungeonRewards(rewards) then return rewards end
+end
+
+-- Long single lines are slow in an EditBox; the importer ignores the breaks.
+local function wrap(text, width)
+  local lines = {}
+  for index = 1, #text, width do
+    lines[#lines + 1] = text:sub(index, index + width - 1)
+  end
+  return table.concat(lines, "\n")
+end
+
+function QuestRelay:EncodeGuideText(guide)
+  local lines = {
+    table.concat({ "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60) }, "~"),
+  }
+  for _, step in ipairs(guide.steps or {}) do
+    local refs = {}
+    local killTargets = {}
+    local shopping = step.shoppingItem
+    local rep = step.reputationTarget
+    for _, ref in ipairs(step.objectives or {}) do
+      local name = ref.name and escapeName(ref.name)
+      refs[#refs + 1] = tostring(ref.quest) .. ":" .. tostring(ref.index) .. (name and name ~= "" and ":" .. name or "")
+    end
+    for _, mob in ipairs(step.killTargets or {}) do
+      killTargets[#killTargets + 1] = mob.npc .. ":" .. mob.count .. ":" .. escapeName(mob.name)
+    end
+    local fields = {
+      clean(step.id),
+      clean(step.kind),
+      tostring(step.zone or 0),
+      clean(step.zoneName),
+      clean(step.x),
+      clean(step.y),
+      tostring(step.quest or 0),
+      clean(step.questName),
+      clean(step.title),
+      clean(step.detail),
+      tostring(step.xp or 0),
+      step.optional and "1" or "0",
+      tostring(step.flightTo or 0),
+      tostring(step.npc or 0),
+      clean(step.npcName),
+      tostring(step.item or 0),
+      table.concat(refs, ","),
+      clean(step.level),
+      clean(step.minCombatLevel),
+      shopping and (shopping.id .. ":" .. shopping.bagTarget .. (shopping.quantity and ":" .. shopping.quantity or "")) or "",
+      clean(step.killTarget),
+      table.concat(killTargets, ","),
+      rep and validReputationTarget(rep.faction, rep.points, rep.name)
+        and (rep.faction .. ":" .. rep.points .. ":" .. escapeName(rep.name)) or "",
+      encodeKillGroups(step.killGroups),
+      walkField(self, step.walkPath) or "",
+      walkField(self, step.arrivalPath) or "",
+      self.DecodeFarmInfo and self:DecodeFarmInfo(step.farmInfo) and step.farmInfo or "",
+      step.kind == "dungeon" and encodeDungeonRewards(step.rewards) or "",
+    }
+    while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
+    lines[#lines + 1] = table.concat(fields, "~")
+  end
+  return table.concat(lines, "\n")
+end
+
+function QuestRelay:EncodeGuide()
+  local guide = self:GetGuide()
+  if not guide then return nil end
+  local text = self:EncodeGuideText(guide)
+  local deflate = getDeflate()
+  if deflate and deflate.CompressDeflate and deflate.EncodeForPrint then
+    local ok, packed = pcall(deflate.CompressDeflate, deflate, text, { level = 1 })
+    if ok and packed then
+      return wrap("QRZ1:" .. deflate:EncodeForPrint(packed), 200)
+    end
+  end
+  return text
+end
+
+function QuestRelay:ImportGuideString(text)
+  if not text or text == "" then
+    self:Print("Paste a guide string first.")
+    return false
+  end
+  text = tostring(text)
+  -- Older clipboard exports use the same payload format and a longer prefix.
+  local prefix = text:match("^QRZ1:") or text:match("^WAYZ1:")
+  if prefix then
+    local deflate = getDeflate()
+    if not (deflate and deflate.DecodeForPrint and deflate.DecompressDeflate) then
+      self:Print("The guide decompressor is missing. Reinstall the addon.")
+      return false
+    end
+    local ok, decoded = pcall(function()
+      local packed = deflate:DecodeForPrint((text:sub(#prefix + 1):gsub("%s+", "")))
+      return packed and deflate:DecompressDeflate(packed)
+    end)
+    if not ok or type(decoded) ~= "string" then
+      self:Print("That guide string is damaged or incomplete.")
+      return false
+    end
+    text = decoded
+  elseif #text > 200000 then
+    self:Print("This is a very large uncompressed guide. Importing may take a moment; Write to game is faster for full guides.")
+  end
+  local lines = {}
+  for line in tostring(text):gmatch("[^\r\n]+") do lines[#lines + 1] = line end
+  if #lines == 0 then return false end
+  local header = splitFields(lines[1])
+  if header[1] ~= "QR1" and header[1] ~= "WAY1" then
+    self:Print("That is not a Quest Relay guide string.")
+    return false
+  end
+  local name = header[2] or "Imported guide"
+  local guide = {
+    name = name,
+    startLevel = tonumber(header[3]) or 1,
+    targetLevel = tonumber(header[4]) or 60,
+    steps = {},
+  }
+  for index = 2, #lines do
+    local fields = splitFields(lines[index])
+    if #fields >= 10 then
+      local refs = {}
+      local item, target, quantity = (fields[20] or ""):match("^(%d+):(%d+):?(%d*)$")
+      item, target, quantity = tonumber(item), tonumber(target), tonumber(quantity)
+      local killTarget = tonumber((fields[21] or ""):match("^%d+$") or "")
+      local killTargets = {}
+      for pair in (fields[22] or ""):gmatch("[^,]+") do
+        local npc, count, name = pair:match("^(%d+):(%d+):(.+)$")
+        npc, count = tonumber(npc), tonumber(count)
+        if npc and npc > 0 and npc <= 9007199254740991 and count > 0 and count <= 9007199254740991 then
+          killTargets[#killTargets + 1] = { npc = npc, count = count, name = unescapeName(name) }
+        end
+      end
+      local faction, points, factionName = (fields[23] or ""):match("^(%d+):(%-?%d+):(.+)$")
+      faction, points = tonumber(faction), tonumber(points)
+      if factionName then factionName = unescapeName(factionName) end
+      for pair in (fields[17] or ""):gmatch("[^,]+") do
+        local quest, objective, name = pair:match("^(%d+):(%d+):(.*)$")
+        if not quest then quest, objective = pair:match("^(%d+):(%d+)$") end
+        if quest and tonumber(quest) > 0 and tonumber(objective) > 0 then
+          name = name and unescapeName(name)
+          refs[#refs + 1] = { quest = tonumber(quest), index = tonumber(objective), name = name }
+        end
+      end
+      guide.steps[#guide.steps + 1] = {
+        id = fields[1],
+        kind = fields[2],
+        zone = tonumber(fields[3]) or 0,
+        zoneName = fields[4],
+        x = tonumber(fields[5]),
+        y = tonumber(fields[6]),
+        quest = tonumber(fields[7]) or 0,
+        questName = fields[8],
+        title = fields[9],
+        detail = fields[10],
+        xp = tonumber(fields[11]) or 0,
+        optional = fields[12] == "1",
+        flightTo = tonumber(fields[13]) or 0,
+        npc = tonumber(fields[14]) or 0,
+        npcName = fields[15] or "",
+        killTarget = killTarget and killTarget > 0 and killTarget < math.huge and killTarget or nil,
+        killTargets = #killTargets > 0 and killTargets or nil,
+        killGroups = decodeKillGroups(fields[24]),
+        walkPath = walkField(self, fields[25]),
+        arrivalPath = walkField(self, fields[26]),
+        farmInfo = self.DecodeFarmInfo and self:DecodeFarmInfo(fields[27]) and fields[27] or nil,
+        rewards = fields[2] == "dungeon" and decodeDungeonRewards(fields[28]) or nil,
+        reputationTarget = validReputationTarget(faction, points, factionName)
+          and { faction = faction, points = points, name = factionName } or nil,
+        item = tonumber(fields[16]) or 0,
+        objectives = #refs > 0 and refs or nil,
+        level = tonumber(fields[18]),
+        minCombatLevel = tonumber(fields[19]),
+        shoppingItem = item and target and item > 0 and target > 0 and { id = item, bagTarget = target, quantity = quantity } or nil,
+      }
+    end
+  end
+  if #guide.steps == 0 then
+    self:Print("The guide string has no steps.")
+    return false
+  end
+  QuestRelayDB.imported[name] = guide
+  QuestRelayDB.active = name
+  QuestRelayDB.progress[guide.id or name] = { done = {}, current = nil, started = time() }
+  self:RefreshAll()
+  self:Print(string.format("Imported |cffffffff%s|r (%d steps).", name, #guide.steps))
+  return true
+end
+
+function QuestRelay:PrintGuideList()
+  local keys = self:GuideKeys()
+  if #keys == 0 then
+    self:Print("No guides. Use /qr import or write one from the app.")
+    return
+  end
+  local active = self:GuideName()
+  self:Print("Guides:")
+  for _, name in ipairs(keys) do
+    local guide = QuestRelayDB.imported[name] or (QuestRelayGuides and QuestRelayGuides[name])
+    local character = guide and guide.character and guide.character.name
+    local marker = name == active and "|cffe3bc64* |r" or "  "
+    self:Print(marker .. name .. (character and (" |cff9aa4b2(" .. character .. ")|r") or ""))
+  end
+end
+
+function QuestRelay:UseGuide(name)
+  if not name or name == "" then
+    self:Print("Usage: /qr use <guide name>")
+    return
+  end
+  local keys = self:GuideKeys()
+  local found = nil
+  for _, key in ipairs(keys) do
+    if key == name then found = key break end
+  end
+  if not found then
+    local lower = name:lower()
+    for _, key in ipairs(keys) do
+      if key:lower():find(lower, 1, true) then found = key break end
+    end
+  end
+  if not found then
+    self:Print("No guide named " .. name .. ".")
+    return
+  end
+  QuestRelayDB.active = found
+  local characterKey = self:CharacterKey()
+  if characterKey then QuestRelayDB.activeByCharacter[characterKey] = found end
+  self:RefreshAll()
+  self:Print("Following |cffffffff" .. found .. "|r.")
+end
+
+function QuestRelay:PrintTextChunks(text)
+  if not text or text == "" then
+    self:Print("Nothing to print.")
+    return
+  end
+  local chunk = 220
+  for index = 1, #text, chunk do
+    DEFAULT_CHAT_FRAME:AddMessage("|cff9dc2ff" .. text:sub(index, index + chunk - 1) .. "|r")
+  end
+end
+
+function QuestRelay:CreateTextWindow()
+  if self.TextWindow then return end
+  local frame = CreateFrame("Frame", "QuestRelayTextWindow", UIParent)
+  self.TextWindow = frame
+  frame:SetSize(620, 390)
+  frame:SetPoint("CENTER")
+  frame:SetFrameStrata("DIALOG")
+  frame:SetMovable(true)
+  frame:EnableMouse(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  if BackdropTemplateMixin then Mixin(frame, BackdropTemplateMixin) end
+  if frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true,
+      tileSize = 16,
+      edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    frame:SetBackdropColor(0.025, 0.04, 0.075, 0.98)
+    frame:SetBackdropBorderColor(0.55, 0.42, 0.18, 1)
+  end
+
+  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", 14, -10)
+  title:SetText("Quest Relay")
+  frame.title = title
+
+  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -4, -4)
+  close:SetScript("OnClick", function() frame:Hide() end)
+
+  local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+  hint:SetPoint("TOPRIGHT", -14, -2)
+  hint:SetJustifyH("LEFT")
+  hint:SetTextColor(0.7, 0.76, 0.86)
+  frame.hint = hint
+
+  local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 14, -62)
+  scroll:SetPoint("BOTTOMRIGHT", -36, 54)
+  local edit = CreateFrame("EditBox", nil, scroll)
+  edit:SetMultiLine(true)
+  edit:SetAutoFocus(false)
+  edit:SetFontObject(ChatFontNormal)
+  edit:SetWidth(540)
+  edit:SetHeight(1600)
+  edit:SetMaxLetters(0)
+  if edit.SetTextInsets then edit:SetTextInsets(6, 6, 6, 6) end
+  edit:SetScript("OnEscapePressed", function() frame:Hide() end)
+  scroll:SetScrollChild(edit)
+  frame.edit = edit
+
+  local selectAll = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  selectAll:SetSize(150, 24)
+  selectAll:SetPoint("BOTTOMLEFT", 14, 12)
+  selectAll:SetText("Select all (Ctrl+C)")
+  selectAll:SetScript("OnClick", function()
+    edit:SetFocus()
+    edit:HighlightText()
+    frame.status:SetText("Text selected. Press Ctrl+C, then paste it into Quest Relay.")
+  end)
+
+  local print = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  print:SetSize(96, 24)
+  print:SetPoint("LEFT", selectAll, "RIGHT", 6, 0)
+  print:SetText("Print to chat")
+  print:SetScript("OnClick", function() QuestRelay:PrintTextChunks(edit:GetText()) end)
+
+  local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  refresh:SetSize(78, 24)
+  refresh:SetPoint("LEFT", print, "RIGHT", 6, 0)
+  refresh:SetText("Refresh")
+  refresh:SetScript("OnClick", function()
+    if frame.refresh then
+      local text = frame.refresh()
+      edit:SetText(text or "")
+      edit:SetFocus()
+      edit:HighlightText()
+      frame.status:SetText("Refreshed and selected. Press Ctrl+C.")
+    end
+  end)
+  frame.refreshButton = refresh
+
+  local closeButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  closeButton:SetSize(64, 24)
+  closeButton:SetPoint("BOTTOMRIGHT", -14, 12)
+  closeButton:SetText("Close")
+  closeButton:SetScript("OnClick", function() frame:Hide() end)
+
+  local status = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  status:SetPoint("BOTTOMLEFT", selectAll, "TOPLEFT", 0, 7)
+  status:SetTextColor(0.6, 0.85, 0.7)
+  frame.status = status
+
+  frame:SetScript("OnShow", function()
+    edit:SetFocus()
+    edit:HighlightText()
+  end)
+  frame:Hide()
+end
+
+function QuestRelay:ShowTextWindow(title, text, hint, refresh)
+  self:CreateTextWindow()
+  local frame = self.TextWindow
+  frame.title:SetText(title or "Quest Relay")
+  frame.hint:SetText(hint or "")
+  frame.edit:SetText(text or "")
+  frame.refresh = refresh
+  if refresh then
+    frame.refreshButton:Show()
+  else
+    frame.refreshButton:Hide()
+  end
+  frame.status:SetText("Text is selected. Press Ctrl+C, then paste it into Quest Relay.")
+  frame:Show()
+  frame.edit:SetFocus()
+  frame.edit:HighlightText()
+end
+
+function QuestRelay:ShowProfileWindow()
+  local text = self:ProfileJSON()
+  if not text or text == "" then
+    self:Print("Could not build the profile yet. Log in completely and try again.")
+    return
+  end
+  self:ShowTextWindow(
+    "Character profile",
+    text,
+    "In Quest Relay, open the Addon page and paste this under Character profile.",
+    function() return QuestRelay:ProfileJSON() end
+  )
+end
+
+function QuestRelay:ShowExportWindow()
+  local text = self:EncodeGuide()
+  if not text then
+    self:Print("No guide loaded. Write a guide from the app first.")
+    return
+  end
+  self:ShowTextWindow(
+    "Guide export",
+    text,
+    "Copy this string and use /qr import on another character.",
+    function() return QuestRelay:EncodeGuide() end
+  )
+end
+
+function QuestRelay:CreateImportFrame()
+  if self.ImportFrame then return end
+  local frame = CreateFrame("Frame", "QuestRelayImportFrame", UIParent)
+  self.ImportFrame = frame
+  frame:SetSize(560, 340)
+  frame:SetPoint("CENTER")
+  frame:SetFrameStrata("DIALOG")
+  frame:SetMovable(true)
+  frame:EnableMouse(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  if BackdropTemplateMixin then Mixin(frame, BackdropTemplateMixin) end
+  if frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true,
+      tileSize = 16,
+      edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    frame:SetBackdropColor(0.025, 0.04, 0.075, 0.98)
+    frame:SetBackdropBorderColor(0.55, 0.42, 0.18, 1)
+  end
+
+  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", 14, -10)
+  title:SetText("Import a Quest Relay guide")
+
+  local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hint:SetPoint("TOPLEFT", 14, -26)
+  hint:SetPoint("TOPRIGHT", -14, -26)
+  hint:SetJustifyH("LEFT")
+  hint:SetTextColor(0.6, 0.66, 0.76)
+  hint:SetText("Paste the string from the app and press Import. Large guides are compressed, so this is quick. Write to game is still the fastest for the full guide.")
+
+  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -4, -4)
+  close:SetScript("OnClick", function() frame:Hide() end)
+
+  local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 14, -62)
+  scroll:SetPoint("BOTTOMRIGHT", -36, 54)
+  local edit = CreateFrame("EditBox", nil, scroll)
+  edit:SetMultiLine(true)
+  edit:SetAutoFocus(true)
+  if ChatFontNormal then edit:SetFontObject(ChatFontNormal) else edit:SetFontObject(GameFontNormal) end
+  edit:SetWidth(500)
+  -- Tall enough to hold a whole compressed guide; the scroll frame clips and
+  -- scrolls it instead of letting the text spill over the buttons.
+  edit:SetHeight(4000)
+  edit:SetMaxLetters(0)
+  if edit.SetTextInsets then edit:SetTextInsets(6, 6, 6, 6) end
+  edit:SetScript("OnEscapePressed", function() frame:Hide() end)
+  scroll:SetScrollChild(edit)
+  frame.edit = edit
+  frame.scroll = scroll
+
+  local import = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  import:SetSize(100, 24)
+  import:SetPoint("BOTTOMRIGHT", -14, 12)
+  import:SetText("Import")
+  import:SetScript("OnClick", function()
+    if QuestRelay:ImportGuideString(edit:GetText()) then
+      edit:SetText("")
+      if frame.scroll and frame.scroll.SetVerticalScroll then frame.scroll:SetVerticalScroll(0) end
+      frame:Hide()
+    end
+  end)
+
+  local cancel = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  cancel:SetSize(100, 24)
+  cancel:SetPoint("RIGHT", import, "LEFT", -8, 0)
+  cancel:SetText("Cancel")
+  cancel:SetScript("OnClick", function() frame:Hide() end)
+
+  frame:Hide()
+end
+
+function QuestRelay:ShowImport()
+  self:CreateImportFrame()
+  self.ImportFrame:Show()
+  if self.ImportFrame.scroll and self.ImportFrame.scroll.SetVerticalScroll then
+    self.ImportFrame.scroll:SetVerticalScroll(0)
+  end
+  self.ImportFrame.edit:SetFocus()
+end
+
+function QuestRelay:PrintHelp()
+  self:Print("|cffe3bc64/qr dungeon [name]|r open the live dungeon quest checklist")
+  self:Print("|cffe3bc64/qr|r show or hide the guide")
+  self:Print("|cffe3bc64/qr next|r / |cffe3bc64prev|r move between steps")
+  self:Print("|cffe3bc64/qr done|r mark the current step done")
+  self:Print("|cffe3bc64/qr min|r minimal window")
+  self:Print("|cffe3bc64/qr list|r / |cffe3bc64use <name>|r choose a guide")
+  self:Print("|cffe3bc64/qr import|r paste a guide string")
+  self:Print("|cffe3bc64/qr export|r open the guide export window")
+  self:Print("|cffe3bc64/qr profile|r open the character profile export window")
+  self:Print("|cffe3bc64/qr export chat|r / |cffe3bc64profile chat|r print to chat instead")
+  self:Print("|cffe3bc64/qr compass|r show or hide the compass")
+  self:Print("|cffe3bc64/qr settings|r open the addon settings window")
+  self:Print("|cffe3bc64/qr tracker|r hide or show Blizzard's quest tracker")
+  self:Print("|cffe3bc64/qr pins|r show or hide the numbered pins on the world map")
+  self:Print("|cffe3bc64/qr route|r show or hide walking paths on the world map")
+  self:Print("|cffe3bc64/qr fly|r take the guide's flight automatically at the flight master")
+  self:Print("|cffe3bc64/qr auto|r accept, turn in and pick rewards automatically")
+  self:Print("|cffe3bc64/qr upgrade|r prefer gear upgrades over vendor value")
+  self:Print("|cffe3bc64/qr spec|r cycle the gear profile for this class")
+  self:Print("|cffe3bc64/qr gear|r print the score of the item under the mouse")
+  self:Print("|cffe3bc64/qr weights|r import or choose Pawn gear weights")
+  self:Print("|cffe3bc64/qr rep|r print the reputation the addon can read")
+  self:Print("|cffe3bc64/qr debug|r print what the compass reads (position, bearing)")
+  self:Print("|cffe3bc64/qr minimap|r reset the minimap button position")
+  self:Print("|cffe3bc64/qr way|r set a waypoint to the current step")
+  self:Print("|cffe3bc64/qr rejoin|r find a walking path back to the current objective")
+  self:Print("|cffe3bc64/qr markers|r show or hide markers over guide NPCs")
+  self:Print("|cffe3bc64/qr nameplates|r turn friendly NPC nameplates on or off")
+  self:Print("|cffe3bc64/qr junk|r sell grey items automatically at vendors")
+  self:Print("|cffe3bc64/qr reset|r reset this guide's progress")
+end
+
+SLASH_QUESTRELAY1 = "/qr"
+SLASH_QUESTRELAY2 = "/questrelay"
+SlashCmdList["QUESTRELAY"] = function(message)
+  local command, rest = message:match("^(%S*)%s*(.-)$")
+  command = (command or ""):lower()
+  if command == "" or command == "toggle" then
+    QuestRelay:ToggleUI()
+  elseif command == "show" then
+    QuestRelay:ShowUI()
+  elseif command == "hide" then
+    QuestRelay:HideUI()
+  elseif command == "next" then
+    QuestRelay:Next()
+  elseif command == "prev" or command == "previous" then
+    QuestRelay:Prev()
+  elseif command == "done" then
+    QuestRelay:MarkDone()
+  elseif command == "min" or command == "minimal" then
+    QuestRelay:SetMinimal(not QuestRelayDB.settings.minimal)
+  elseif command == "list" then
+    QuestRelay:PrintGuideList()
+  elseif command == "use" then
+    QuestRelay:UseGuide(rest)
+  elseif command == "import" then
+    if rest and rest ~= "" then
+      QuestRelay:ImportGuideString(rest)
+    else
+      QuestRelay:ShowImport()
+    end
+  elseif command == "export" then
+    if rest == "chat" then
+      local text = QuestRelay:EncodeGuide()
+      if not text then
+        QuestRelay:Print("No guide loaded.")
+        return
+      end
+      QuestRelay:Print("Guide string follows. Copy all of it.")
+      QuestRelay:PrintTextChunks(text)
+    else
+      QuestRelay:ShowExportWindow()
+    end
+  elseif command == "profile" then
+    if rest == "chat" then
+      QuestRelay:PrintProfile()
+    else
+      QuestRelay:ShowProfileWindow()
+    end
+  elseif command == "dungeon" or command == "dungeons" then
+    QuestRelay:ShowDungeonChecklist(rest)
+  elseif command == "skills" then
+    QuestRelay:PrintSkillsDebug()
+  elseif command == "compass" then
+    QuestRelay:ToggleCompass()
+  elseif command == "settings" or command == "config" or command == "options" then
+    QuestRelay:ShowSettings()
+  elseif command == "tracker" then
+    QuestRelay:ToggleBlizzardTracker()
+  elseif command == "pins" then
+    QuestRelayDB.settings.mapPins = not QuestRelayDB.settings.mapPins
+    QuestRelay.lastWaypoint = nil
+    QuestRelay:RefreshAll()
+    QuestRelay:Print(QuestRelayDB.settings.mapPins and "Map pins on." or "Map pins off.")
+  elseif command == "route" then
+    QuestRelayDB.settings.mapRoute = not (QuestRelayDB.settings.mapRoute ~= false)
+    QuestRelay:RefreshMapPins()
+    QuestRelay:Print(QuestRelayDB.settings.mapRoute ~= false and "World-map walking paths on." or "World-map walking paths off.")
+  elseif command == "fly" or command == "autofly" then
+    QuestRelayDB.settings.autoFly = not (QuestRelayDB.settings.autoFly ~= false)
+    QuestRelay:Print(QuestRelayDB.settings.autoFly ~= false and "Automatic flight on." or "Automatic flight off.")
+  elseif command == "auto" then
+    local on = not (QuestRelayDB.settings.autoAccept ~= false
+      and QuestRelayDB.settings.autoTurnIn ~= false
+      and QuestRelayDB.settings.autoReward ~= false)
+    QuestRelayDB.settings.autoAccept = on
+    QuestRelayDB.settings.autoTurnIn = on
+    QuestRelayDB.settings.autoReward = on
+    QuestRelay:Print(on and "Quest automation on." or "Quest automation off.")
+  elseif command == "upgrade" then
+    QuestRelayDB.settings.autoUpgrade = not (QuestRelayDB.settings.autoUpgrade ~= false)
+    QuestRelay:Print(QuestRelayDB.settings.autoUpgrade ~= false and "Gear upgrades preferred." or "Vendor value preferred.")
+  elseif command == "spec" then
+    local specs = QuestRelay.ClassSpecs and QuestRelay:ClassSpecs() or {}
+    if #specs <= 1 then
+      QuestRelay:Print("No spec profiles for this class.")
+      return
+    end
+    local nextSpec = QuestRelay:NextSpec()
+    if nextSpec then
+      QuestRelay:RefreshRewardMarks()
+      QuestRelay:Print("Gear spec: " .. nextSpec.label)
+    end
+  elseif command == "weights" or command == "pawn" then
+    local sub, args = rest:match("^(%S*)%s*(.-)$")
+    local lower = (sub or ""):lower()
+    if lower == "" or lower == "show" or lower == "import" then
+      QuestRelay:ShowWeights()
+    elseif lower == "builtin" or lower == "clear" or lower == "reset" then
+      QuestRelay:ClearWeightScale()
+    elseif lower == "list" then
+      QuestRelay:PrintWeightScales()
+    elseif lower == "use" then
+      QuestRelay:UseWeightScale(args)
+    elseif rest:find("[Pp]awn:") or rest:sub(1, 1) == "(" then
+      QuestRelay:ImportPawnScale(rest)
+    else
+      QuestRelay:UseWeightScale(rest)
+    end
+  elseif command == "gear" then
+    local _, link = GameTooltip and GameTooltip:GetItem()
+    if not link then
+      QuestRelay:Print("Hover an item first.")
+      return
+    end
+    local name, _, _, itemLevel, _, _, _, _, equipLoc = GetItemInfo(link)
+    local score = QuestRelay.ItemScore and QuestRelay:ItemScore(link)
+    local gain, share = QuestRelay.ItemUpgrade and QuestRelay:ItemUpgrade(link)
+    QuestRelay:Print(string.format("%s: %s, ilvl %s, score %s, gain %s (%s)",
+      tostring(name), tostring(equipLoc), tostring(itemLevel), tostring(score), tostring(gain),
+      share and string.format("%.0f%%", share * 100) or "no share"))
+  elseif command == "rep" or command == "reputation" then
+    local reputations = QuestRelay:Reputations()
+    QuestRelay:Print(string.format("Reputation: %d factions read.", #reputations))
+    for index = 1, math.min(6, #reputations) do
+      local reputation = reputations[index]
+      QuestRelay:Print(string.format("%s: standing %d, %d/%d", reputation.name, reputation.standing, reputation.value, reputation.max))
+    end
+  elseif command == "debug" then
+    QuestRelay:PrintDebug()
+  elseif command == "minimap" then
+    QuestRelay:ResetMinimapButton()
+  elseif command == "rejoin" then
+    QuestRelay:RejoinRoute()
+  elseif command == "way" or command == "waypoint" then
+    local step = QuestRelay:CurrentStep()
+    if step then
+      QuestRelay.lastWaypoint = nil
+      if QuestRelay:SetWaypoint(step) then
+        QuestRelay:Print("Waypoint set: " .. QuestRelay:DisplayStepTitle(step, "current step"))
+      else
+        QuestRelay:Print("Waypoint unavailable for this step.")
+      end
+    else
+      QuestRelay:Print("No current step.")
+    end
+  elseif command == "reset" then
+    QuestRelay:ResetProgress()
+  elseif command == "markers" then
+    local on = QuestRelayDB.settings.npcMarkers == false
+    QuestRelayDB.settings.npcMarkers = on
+    QuestRelay:RefreshNpcMarkers()
+    QuestRelay:Print("Guide NPC markers " .. (on and "on" or "off") .. ".")
+    if on and GetCVar and GetCVar("nameplateShowFriends") ~= "1" then
+      QuestRelay:Print("Friendly NPC nameplates are off; markers still show on your target. Type /qr nameplates to turn them on.")
+    end
+  elseif command == "nameplates" then
+    local turnOn = not (GetCVar and GetCVar("nameplateShowFriends") == "1")
+    if SetCVar then
+      pcall(SetCVar, "nameplateShowFriends", turnOn and "1" or "0")
+      pcall(SetCVar, "nameplateShowFriendlyNPCs", turnOn and "1" or "0")
+    end
+    QuestRelay:RefreshNpcMarkers()
+    QuestRelay:Print("Friendly NPC nameplates " .. (turnOn and "on" or "off") .. ".")
+  elseif command == "junk" then
+    local on = QuestRelayDB.settings.autoSellJunk == false
+    QuestRelayDB.settings.autoSellJunk = on
+    QuestRelay:Print("Auto-sell junk " .. (on and "on" or "off") .. ".")
+  elseif command == "help" then
+    QuestRelay:PrintHelp()
+  else
+    QuestRelay:Print("Unknown command. Try /qr help.")
+  end
+end

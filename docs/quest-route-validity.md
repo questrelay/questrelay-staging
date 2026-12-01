@@ -1,0 +1,55 @@
+# Quest validity in generated routes
+
+The route audit covers every quest shipped with Quest Relay. It distinguishes a quest the planner can complete from pickup, a quest it can finish using the character's inventory or log, and a quest it withheld in the tested conditions.
+
+## November 30 snapshot
+
+The per-quest run exercised 60,781 scenarios and replayed 82,123 emitted steps across 4,769 quest IDs and 6,286 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+
+| First scenario that produced a hand-in | Quest IDs |
+| --- | ---: |
+| Starting at pickup with the required character eligibility | 3,729 |
+| Starting with the needed materials | 602 |
+| Starting with the quest already active | 19 |
+| Planning alongside a parent quest or dungeon | 3 |
+| Starting with an explicit client-ready hand-in | 209 |
+| No hand-in in the tested scenarios | 207 |
+
+Of the 207 IDs without a hand-in, 148 have a live offer or collector condition, 40 fall outside the simulated endgame goals, six lack a mapped collector, six are parent/helper exchanges, three have unresolved work, three are restricted or disabled, and one fell outside the sampled dungeon/level window. The coverage table records the reason for each affected faction.
+
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 53,626 steps covering 1,634 distinct quests. It found zero violations of the checked rules.
+
+## Check a particular quest
+
+- Search its ID in the [route replay results](quest-route-coverage.csv). Each eligible faction has a row. Read the assessment, the individual scenarios and any reason the candidate was withheld.
+- Look up its giver, collector and objective sources in the [quest evidence table](quest-evidence.csv). The [offer comparison](quest-offer-gates.csv) records source-specific prerequisites and availability conditions.
+- For quests with no upstream objective rows, the [text-objective review](quest-text-check.csv) records the work represented in Quest Relay or the evidence for a contact-only step. Named events, costs, missing recipients and supplied parcels can all affect a quest with zero raw counters.
+- The [catalog findings](forever-data-findings.csv) include references to quests outside the guide, unmapped sources, unknown yields and repeatables whose farming rules have yet to be established.
+- The [intermediate material review](quest-source-materials.csv) covers keys, bait, tools and other inputs that can be missing even when the final quest counter is present.
+
+## What the route checks caught
+
+*A Bijou for Zanza* used to credit a hand-in at Vinchaxa without sending the player to the altar. The planner now checks for any of the nine Hakkari Bijou colors, directs the player to use one on Yojamba Isle and consumes that copy. A player who has already destroyed it can use the completion reported by the game. [Forever quest record](https://www.wowhead.com/forever/quest=8240/a-bijou-for-zanza)
+
+*Locating the Lost City* had the same NPC at both ends. Its new objective sends the player to the Vile Reef cavern before returning. *Philmor's Favor* directs the player upstairs to place the shipment and then downstairs to Elaine. [Locating the Lost City](https://www.wowhead.com/forever/quest=95770/locating-the-lost-city) · [Philmor's Favor](https://www.wowhead.com/forever/quest=97220/philmors-favor)
+
+The planner checks supplied items, trainer tools, hand-in fees, mutually exclusive chains, timers, and the outdoor work attached to dungeon quests. Taming, curing and resurrection now have distinct instructions. For quests with unverified work, the addon must report the quest ready before the planner can assume the work is complete. A known, accessible collector is still required.
+
+## Running the checks
+
+```sh
+npm run audit:routes -- --catalog --csv=docs/quest-route-coverage.csv
+npm run audit:routes -- --all-levels
+node scripts/audit-quest-evidence.mjs --out docs/quest-evidence.csv
+python scripts/audit-quest-prose.py --forever PATH_TO_FOREVER_SQLITE --classic PATH_TO_CLASSIC_WORLD_SQLITE --out docs/quest-text-check.csv
+python scripts/audit-offer-gates.py --source PATH_TO_FOREVER_SQLITE --classic-db PATH_TO_CLASSIC_WORLD_SQLITE --csv docs/quest-offer-gates.csv
+python scripts/audit-data.py --database PATH_TO_FOREVER_SQLITE --csv docs/forever-data-findings.csv
+```
+
+The single-quest run uses real quest data, terrain, contacts and helpers, and exercises each quest on every eligible faction. The mixed-route run covers playable race/class combinations, level windows, complete routes and imported logs. Both replay the generated guide after addon export. The app also checks the final step order before offering a route to save.
+
+The Pages workflow runs both replays before publishing the web planner.
+
+The Forever SQLite input has SHA-256 `64b05f5c05046ca404a4b81a3585a29fffbea674fdc7168a6d93c8c768ed2d14`. The CMaNGOS Classic world SQLite reference has SHA-256 `2a26513e22e617946c2a751c68d6c787931f2896a2b248c0bb8f2d63c7d69ffc`. Classic coverage applies only to IDs present in both sources.
+
+World events, temporary NPC availability, market stock, server scripts and character changes since the last sync can still affect a live route. A successful replay means the guide satisfied the checks against that data and snapshot. An unverified prerequisite or source can also leave a selected reputation goal open.

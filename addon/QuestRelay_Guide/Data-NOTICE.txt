@@ -1,0 +1,17 @@
+DungeonData.lua and RejoinTerrain.lua contain dungeon quest and outdoor terrain
+data derived from Factoruide's Forever database. Media/DungeonFloors and
+Media/DungeonPreview contain artwork converted from Factoruide's Forever map collection. The bundled Data-LICENSE.txt
+contains the upstream compilation license and describes third-party terms.
+
+Factoruide data and source credits
+https://github.com/brouznouf/factoruide
+https://github.com/brouznouf/factoruide/blob/main/NOTICE.md
+
+Supplemental Forever observations from Efficient Games' EG Link, licensed CC BY 4.0
+Includes quest requirements and recorded quest contacts used in the dungeon checklist.
+https://github.com/JIVESCORP/eg-link-output-wowf
+https://creativecommons.org/licenses/by/4.0/
+
+Quest Relay's source data and conversion scripts
+https://github.com/questrelay/questrelay.github.io/tree/main/public/data/forever
+https://github.com/questrelay/questrelay.github.io/tree/main/scripts
