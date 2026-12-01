@@ -1,0 +1,178 @@
+-- Run from the project root with luajit tests/addon/walking-maps.lua.
+dofile("tests/addon/frames.lua")
+dofile("addon/Wayfarer_Guide/Core.lua")
+dofile("addon/Wayfarer_Guide/Compass.lua")
+dofile("addon/Wayfarer_Guide/Walking.lua")
+dofile("addon/Wayfarer_Guide/WalkingMaps.lua")
+
+local api = getmetatable(UIParent).__index
+function api:CreateLine()
+  local line = self:CreateTexture()
+  line.kind = "Line"
+  return line
+end
+function api:SetStartPoint(...) self.startPoint = {...} end
+function api:SetEndPoint(...) self.endPoint = {...} end
+function api:SetThickness(width) self.thickness = width end
+local function linesIn(parent)
+  local result = {}
+  local function visit(frame)
+    for _, child in ipairs(frame.children) do
+      if child:IsVisible() then
+        if child.kind == "Line" then result[#result + 1] = child else visit(child) end
+      end
+    end
+  end
+  visit(parent)
+  return result
+end
+local function near(a, b) return math.abs(a - b) < 0.001 end
+local function hasSegment(lines, x1, y1, x2, y2)
+  for _, line in ipairs(lines) do
+    local a, b = line.startPoint, line.endPoint
+    if near(a[3], x1) and near(a[4], y1) and near(b[3], x2) and near(b[4], y2) then return true end
+  end
+end
+
+local steps = {
+  {id="f", kind="fly", walkPath="1415:20000,50000;45000,50000;45000,40000;65000,40000",
+    arrivalPath="1415:55000,54000;56000,56000"},
+  {id="h", kind="talk", zoneName="Eastern Kingdoms", x=56, y=56},
+  {id="r", kind="travel", walkPath="1414:40000,44000;50000,50000"},
+}
+local current = steps[1]
+function WFR:CurrentStep() return current end
+function WFR:Steps() return steps end
+function WFR:IsDone() return false end
+function WFR:MapForZone(zone) if zone == "Eastern Kingdoms" then return 1415 end end
+
+local maps = {
+  [1415] = {0,10000,8000,1000,500}, [1414] = {1,10000,8000,1000,500},
+  -- This zone occupies the middle fifth of continent 1415 in both dimensions.
+  [77] = {0,9600,7800,200,100},
+}
+local playerX, playerY, playerMap = .4, .5, 1414
+function CreateVector2D(x,y) return {x=x, y=y, GetXY=function(p) return p.x,p.y end} end
+C_Map = {
+  GetWorldPosFromMapPos = function(id, pos)
+    local m = maps[id]
+    if m then return m[1], CreateVector2D(m[3]-m[5]*pos.y, m[2]-m[4]*pos.x) end
+  end,
+  GetMapRectOnMap = function(id, target)
+    if id == 1415 and target == 947 then return .60,.90,.2,.8 end
+  end,
+  GetBestMapForUnit = function() return playerMap end,
+  GetPlayerMapPosition = function() return CreateVector2D(playerX,playerY) end,
+}
+local radius, rotating, heading = 100, "0", 0
+C_Minimap = {GetViewRadius = function() return radius end}
+function GetCVar(key)
+  if key == "rotateMinimap" then return rotating end
+  return "4"
+end
+function GetPlayerFacing() return heading end
+function IsIndoors() return false end
+function Minimap:GetZoom() return 4 end
+Minimap:SetSize(200,200)
+WayfarerDB = {settings={mapRoute=true,minimapRoute=true}}
+local canvas = CreateFrame("Frame", nil, UIParent)
+canvas:SetSize(800,400)
+
+for _, zoom in ipairs({1, 2, 1.25}) do
+  canvas:SetScale(zoom)
+  WFR:RefreshWorldWalk(canvas, 77, 800, 400, zoom)
+  local lines = linesIn(canvas)
+  assert(#lines == 4, "Joined separate walks, lost a bend, or drew a different continent")
+  assert(hasSegment(lines, 0,-200,200,-200), "The walk entering from off-map was not clipped")
+  assert(hasSegment(lines, 200,-200,200,0), "The bend moved off its landmark")
+  assert(hasSegment(lines, 200,0,800,0), "The walk leaving the zone was not clipped")
+  assert(hasSegment(lines, 600,-280,640,-320), "Missing separate walk after landing")
+  assert(lines[1].startPoint[1] == "TOPLEFT" and lines[1].startPoint[2]:GetEffectiveScale() == zoom)
+  assert(near(lines[1].thickness * zoom, 3), "World map zoom changed the trail width")
+end
+WFR:RefreshWorldWalk(canvas, 947, 800, 400, 1)
+assert(hasSegment(linesIn(canvas), 528,-200,588,-200), "Walk is misplaced on the whole-world map")
+WFR:HideWorldWalk()
+assert(#linesIn(canvas) == 0)
+
+-- Both turns are outside the minimap, but the trail crosses it 60 yards north.
+playerX, playerY, playerMap = .30, .62, 1415
+WFR:RefreshMinimapWalk()
+local nearby = linesIn(Minimap)
+assert(#nearby == 1 and near(nearby[1].startPoint[4],60) and near(nearby[1].endPoint[4],60),
+  "The player must see a nearby path without a fabricated connector from their position")
+assert(WFR:WalkingTarget(current) == nil, "A minimap preview moved the compass off its walking corridor")
+playerX, playerY = .4, .5
+WFR:RefreshMinimapWalk()
+local lines = linesIn(Minimap)
+assert(#lines == 3 and hasSegment(lines, 50,0,50,50), "Minimap lost the walking bend")
+assert(hasSegment(lines, 0,0,50,0), "The minimap still draws the part of the active segment behind the player")
+for _, line in ipairs(lines) do
+  for _, endpoint in ipairs({line.startPoint,line.endPoint}) do
+    assert(endpoint[1] == "CENTER" and endpoint[3]^2 + endpoint[4]^2 <= 10001, "Line escaped the minimap")
+  end
+end
+radius, rotating, heading = 200, "1", math.pi / 2
+WFR:RefreshMinimapWalk()
+assert(hasSegment(linesIn(Minimap), 0,-25,25,-25), "Rotating or zoomed minimap misplaces east and north")
+playerX, playerY = .45, .5
+WFR:RefreshMinimapWalk()
+assert(#linesIn(Minimap) == 2 and hasSegment(linesIn(Minimap), 0,0,25,0), "Passed segments survived movement")
+C_Minimap, rotating = nil, "0" -- Outdoor Classic zoom 4 has a 100 yd radius.
+WFR:RefreshMinimapWalk()
+assert(hasSegment(linesIn(Minimap), 0,0,0,50), "Classic minimap zoom is not calibrated in yards")
+WayfarerDB.settings.minimapRoute = false
+WFR:RefreshMinimapWalk()
+assert(#linesIn(Minimap) == 0, "Turning off the setting left stale segments")
+WayfarerDB.settings.minimapRoute = true
+playerMap = 1414
+WFR:RefreshMinimapWalk()
+assert(#linesIn(Minimap) == 0, "The player is on a different continent")
+playerMap = 1415
+function UnitOnTaxi() return true end
+WFR:RefreshMinimapWalk()
+assert(#linesIn(Minimap) == 0, "Showed a path in flight")
+function UnitOnTaxi() return false end
+-- Taxi automation can advance the guide before the player walks from the landing.
+current, playerX, playerY = steps[2], .55, .54
+WFR:RefreshMinimapWalk()
+assert(hasSegment(linesIn(Minimap), 0,0,10,-10), "Advancing at boarding removed the post-landing minimap walk")
+WFR:RefreshWorldWalk(canvas, 77, 800, 400, 1)
+assert(hasSegment(linesIn(canvas), 600,-280,640,-320), "World map lost the active post-landing walk")
+-- Exercise real world-map ticks, with the minimap and compass out of the loop.
+WorldMapFrame = CreateFrame("Frame", nil, UIParent)
+function WorldMapFrame:GetCanvas() return canvas end
+function WorldMapFrame:GetMapID() return 77 end
+function WorldMapFrame:HookScript(event, fn) self:SetScript(event, fn) end
+WayfarerDB.settings.minimapRoute = false
+WFR:CreateMapPins()
+local function tick(x, y)
+  playerX, playerY = x, y
+  WFR.MapPinTicker:RunScript("OnUpdate", 0.26)
+  return linesIn(canvas)
+end
+current = steps[1]
+local moving = tick(.41, .51)
+assert(hasSegment(moving, 40,-200,200,-200), "The world trail must begin at the player's projection")
+moving = tick(.43, .51)
+assert(hasSegment(moving, 120,-200,200,-200), "Movement within the same segment must shorten the world trail")
+moving = tick(.45, .45)
+assert(hasSegment(moving, 200,-100,200,0) and #moving == 3, "Walking around the bend must remove the previous segment")
+moving = tick(.1, .9)
+assert(hasSegment(moving, 200,-100,200,0), "Leaving the path restored the walked portion")
+moving = tick(.65, .4)
+assert(#moving == 1 and hasSegment(moving, 600,-280,640,-320), "Reaching the endpoint must clear the approach and keep the separate landing leg")
+tick(.45,.45)
+assert(#linesIn(canvas) == 1, "Walking away after reaching the destination restored the completed trail")
+-- The return walk replaces the approach on both maps without changing cards.
+local _,detour = WFR:DecodeWalk("1415:42000,52000;43000,52000;43000,50000")
+WFR.walkNavigation.rejoin = {map=1415,points=detour,destination={}}
+moving = tick(.42,.52)
+assert(hasSegment(moving,80,-240,120,-240), "World map did not switch to the calculated return walk")
+WayfarerDB.settings.minimapRoute = true
+WFR:RefreshMinimapWalk()
+assert(hasSegment(linesIn(Minimap),0,0,10,0), "Minimap did not switch to the calculated return walk")
+current = nil
+WFR:RefreshWorldWalk(canvas, 77, 800, 400, 1)
+assert(#linesIn(canvas) == 0, "Finished guide left a stale trail")
+print("Walking overlays follow terrain, clipping, zoom, heading and active guide changes")

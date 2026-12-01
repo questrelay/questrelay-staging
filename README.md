@@ -1,0 +1,426 @@
+# Quest Relay
+
+A simpler, visual World of Warcraft leveling planner for **WoW Forever**.
+
+[Generate your route online](https://questrelay.github.io/). Guides are calculated and saved in your browser. You can export a guide to keep a backup or use it with the in-game addon.
+
+Quest Relay turns the Forever quest world into a personal route: a character,
+the content you choose, a map, a list of concrete steps and a dashboard that
+shows how far you have come. A companion addon brings the same route into the
+game.
+
+This is an independent project. It reuses Factoruide's **quest data only** under
+GPL-3.0; the app, planner and addon are new. See [NOTICE.md](NOTICE.md).
+
+![A Human Warrior guide with the current quest step beside its route through Elwynn Forest](docs/guide.png)
+
+## What is in this first version
+
+- **A short setup wizard** — game folder (desktop), addon, character, done.
+- **A visual dashboard** — level and XP, guide progress, current step, next
+  steps, route map, XP mix and level curve.
+- **Guide generation** — character, professions, preferred/excluded zones,
+  specific dungeons and reputation goals. It builds a greedy route first, then
+  keeps trying variations and keeps the best one; **Save guide** takes what
+  is on screen at any point.
+- **A guide you can read** — every accept, kill, collect, use, turn-in, travel
+  and dungeon step, grouped by zone, searchable and filterable.
+- **Flight paths, boats and zeppelins** — the route compares walking with
+  faction-accessible flight and transport connections. A trip can include a
+  flight to Ratchet, a boat to Booty Bay and a walk to the quest giver.
+- **Hearthstone** — the planner can bind during an earlier visit and hearth back
+  when the return trip saves time, including the inn detour, cast, cooldown
+  and travel from the inn. When a flight from the inn saves time, the guide
+  includes the boarding and landing steps in its comparison and shows the flight.
+- **Reputation goals**: pick factions and a target (Friendly, Honored, Revered
+  or Exalted). Only factions your race can actually gain reputation with are
+  offered, so a Horde character never sees Stormwind or Ironforge. Quests
+  awarding them are favoured during leveling. At the selected level, the planner
+  schedules remaining quests and repeatable turn-ins before grinding. It moves a
+  grind earlier when waiting would lose points that later sources cannot recover.
+- **Progress tracking** — mark steps done, jump to a step, reset, and sync your
+  real level/quests from the addon.
+- **Guide library** — set an active guide, clone, export/import `.questrelay.json`,
+  and keep every version you generate.
+- **In-game addon** — current step, next steps, progress bar, compass,
+  world-map pins, automatic quest progress, profile export, `/qr` commands.
+- **Local-first storage** — guides, progress and settings stay on your machine.
+  Backup and restore as one JSON file.
+- **Desktop + web** — one React app; Tauri adds the WoW folder, addon install and
+  automatic profile sync. The browser build works without either.
+
+![The setup welcome screen with options to plan a route or set up the addon](docs/setup.png)
+
+![Route preferences with Honored selected as the Stormwind reputation goal](docs/preferences.png)
+
+![Alden’s dashboard showing progress toward level 10, the current quest turn-in and the next four steps](docs/dashboard.png)
+
+![The Addon connection tab with downloads, a button to copy the active guide, and in-game commands](docs/addon.png)
+
+[View the Settings screen with theme and sidebar controls](docs/settings.png).
+
+## Quick start
+
+### Browser build
+
+Requirements: Node.js 22+.
+
+```sh
+npm install
+npm run dev
+```
+
+Open the printed URL. The Forever data is already in `public/data/forever/`.
+To build the static site:
+
+```sh
+npm run build
+# serve dist/ with any static file server
+npm run preview
+```
+
+The browser cannot read your WoW folder. Import a character profile by pasting
+the text from `/qr profile`, and download the addon zip from the Addon page.
+
+### Desktop app
+
+Quest Relay v0.0.2 for Windows x64 includes the desktop planner and the in-game guide addon. Download the `.msi` or `-setup.exe` installer from [GitHub releases](https://github.com/questrelay/questrelay.github.io/releases/latest).
+
+If you installed Wayfarer v0.0.1, close it before upgrading.
+
+- **Installed with the MSI?** Run the Quest Relay MSI to upgrade your existing installation.
+- **Installed with the setup EXE?** Uninstall Wayfarer in Windows Settings. Leave the option to delete application data unchecked to keep your guides and settings. Then run the Quest Relay setup EXE.
+
+Open **Quest Relay** from the Start menu. Use **Settings → Install / update addon** to update the in-game guide.
+
+To build the desktop app from source, you'll need Node.js 22+, Rust 1.82+, and the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS
+(Windows: WebView2 and MSVC build tools).
+
+```sh
+npm install
+npm run desktop:dev      # development with hot reload
+npm run desktop:build    # release installers in src-tauri/target/release/bundle
+```
+
+On Windows the desktop app can find a World of Warcraft install containing
+`_forever_` or `_classic_beta_`, install the addon into
+`<client>/Interface/AddOns`, and read your profile from
+`WTF/Account/.../SavedVariables/Wayfarer_Guide.lua`.
+
+**My guides** shows the last zone or dungeon reported for each character and realm.
+Sync the desktop app or paste a fresh `/qr profile` export to update it. The
+character profile lists the hearthstone bind separately.
+
+## Using the addon
+
+### Desktop (automatic)
+
+1. Settings → choose the World of Warcraft folder.
+2. **Install / update addon**.
+3. **Write guides to game** (also happens automatically when the active guide
+   or progress changes).
+4. Restart the game once if it was already running.
+5. In game: `/qr`.
+
+### Browser
+
+1. Addon page → **Download addon files** (a zip with
+   `Wayfarer_Guide` and `Wayfarer_Data`).
+2. Extract both folders into `Interface/AddOns`.
+3. Addon page → **Download guide data** and replace
+   `Wayfarer_Data/Guides.lua`; or create a guide and use
+   **Copy addon string**, then `/qr import` in game.
+
+The commands `/qr`, `/questrelay` and the original `/way` are interchangeable. The addon keeps its original folder names so WoW can load your saved characters and progress.
+
+For an existing installation, update just the `Wayfarer_Guide` folder to keep
+your exported guide data. In the desktop app, **Install / update addon** does this for you.
+
+The tracker fits the current step and shows its live objective count. Open
+**Details** to see other objectives, rewards, and upcoming steps. The top compass
+shows distance in yards and the live counts for each objective in the current
+quest. For a reputation farm, the compass and tracker show how much reputation
+is left to earn, along with your current standing and the target for that step.
+Any source of reputation counts. The step completes when you reach its target,
+even if you have kills left on the list. On Booty Bay farms, ordinary Bloodsail
+crew such as Deckhands, Mages and Sea Dogs share a kill counter. Named Bloodsail
+pirates have their own shared counter. Kill counters carry over when you reload
+or log back in.
+
+During a farm, shaded patches on the world map and minimap show eligible spawn
+locations. Toggle each overlay under **Setup → Map**. The tracker estimates the
+time left, then shows your measured pace after 30 seconds on site. Open
+**Details** for gains by faction and a time comparison with a nearby camp when
+one is known. The move estimate includes walking there.
+
+Use **Rejoin** after a detour to find an outdoor walking path back to the active
+step on your continent. The compass and both maps follow the connector. For a
+dungeon invite, open **Dungeons** or type `/qr dungeon Uldaman` to check held
+quests, available pickups, prerequisites and completed quests against your
+current character. Search by name or abbreviation (for example, `BRD`).
+The dungeon list shows recommended levels. Pickups in your zone appear first.
+The map stays beside the checklist, or above it on narrow screens. It opens on
+the dungeon's first floor. Select a quest to see its contacts, then use **Start**
+and **Turn in** to switch between them. Contacts on the same map appear
+together. Each pin shows its name and coordinates. **Source map** locates a
+known source for a quest item. **Entrance** marks the entrance when it is the
+only recorded location. **Enlarge map** opens the full map for a closer look.
+Held quests also show live objectives, and **Locked**
+quests show their missing prerequisites. On a dungeon step, **Checklist**
+opens that run.
+
+When regenerating a guide in the app, expand a faction under **Compared with
+your saved guide** before saving. It shows how quests, kills, repeatable
+deliveries and farms changed the planned finish. Older guides can contain
+unattributed or estimated payouts.
+
+The compass fits the current step and centers the arrow and distance
+beside the objectives. In **Setup → Compass**, **Maximum width** sets how wide
+the panel can grow, and **Compass size** scales the whole panel. **Center panel
+on screen** keeps it horizontally centered at your chosen height. Turn this off
+to restore your manual horizontal placement. To import a Pawn scale, open
+**Setup → Gear weights** or type `/qr weights`.
+The gold outer ring marks your current world-map pin. When a guide has a terrain
+path, the compass points to the next turn and shows the distance to it. The
+world map shows your remaining walk in gold and upcoming walks in blue.
+The minimap shows the trail near your character. On both maps the gold trail
+shortens as you walk and disappears when you reach the destination. You can toggle the two paths
+independently under **Setup → Map**.
+
+Choose **Write to game** on an existing desktop guide, then type `/reload` in
+WoW to load its walking paths. For a guide shared by clipboard, copy and import
+a fresh addon string. Flights and boats have separate walking paths for
+boarding and landing. Where terrain coverage is unavailable, the compass
+points directly to the objective.
+
+Quest Relay repairs damaged equipment by default when you visit a repair vendor.
+It uses your character's money and skips the repair if you can't afford the full bill.
+To turn it off, uncheck **Repair equipment at vendors** under **Setup → Automation**.
+
+For fights, the tracker shows the minimum level when your character is below it.
+The compass resumes directions when you reach that level. Shopping stops show
+how many items you have in your bags for all planned deliveries. If your client
+cannot read the bag count, check the quantity and press **Done**.
+
+Open a flight map to record which destinations your character can use. For
+desktop sync, run `/reload` or log out after visiting the flight master so WoW
+saves the observations. The browser planner can import them with `/qr profile`.
+Regenerate your guide to use the latest flight observations and bag contents.
+
+### Addon says “incompatible”
+
+1. Check the folder layout — the TOC must sit directly in the addon folder:
+
+   ```text
+   Interface\AddOns\Wayfarer_Guide\Wayfarer_Guide.toc
+   Interface\AddOns\Wayfarer_Data\Wayfarer_Data.toc
+   ```
+
+   If you see `Interface\AddOns\QuestRelay_Addon\Wayfarer_Guide\...`, move the two folders up one level.
+
+2. The shipped TOCs support interface versions `11508`, `11509`, `16001`,
+   `20505` and `20506`. If your client uses another number, the addon list
+   tooltip shows it. Replace the first line of both TOCs with that number, or
+   enable **Load out of date AddOns** in the addon list.
+
+3. Restart the game, not just `/reload`: the client reads addon folders at
+   startup.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `/qr` | Show or hide the guide window |
+| `/qr next` / `/qr prev` | Move between steps |
+| `/qr done` | Mark the current step done |
+| `/qr min` | Minimal window |
+| `/qr list` | List guides |
+| `/qr use <name>` | Follow a guide |
+| `/qr import` | Paste a guide string |
+| `/qr export` | Open a window with the active guide string, selected for copy |
+| `/qr profile` | Open a window with your profile JSON, selected for copy |
+| `/qr export chat` / `/qr profile chat` | Print the same text to chat instead |
+
+The export windows open with the text already selected. Click **Select all** if
+needed, then press **Ctrl+C** to copy it. WoW blocks addons from writing to the
+clipboard directly, so one click cannot do the copy itself.
+| `/qr compass` | Show or hide the compass |
+| `/qr rejoin` | Find an outdoor walk back to the current step |
+| `/qr dungeon [name]` | Open a dungeon readiness checklist |
+| `/qr minimap` | Reset the minimap button position |
+| `/qr way` | Set a waypoint to the current step (TomTom or the client waypoint) |
+| `/qr reset` | Reset the current guide's progress |
+
+The addon also shows its own minimap button, drags anywhere, and saves its
+window position, scale, minimal mode and compass settings per account.
+
+## How the guide is generated
+
+The planner is deliberately transparent and small:
+
+1. Read the Forever quests from the extracted dataset.
+2. Keep quests that fit the character's race/class, level, prerequisites,
+   zone/dungeon choices and class/profession choices.
+3. Score each quest by **XP per estimated minute**: travel, fights, loot,
+   turn-in, plus bonuses for chains and class quests.
+4. Work through one region at a time, then move to the next. City quests belong
+   to the surrounding zone so the route does not alternate between Stormwind
+   and Elwynn every second quest.
+5. Compare promising quest batches using their shared objectives and actual travel.
+   The search tries fresh routes and alternatives that reuse the beginning of its
+   best route. It compares flight stations by walking and riding time and tries
+   several hearthstone schedules against the same sequence of quests.
+
+Outdoor walking costs come from Forever terrain on Eastern Kingdoms, Kalimdor
+and Zephras Isle. The planner compares walking with flying even when both stops
+are in the same zone. It estimates each flight from its recorded 3D path at
+30 yards per second, and includes boarding and the walks at both ends. On the zone map or
+atlas, select a step to see its walking path and nearby turns.
+The Darnassus portal and both Thunder Bluff lift towers connect outdoor
+segments. Lift travel includes an estimated 30 seconds per ride.
+
+Item stops weigh travel time and the expected number of kills or gathering
+actions using recorded drop rates. A matching Craftsman’s Writ in your bags
+unlocks that delivery. The planner credits materials you already carry and
+combines compatible auction-house trips to the same quest giver. When a flight
+point is known to be unavailable, the guide can visit the master to learn it
+before routing a flight there.
+
+For reputation goals, the planner first follows the route through the selected
+level, finishes available reputation quests and deliveries, and tries eligible
+outdoor mobs. If a goal falls short, it tests grinding before a quest reward or
+level change closes a source, or farming enough to unlock a needed quest.
+Known reputation from required creature kills counts as the route progresses.
+For outdoor farms, Quest Relay compares nearby spawn groups by travel time, time
+between pulls, respawn timers and the reputation each eligible mob gives at the
+character's level and standing. A farm can combine several types of mob. Its
+guide step gives the kill counts and estimated farming time.
+When a route still needs farming after its quests, Quest Relay prices detours to
+camps in the starting zone and in zones visited while leveling. It can move
+some farming earlier while the mobs still pay full reputation. The comparison
+includes travel, selected standings and required dungeon coverage.
+For Gadgetzan, it can farm ordinary Southsea pirates in Tanaris through the
+end of Honored, then earn shared reputation from the pirates south of Ratchet.
+It also compares the time for repeatable cartel quests against pirate kills.
+The steps identify Classic-based estimates where upper-standing payouts on
+Forever still need confirmation.
+The planner keeps an early grind when it improves a selected
+standing and preserves the other goals and required dungeon coverage. Equal
+progress favors the shorter guide.
+
+## Data
+
+The committed data in `public/data/forever/` is extracted from Factoruide's
+Forever database. Rebuilding the outdoor terrain requires Node.js 22.15 or newer.
+Rebuilding the dungeon floor textures requires Python with Pillow 11.2.1 or newer.
+
+```sh
+# default source: ../factoruide/data (or set FG_DATA_DIR)
+python scripts/extract-data.py
+
+# or point at a clone
+python scripts/extract-data.py --source "C:\path\to\factoruide\data"
+
+# refresh the addon's dungeon and terrain data, then rebuild its zip
+npm run addon:data
+npm run addon:zip
+```
+
+Outputs:
+
+- `quests.json`, `zones.json`, `dungeons.json`, `factions.json`,
+  `repeatables.json`, `mobReputation.json`, `npcs.json`, `objects.json`,
+  `items.json`, `maps.json`, `meta.json`, `dungeonContacts.json`
+- `reputation` data is generated from Factoruide's Forever and Classic
+  reputation catalogs; see `NOTICE.md`.
+- `maps/*.webp`
+- `terrain.bin` contains the outdoor walking graph used by the desktop and web planners.
+- `LICENSE` (GPL-3.0 text for the data)
+
+The extraction script lives in this repository. The source data and its license
+are described in [NOTICE.md](NOTICE.md).
+
+The [Forever data audit](docs/forever-data-audit.md) documents verified corrections
+and remaining coverage gaps. Run `python scripts/audit-data.py` to check the
+export, or pass `--database PATH_TO_FOREVER_SQLITE --csv findings.csv` to include
+upstream comparisons and save the individual findings.
+
+## Project layout
+
+```
+src/
+  core/          data loading, planner, guide format, storage, desktop bridge
+  components/    UI primitives, map, step list, editors, charts
+  pages/         setup, dashboard, new guide, library, guide, addon, settings
+  state.tsx      app state, persistence, addon sync, toasts
+  styles.css     design system and responsive layout
+addon/
+  Wayfarer_Guide/   new Lua addon (UI, compass, profile, automation)
+  Wayfarer_Data/    guide data written by the app
+src-tauri/       Tauri 2 desktop shell (Rust)
+scripts/         data extraction and addon packaging
+public/          extracted data, maps, addon zip, fonts
+docs/            screenshots
+```
+
+## Development
+
+```sh
+npm run typecheck
+npm test                 # planner and guide-format tests
+npm run test:addon       # in-game tracker, compass, pins and import behavior (requires LuaJIT)
+npm run build            # web + desktop frontend
+cd src-tauri && cargo check
+python scripts/package-addon.py
+```
+
+The addon is syntax-checked in CI-friendly fashion with `luaparser` if you have
+it installed; the Lua is written for the 1.15/1.16 and Classic-era APIs, using
+guards for optional modern APIs.
+
+## Known limits
+
+- **Forever first.** Classic Era and TBC are not selectable yet.
+- **English first.** The UI and guide data are English.
+- **Heuristic routes.** The planner compares candidate routes within the
+  search budget. A faster route may still exist.
+- **Travel estimates.** Outdoor paths account for terrain, obstacles and swimming.
+  Dungeon interiors, missing terrain and uncertain floors use estimates. Taxi
+  rides and scheduled transports also use estimated durations.
+- **Dungeon choices.** By default the planner can use dungeons in the
+  character's level range and higher that have quests for their race and class.
+  Allowed dungeons compete with outdoor quests for a place in the route.
+  Mark a dungeon as mandatory to prioritize including a run.
+- **Reputation estimates are approximate.** The reputation phase uses remaining
+  quests, repeatable/daily turn-ins and outdoor kill rewards. It uses verified
+  Forever base rewards where available and Classic estimates elsewhere.
+  Competition for spawns and live respawn timers can change farming time.
+  For Water Pouch Bounty, Zorbin's quests and Knot's Dire Maul deliveries, the
+  planner estimates time to collect the mapped inputs and turn them in. The
+  Gordok Ogre Suit also requires bolts, leather and thread in the character's
+  bags. Capital runecloth donations use the character's faction and completed
+  donation chain. Additional Zandalar coin sets, Timbermaw feathers and beads,
+  and Thorium Brotherhood supplies use the quantities available in bags.
+  Other repeatables list the materials needed. Daily resets, material
+  availability and Forever-specific rates can affect the result. The guide
+  reports remaining shortfalls for each target.
+- **Professions are light.** Their quests can appear as optional steps; skill
+  curves and trainers are not simulated.
+- **Character sync is desktop-first.** The browser accepts a pasted profile.
+- **No accounts, no cloud, no telemetry.** Guides are local; share them as
+  files or addon strings.
+
+## Roadmap
+
+- Better zone scheduling and travel estimates (flight paths, boats).
+- Professions, trainers and class unlock chains.
+- Manual step editing and route comparison.
+- More game versions and languages.
+- Richer addon automation (quest log objective matching, dungeon entry, vendor
+  and trainer helpers).
+
+## License
+
+Code: MIT (`LICENSE`). Quest data and maps: GPL-3.0 (`NOTICE.md` and
+`public/data/forever/LICENSE`). Not affiliated with Blizzard Entertainment.

@@ -1,0 +1,112 @@
+# Notice and attribution
+
+Quest Relay is an independent project. Its application code is original and
+released under the MIT license (see `LICENSE`).
+
+## Quest data and maps
+
+The Forever quest database, zone metadata, NPC/object/item records, dungeon
+records, reputation catalogs, outdoor walking terrain and map images under `public/data/forever/` are
+derived from the [Factoruide](https://github.com/brouznouf/factoruide) project's
+Forever data (`data/forever.sqlite`, `data/maps/forever/` and
+`data/reputation/`).
+
+Factoruide distributes its database compilation under **GPL-3.0**. Individual
+contributions retain their original terms. The bundled license and upstream
+notice describe the sources, including VMaNGOS, pfQuest, Questie and Blizzard.
+[Bundled data license](public/data/forever/LICENSE) · [Upstream source credits and terms](https://github.com/brouznouf/factoruide/blob/main/NOTICE.md)
+
+The data is transformed by `scripts/extract-data.py` into compact JSON. The
+transformation is part of this repository; the source project and its authors
+are credited here.
+
+The in-game addon's dungeon checklist and outdoor rejoin grid are generated
+from the same data by `scripts/dungeon-checklist.mjs` and `scripts/rejoin-terrain.mjs`.
+The dungeon floor and zone preview textures in the addon are converted from the corresponding
+Forever map images by `scripts/dungeon-floor-art.py`. The addon includes the
+upstream data license.
+
+The outdoor farm data uses Questie spawn positions and NPC respawn estimates
+from Factoruide's Forever database. For Steamwheedle Cartel farms Quest Relay
+checks the direct rewards against Wowhead's Forever NPC entries. For mobs with
+only a listing of “stops at Honored,” the estimate ends when Friendly is complete.
+Examples include [Foreman Cozzle](https://www.wowhead.com/forever/npc=4723/foreman-cozzle),
+[Bloodsail Deckhand](https://www.wowhead.com/forever/npc=4505/bloodsail-deckhand),
+[Brutus](https://www.wowhead.com/forever/npc=2551/brutus),
+[Southsea Brigand](https://www.wowhead.com/forever/npc=3381/southsea-brigand)
+and [Caliph Scorpidsting](https://www.wowhead.com/forever/npc=7847/caliph-scorpidsting).
+
+The ordinary Southsea crews in Tanaris and the Barrens have additional evidence.
+Quest Relay models direct gains up to 11,999/12,000 Honored with the local town
+and half-rate gains for the other three original cartel towns through Exalted.
+This upper-standing behavior is a Classic estimate for live Forever. A Forever
+beta player observed the Ratchet cutoff and crossed it with a Bloodsail kill.
+Level-60 Forever players have also reported reduced rewards for gray pirates.
+[Classic farming account](https://www.reddit.com/r/classicwow/comments/hm9fb5/comment/fx3yj5u/) ·
+[Direct reward cutoff](https://www.reddit.com/r/classicwow/comments/p2zqrd/comment/h8p51jm/) ·
+[Forever beta Ratchet test](https://www.reddit.com/r/wowforever/comments/1wojcfx/revered_with_ratchet/) ·
+[Level-60 Forever kill test](https://www.reddit.com/r/classicwow/comments/1xz1dv8/npcs_that_give_goblin_rep_on_kill_only_give_1_rep/)
+
+Water Pouch Bounty lists 10 Gadgetzan reputation per five pouches on repeat
+deliveries. A live Forever player confirmed repeat gains. The upper standing is
+estimated from a historical report. The repeatable Free Knot! lists 150 cartel
+reputation, the Gordok Ogre Suit lists 50, and Zorbin's two repeatables list 25
+each. Upper-standing payouts to individual towns on Forever remain estimates.
+The giant farm uses the Ultra-Shrinker's listed 30-second cooldown and counts
+the original giant spawn once when estimating how many can be farmed.
+[Water Pouch Bounty](https://www.wowhead.com/forever/quest=1878/water-pouch-bounty) ·
+[Free Knot!](https://www.wowhead.com/forever/quest=7429/free-knot) ·
+[The Gordok Ogre Suit](https://www.wowhead.com/forever/quest=5519/the-gordok-ogre-suit) ·
+[Refuel for the Zapping](https://www.wowhead.com/forever/quest=7726/refuel-for-the-zapping) ·
+[Again With the Zapped Giants](https://www.wowhead.com/forever/quest=7725/again-with-the-zapped-giants) ·
+[Zorbin's Ultra-Shrinker](https://www.wowhead.com/forever/item=18904/zorbins-ultra-shrinker)
+
+A level-47 player recorded 76 ordinary Bloodsail kills on Forever while Friendly
+with Booty Bay. The sample included Deckhands, Mages, Elder Magi, Sea Dogs,
+Raiders, Swabbies, Swashbucklers and Warlocks. Each kill gave 5 Booty Bay
+reputation, cost 25 Bloodsail Buccaneers reputation and gave 2 or 3 points to
+each other cartel town and the Steamwheedle Cartel. Quest Relay uses those
+observations through Friendly. The payout after reaching Honored is unverified.
+
+Quest Relay also uses observed per-kill gains from Efficient Games' EG Link data.
+Recorded kills award reputation with the other cartel towns, including
+Powderfuse, and with the Steamwheedle Cartel itself. A player recorded the
+same recipients for a Venture Co. Strip Miner in Stranglethorn Vale. The
+planner uses the Forever client's faction modifiers to estimate the average
+of the whole-point gains. It uses the client's incoming rank limits except
+where the Southsea evidence above supports a separate town reward.
+These limits are estimates. Sources include [Venture Co. and Cozzle kills](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.70938/creatures.json),
+[Southsea pirates and Andre Firebeard](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.70959/creatures.json),
+[Venture Co. Lumberjack](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71091/creatures.json)
+and [Baron Longshore](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.70450/creatures.json).
+Quest Relay also uses solo corpse loot recorded by EG Link to corroborate quest-item
+sources. The bundled observation list gives the item, NPC, confirmed drop count
+and applicable quest. A quest ID of zero denotes ordinary loot recorded outside
+an active quest context. When a creature has no mapped spawn, the list includes
+an observed looting position with matching world and zone coordinates. Drop
+counts establish that the item dropped and do not provide a per-kill probability.
+To reproduce the list, run
+`python scripts/quest-loot-evidence.py PATH_TO_EG_LINK PATH_TO_FOREVER_SQLITE`
+with [this EG Link revision](https://github.com/JIVESCORP/eg-link-output-wowf/tree/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf).
+Quest Relay also uses observed object-opening positions from the same collection,
+[Forever Scout's Wetlands egg locations](https://guide.wow4ever.se/en/objects/671892)
+and supplemental object names from [Forever tooltips](https://nether.wowhead.com/forever/tooltip/object/424002).
+The EG Link dataset is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+For quest requirements and contacts, Quest Relay combines recorded English client objective IDs, amounts, quest offers and hand-ins with the Forever quest text and named entity maps. The contact snapshot uses observed positions whose outdoor world and map coordinates agree. Its inputs, attribution and reproduction steps are listed in the [quest-data review](docs/wowhead-findings.md).
+
+## Factoruide
+
+Factoruide is a separate project by Joël Wurtz and contributors:
+<https://github.com/brouznouf/factoruide>. Quest Relay does not include
+Factoruide's Rust planner, its Tauri app or its Lua addon. It only reuses the
+game data described above, with a new planner and a new companion addon written
+from scratch.
+
+## World of Warcraft
+
+World of Warcraft, Warcraft and Blizzard Entertainment are trademarks or
+registered trademarks of Blizzard Entertainment, Inc. in the U.S. and/or other
+countries. This project is not affiliated with or endorsed by Blizzard
+Entertainment. Map artwork originates from the game data and is used here for
+the planner's route display.

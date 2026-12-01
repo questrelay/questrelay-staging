@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { guideForProfile } from "../state";
+import { sameCharacterIdentity } from "./characterLocations";
+import { emptyCharacter } from "./guide";
+import type { Guide } from "./types";
+
+function player(realm?: string, name = "Mara") {
+  return { ...emptyCharacter(), name, realm };
+}
+
+function guide(id: string, realm?: string, name = "Mara"): Guide {
+  return { id, character: player(realm, name) } as Guide;
+}
+
+describe("matching a synced profile to a guide", () => {
+  const legacy = guide("legacy");
+  const classic = guide("classic", "Classic");
+  const forever = guide("forever", "Forever");
+  const other = guide("other", "Classic", "Oda");
+
+  it("prefers the named realm even when a legacy guide is active and comes first", () => {
+    expect(guideForProfile([legacy, forever, classic], player(" CLASSIC ", "  mara "), legacy.id)).toBe(classic);
+  });
+
+  it("retains the active guide when multiple guides exactly match the synced character", () => {
+    const later = guide("second", "Classic");
+    expect(guideForProfile([classic, later, legacy], player("Classic"), later.id)).toBe(later);
+    expect(guideForProfile([classic, later, legacy], player("Classic"), null)).toBe(classic);
+  });
+
+  it("uses a single legacy match even when other character names have guides", () => {
+    expect(guideForProfile([other, legacy], player("Classic"), other.id)).toBe(legacy);
+    expect(guideForProfile([other, classic], player(), other.id)).toBe(classic);
+    expect(guideForProfile([other, legacy], player(), null)).toBe(legacy);
+  });
+
+  it("avoids assigning a realm-less guide or profile to an ambiguous namesake", () => {
+    expect(guideForProfile([legacy, forever], player("Classic"), legacy.id)).toBeUndefined();
+    expect(guideForProfile([legacy, classic], player(), legacy.id)).toBeUndefined();
+    expect(guideForProfile([classic, forever], player(), classic.id)).toBeUndefined();
+    expect(guideForProfile([legacy, guide("second legacy")], player("Classic"), null)).toBeUndefined();
+  });
+
+  it("leaves unrelated guides untouched when the character switches", () => {
+    expect(guideForProfile([other, forever], player("Classic"), other.id)).toBeUndefined();
+  });
+
+  it("requires a valid normalized name and matching realm for exact identity", () => {
+    expect(sameCharacterIdentity(player(" Classic ", "MARA"), player("classic", " Mara "))).toBe(true);
+    expect(sameCharacterIdentity(player(), player("Classic"))).toBe(false);
+    expect(sameCharacterIdentity(player("Classic"), player("Forever"))).toBe(false);
+    expect(sameCharacterIdentity(player(), player(" "))).toBe(true);
+    expect(sameCharacterIdentity(player("Classic", ""), player("Classic", " "))).toBe(false);
+  });
+});

@@ -1,0 +1,50 @@
+import type { GuideStep, Location } from "./types";
+
+export type MapOrigin = { zone?: number | null; x?: number | null; y?: number | null; z?: number };
+
+export interface MapLeg {
+  from: Location;
+  to: Location;
+  stepIndex: number;
+  walking: boolean;
+  pathField: "walkPath" | "arrivalPath";
+}
+
+export function hasMapPosition(value: MapOrigin | null | undefined): value is Location {
+  return Boolean(value?.zone && typeof value.x === "number" && value.x >= 0 && value.x <= 100 &&
+    typeof value.y === "number" && value.y >= 0 && value.y <= 100);
+}
+
+/** Old indoor steps could use an outdoor map pin as a placeholder. */
+function legacyInterior(step: GuideStep) {
+  return step.kind === "dungeon" || step.detail?.startsWith("Inside ");
+}
+
+export function stepEnd(step: GuideStep | undefined): Location | undefined {
+  if (!step) return;
+  return step.journeyDestination ?? step.arrival ??
+    (step.kind === "fly" || step.kind === "transport" || legacyInterior(step) || !hasMapPosition(step) ? undefined : step);
+}
+
+export function mapLegs(steps: GuideStep[], origin?: MapOrigin) {
+  const legs: MapLeg[] = [];
+  let previous = origin;
+  for (const [stepIndex, step] of steps.entries()) {
+    const transit = step.kind === "fly" || step.kind === "transport";
+    const add = (from: MapOrigin | undefined, to: MapOrigin | undefined, walking: boolean, pathField: MapLeg["pathField"]) => {
+      if (!hasMapPosition(from) || !hasMapPosition(to)) return;
+      if (from.zone === to.zone && from.x === to.x && from.y === to.y && from.z === to.z) return;
+      legs.push({ from, to, walking, stepIndex, pathField });
+    };
+    // Older guides record walk time and transit endpoints, but may only have
+    // consecutive pins for other actions. Those links represent step order.
+    if (!step.manualTransfer && (step.walkFrom || (step.kind !== "hearth" && !legacyInterior(step)))) {
+      add(step.walkFrom ?? previous, step, Boolean(step.walkFrom || step.travelMinutes || step.kind === "travel" || transit), "walkPath");
+    }
+    if (!step.manualTransfer && step.journeyDestination) {
+      add(step.arrival ?? (step.kind === "hearth" ? step : undefined), step.journeyDestination, true, "arrivalPath");
+    }
+    previous = stepEnd(step);
+  }
+  return legs;
+}

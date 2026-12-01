@@ -1,0 +1,604 @@
+-- Exercise the actual tracker creation, disclosure, navigation and refresh paths.
+dofile("tests/addon/frames.lua")
+WayfarerDB = { settings = { scale = 1 } }
+WFR = {}
+dofile("addon/Wayfarer_Guide/Core.lua")
+dofile("addon/Wayfarer_Guide/Walking.lua")
+dofile("addon/Wayfarer_Guide/WalkingMaps.lua")
+dofile("addon/Wayfarer_Guide/Profile.lua")
+dofile("addon/Wayfarer_Guide/UI.lua")
+do
+  local original = WayfarerDB
+  WayfarerDB = {}
+  WFR:InitDB()
+  assert(WayfarerDB.settings.autoRepair == true, "fresh profiles enable automatic repairs")
+  assert(WayfarerDB.settings.compassWidth == 460 and WayfarerDB.settings.compassFontFace == "auto"
+    and WayfarerDB.settings.compassFontSize == 13, "fresh profiles get the default compass appearance")
+  for _, case in ipairs({ { 0.85, 11 }, { 1.2, 16 } }) do
+    WayfarerDB = { settings = { compassTextScale = case[1] } }
+    WFR:InitDB()
+    assert(WayfarerDB.settings.compassFontSize == case[2], "upgrading preserves the previous headline size")
+  end
+  WayfarerDB.settings.compassFontSize = 19
+  WFR:InitDB()
+  assert(WFR:CompassFontSize() == 19, "an existing font size takes priority over the legacy scale")
+  for _, case in ipairs({ { 300, 4, 360, 9 }, { 423, 17.7, 420, 18 }, { 750, 26, 700, 22 }, { "bad", "bad", 460, 13 } }) do
+    WayfarerDB.settings.compassWidth, WayfarerDB.settings.compassFontSize = case[1], case[2]
+    assert(WFR:CompassWidth() == case[3] and WFR:CompassFontSize() == case[4], "renderable width and size for saved profiles")
+  end
+  WayfarerDB = original
+end
+local guide = { id = "test", name = "Badlands route", startLevel = 42 }
+local fly = { id = "s1", kind = "fly", title = "Fly to Booty Bay", detail = "From Kargath · about 6 min", zoneName = "Badlands" }
+local collect = { id = "s2", kind = "collect", title = "Collect Crag Coyote Fangs ×10", quest = 1, questName = "Badlands Reagent Run", zoneName = "Badlands" }
+local quests = { { questID = 1, title = collect.questName } }
+local live = {
+  { { text = "Crag Coyote Fangs", numFulfilled = 6, numRequired = 10 }, { text = "Rock Elemental Shard", numFulfilled = 0, numRequired = 5 } },
+  { { text = "Buzzard Gizzard", numFulfilled = 2, numRequired = 5 } },
+}
+C_QuestLog = {
+  GetNumQuestLogEntries = function() return #quests end,
+  GetInfo = function(i) return quests[i] end,
+  GetQuestObjectives = function(id) return live[id] end,
+}
+local step = fly
+function WFR:GetGuide() return guide end
+function WFR:CurrentStep() return step end
+function WFR:Progress() return 0, 5 end
+function WFR:StepIndex() return 1 end
+function WFR:DistanceTo() return nil end
+function WFR:NextSteps() return step and { { id = "next", title = "Visit the auction house" } } or {} end
+function WFR:SetCurrent(id) self.jumped = id end
+
+local function find(parent, text)
+  if parent:IsVisible() then
+    if parent.text == text then return parent end
+    for _, child in ipairs(parent.children) do
+      local match = find(child, text)
+      if match then return match end
+    end
+  end
+end
+local function visible(text) return find(WFR.Frame, text) end
+WFR:CreateUI()
+WFR:ShowUI()
+assert(WFR.Frame:GetHeight() < 215, "travel should shrink around its actual content")
+assert(visible(fly.title) and visible(fly.detail), "travel instruction and boarding point")
+assert(not visible("Visit the auction house"), "up next is disclosed on request")
+assert(visible("Details"), "travel details control")
+WFR.DetailsButton:RunScript("OnClick")
+assert(WFR.NextLines[1]:IsVisible(), "upcoming step opens")
+WFR.NextLines[1]:RunScript("OnClick")
+assert(WFR.jumped == "next", "upcoming steps still navigate")
+
+step = collect
+WFR:RefreshUI()
+local full = WFR.Frame:GetHeight()
+for _, minimal in ipairs({false, true}) do
+  WFR:SetMinimal(minimal)
+  local label, count = visible("Collect Crag Coyote Fangs"), visible("6/10")
+  assert(label and count, "focused label and count in both modes")
+  assert(label:GetParent() == count:GetParent() and label.points[1][5] == count.points[1][5], "count aligned to its objective")
+  assert(not visible("Rock Elemental Shard"), "unrelated row collapsed")
+  if minimal then assert(WFR.Frame:GetHeight() < full, "minimal mode keeps a smaller header") end
+  WFR.DetailsButton:RunScript("OnClick")
+  assert(visible("Rock Elemental Shard") and visible("0/5"), "other objective remains accessible")
+  live[1][1].numFulfilled = 7
+  WFR:RefreshUI()
+  assert(visible("7/10") and visible("Rock Elemental Shard"), "live progress preserves open disclosure")
+  live[1][1].numFulfilled = 6
+  WFR.DetailsButton:RunScript("OnClick")
+end
+
+collect.title = "Collect fangs and gizzards"
+collect.objectives = { { quest = 1, index = 1, name = "Crag Coyote Fangs" }, { quest = 2, index = 1, name = "Buzzard Gizzard" } }
+WFR:RefreshUI()
+assert(visible("Crag Coyote Fangs") and visible("6/10"), "a partial batch count labels the known objective, not the whole batch")
+quests[2] = { questID = 2, title = "Other errand" }
+WFR:RefreshUI()
+assert(visible("Badlands Reagent Run · Crag Coyote Fangs") and visible("Other errand · Buzzard Gizzard"), "batch rows identify their quests")
+assert(visible("6/10") and visible("2/5"), "each batch objective keeps its own total")
+quests[2] = nil
+live[1][1].numFulfilled = nil
+WFR:RefreshUI()
+assert(not visible("0/10") and not WFR.ObjectiveBar:IsShown(), "unknown counts never become zero-filled progress")
+
+do
+  local before = WayfarerDB.progress
+  WayfarerDB.progress = {test = {done = {}}}
+  step = { id = "camp", kind = "reputation", title = "Farm the camp", killTargets = {} }
+  for i = 1, 10 do step.killTargets[i] = {npc = 1000 + i, name = "Camp mob " .. i, count = i} end
+  UIParent:SetHeight(480)
+  WFR.Frame:SetScale(1.6)
+  WFR:RefreshUI()
+  local range = WFR.TrackerScroll:GetVerticalScrollRange()
+  assert(range > 0 and WFR.Frame:GetHeight() * WFR.Frame:GetScale() <= UIParent:GetHeight(), "ten species fit a small tracker viewport")
+  WFR.TrackerScroll:SetVerticalScroll(range)
+  local last = WFR.TrackerRows[10]
+  assert(last.label.text == "Camp mob 10" and last.count.text == "0/10", "each camp species keeps its own tracker row")
+  local bottom = -select(5, last.label:GetPoint()) + last.label:GetHeight()
+  assert(bottom - range <= WFR.TrackerScroll:GetHeight() + 1, "the full final target remains reachable")
+  local liveFarm, current = WFR.ReputationFarmProgress, -1
+  step.reputationTarget = { faction = 87, name = "Bloodsail Buccaneers", points = 0 }
+  function WFR:ReputationFarmProgress(s)
+    if s.reputationTarget then return current, s.reputationTarget.points, s.reputationTarget.name end
+  end
+  WFR:RefreshUI()
+  assert(visible("Bloodsail Buccaneers · 1 rep left · Unfriendly 2,999 to Neutral") and visible("Camp mob 1"),
+    "tracker shows live standing and the exact farm goal above the kill rows, including a target of zero")
+  current = nil
+  WFR:RefreshUI()
+  assert(visible("Bloodsail Buccaneers · Goal Neutral"), "no live reading still shows the saved target")
+  step.killTargets = {
+    {npc=701, name="Guard", count=1}, {npc=702, name="Scout", count=2}, {npc=703, name="Captain", count=1},
+  }
+  step.killGroups = {{repPerKill=2.5, npcs={701, 702}}, {repPerKill=12, npcs={703}}}
+  step.detail = "Guard ×1 (2.5 rep/kill), Scout ×2 (2.5 rep/kill), Captain ×1 (12 rep/kill)."
+  current = -220
+  WFR.TrackerExpanded = false
+  WFR:RefreshUI()
+  assert(visible("Kill any mix") and visible("Killed") and visible("Est. kills left"),
+    "mixed-rate farms label the mob, recorded kills, and estimated kills left columns")
+  local oldName, oldTime = UnitName, GetTime
+  UnitName, GetTime = function() return "Farmer" end, function() return 1 end
+  for i = 1, 3 do WFR:RecordGrindKill("Creature-0-0-0-0-701-tracker" .. i) end
+  local originalWidth = UIParent:GetWidth()
+  for _, screenWidth in ipairs({originalWidth, 260}) do
+    UIParent:SetWidth(screenWidth)
+    WFR:RefreshUI()
+    local previousBottom = 0
+    for _, cells in ipairs({
+      {"Kill any mix", "Killed", "Est. kills left"},
+      {"Guard or Scout", "3", "88"},
+      {"Captain", "0", "19"},
+    }) do
+      local label, killed, left = visible(cells[1]), visible(cells[2]), visible(cells[3])
+      assert(label and killed and left, "each alternative shows its recorded kills and its own estimate")
+      local lx, ly = select(4, label:GetPoint())
+      local kx, ky = select(4, killed:GetPoint())
+      local ex, ey = select(4, left:GetPoint())
+      assert(ly == ky and ky == ey and -ly >= previousBottom, "wrapped farm rows stay below the previous row")
+      assert(lx + label:GetWidth() < kx and kx + killed:GetWidth() < ex and ex + left:GetWidth() <= WFR.TrackerBody:GetWidth() + 0.01,
+        "the label and two counters occupy separate columns within the tracker")
+      assert(kx == select(4, visible("Killed"):GetPoint()) and ex == select(4, visible("Est. kills left"):GetPoint())
+        and killed:GetJustifyH() == "RIGHT" and left:GetJustifyH() == "RIGHT", "numeric columns align with their headings")
+      previousBottom = -ly + math.max(label:GetStringHeight(), killed:GetStringHeight(), left:GetStringHeight())
+    end
+  end
+  UIParent:SetWidth(originalWidth)
+  WFR:RefreshUI()
+  assert(visible("Killed"):GetWidth() >= visible("Killed"):GetStringWidth()
+    and visible("Est. kills left"):GetWidth() >= visible("Est. kills left"):GetStringWidth(),
+    "headings fit on one line when the tracker has room")
+  assert(not visible("0/3"), "suggested quotas stay out of the estimated counts")
+  assert(not WFR.StepDetail:IsShown() and WFR.DetailsButton:IsShown(), "optional farm mix stays behind Details")
+  WFR.DetailsButton:RunScript("OnClick")
+  assert(visible("Suggested mix · " .. step.detail), "the full suggested mix remains available")
+  WFR.DetailsButton:RunScript("OnClick")
+  local firstEstimate, secondEstimate = visible("88"), visible("19")
+  current = 0
+  WFR:RefreshUI()
+  assert(firstEstimate:GetText() == "0" and secondEstimate:GetText() == "0", "a reached standing shows zero for both estimates")
+  step.killTargets[4] = {npc=704, name="Patrol", count=2}
+  WFR:RefreshUI()
+  assert(visible("Patrol (0/2)") and not visible("0/2"), "an unrated target keeps its quota out of the estimated kills column")
+  UnitName, GetTime = oldName, oldTime
+  step = { id="single-rate", kind="reputation", title="Farm the camp", reputationTarget=step.reputationTarget,
+    killTargets={step.killTargets[1], step.killTargets[2]}, killGroups={step.killGroups[1]} }
+  WFR:RefreshUI()
+  assert(visible("0/3") and not visible("Kill any mix") and not visible("Killed") and not visible("Est. kills left")
+    and not visible("0") and not visible("3"), "equal-rate targets share one ordinary count and clear the mixed-rate cells")
+  step.killGroups = nil
+  step.killTargets = nil
+  step.npcName, step.npc, step.killTarget = "Camp mob", 1234, 5
+  current = 15
+  WFR:RefreshUI()
+  assert(visible("Kill Camp mob") and visible("0/5") and visible("Bloodsail Buccaneers · 0 rep left · Neutral 15 · Goal met (Neutral)"),
+    "a single-mob farm retains its optional count while showing the attained target when browsing")
+  WFR.ReputationFarmProgress = liveFarm
+  WayfarerDB.progress = before
+end
+
+local dungeon = { id = "s3", kind = "dungeon", title = "Run Uldaman", rewards = {}, xp = 300 }
+for i = 1, 40 do dungeon.rewards[i] = { id = i + 100, name = "Dungeon quest " .. i, xp = 100, money = 550 } end
+step = dungeon
+function WFR:ShowDungeonChecklist(name) self.openedDungeon = name end
+quests[2] = { questID=102, title="Dungeon quest 2" }
+quests[3] = { questID=999, title="Dungeon quest 3" } -- A different quest has the same name.
+WFR:RefreshUI()
+assert(visible("1/40 planned quests in your log"), "match the planned dungeon quests by ID")
+assert(visible("Checklist"), "the dungeon tracker links directly to its quest checklist")
+WFR.Buttons.dungeons:RunScript("OnClick")
+assert(WFR.openedDungeon == "Uldaman" and step == dungeon, "open this run without changing the active step")
+quests[2], quests[3] = nil, nil
+C_QuestLog.IsOnQuest = function(id) return id == 108 or id == 109 end -- Entries under a collapsed header.
+WFR:RefreshUI()
+assert(visible("2/40 planned quests in your log"), "refresh log membership when the character's quests change")
+C_QuestLog.IsOnQuest = nil
+WFR:SetMinimal(false)
+UIParent:SetHeight(480)
+WFR.Frame:SetScale(1.6)
+WFR:RefreshUI()
+WFR.DetailsButton:RunScript("OnClick")
+assert(WFR.Frame:GetHeight() * WFR.Frame:GetScale() <= UIParent:GetHeight(), "scaled tracker stays on screen")
+assert(WFR.TrackerScroll:GetVerticalScrollRange() > 0, "long details are scrollable")
+assert(visible("Dungeon quest 40"), "last reward remains in scroll content")
+WFR.TrackerScroll:RunScript("OnMouseWheel", -1)
+assert(WFR.TrackerScroll:GetVerticalScroll() > 0, "scroll wheel moves through reward rows")
+assert(WFR.Buttons.done:IsVisible() and WFR.Buttons.settings:IsVisible(), "controls stay available")
+step = { id = "legacy-run", kind = "dungeon", title = "Run Uldaman", xp = 360 }
+WFR:RefreshUI()
+assert(visible("Checklist") and visible("+360 XP") and not WFR.QuestLabel:IsShown(), "an older run without rewards still opens its checklist and never claims zero planned quests")
+step = { id = "s4", kind = "grind", title = "Grind to level 43", detail = "Defeat the remaining coyotes", xp = 800 }
+WFR:RefreshUI()
+assert(visible("Dungeons") and not visible("Checklist"), "the normal dungeon picker returns on other steps")
+assert(visible(step.detail) and visible("+800 XP"), "grind guidance and XP survive the layout change")
+assert(WFR.TrackerScroll:GetVerticalScroll() == 0 and not visible("Dungeon quest 40"), "changing steps clears old scroll and rows")
+step = nil
+WFR:RefreshUI()
+assert(not WFR.DetailsButton:IsVisible(), "guide completion clears disclosure")
+guide = nil
+WFR:RefreshUI()
+assert(WFR.Buttons.import:IsVisible() and WFR.Buttons.profile:IsVisible() and not WFR.Buttons.done:IsVisible())
+
+-- Deliver the actual game event. Gathering quest items can update progress
+-- without giving XP or otherwise refreshing the tracker.
+local eventFrame, createFrame = nil, CreateFrame
+CreateFrame = function(...)
+  eventFrame = createFrame(...)
+  return eventFrame
+end
+dofile("addon/Wayfarer_Guide/Automation.lua")
+CreateFrame = createFrame
+local browsing = false
+function WFR:IsBrowsing() return browsing end
+guide = { id = "live", name = "Badlands route" }
+WayfarerDB.progress = { live = { done = {} } }
+step = collect
+collect.title = "Collect Crag Coyote Fangs ×10"
+collect.objectives = { { quest = 1, index = 1, name = "Crag Coyote Fangs" } }
+live[1][1].numFulfilled = 6
+for i = 3, 30 do live[1][i] = { text = "Another objective " .. i, numFulfilled = 0, numRequired = 5 } end
+live[1][30].text = "Recover the expedition's missing crate of survey equipment from the abandoned camp in the Badlands"
+WFR:RefreshUI()
+WFR.DetailsButton:RunScript("OnClick")
+WFR.TrackerScroll:SetVerticalScroll(16)
+for _, value in ipairs({ 7, 8 }) do
+  browsing = value == 8
+  live[1][1].numFulfilled = value
+  eventFrame:RunScript("OnEvent", "QUEST_LOG_UPDATE")
+  assert(visible(value .. "/10"), "quest log event must refresh partial progress while following or browsing")
+  assert(WFR.TrackerExpanded and WFR.TrackerScroll:GetVerticalScroll() == 16, "partial progress preserves open, scrolled Details")
+end
+dofile("addon/Wayfarer_Guide/Compass.lua")
+dofile("addon/Wayfarer_Guide/Gear.lua")
+WayfarerDB.settings.compass = true
+GetLocale = function() return "enUS" end
+UnitClass = function() return "Warrior", "WARRIOR" end
+function WFR:Print() end
+function WFR:Steps() return { collect } end
+WayfarerDB.settings.compassPoint = { "TOPLEFT", "UIParent", "TOPLEFT", 75, -130 }
+WFR:CreateCompass()
+WFR:RefreshCompass()
+WayfarerDB.settings.compassScale = 1.15
+WFR.Buttons.settings:RunScript("OnClick")
+local tabs, pages = WFR.SettingsTabs, WFR.SettingsPages
+assert(tabs and pages, "Setup exposes settings tabs and their content pages")
+local categories = { "general", "compass", "map", "automation", "gear", "weights" }
+local checksByCategory = {
+  general = { "autoShow", "minimal", "locked", "hideTracker" },
+  compass = { "compass" },
+  map = { "showMinimap", "mapPins", "mapRoute", "minimapRoute", "worldFarmAreas", "minimapFarmAreas" },
+  automation = { "autoFly", "autoAccept", "autoTurnIn", "autoSellJunk", "autoRepair" },
+  gear = { "autoReward", "autoUpgrade", "gearTooltips", "gearAttributes", "gearHitCap" },
+}
+local function expectPage(selected)
+  for _, key in ipairs(categories) do
+    assert(tabs[key] and tabs[key]:IsVisible(), key .. " tab remains accessible from " .. selected)
+    assert(pages[key] and pages[key]:IsVisible() == (key == selected), key .. " page visibility on " .. selected)
+    for _, setting in ipairs(checksByCategory[key] or {}) do
+      local check = WFR.SettingsChecks[setting]
+      assert(check and check:IsVisible() == (key == selected), setting .. " belongs on " .. key)
+    end
+  end
+  assert(WFR.SettingsSlider:IsVisible() == (selected == "general"), "tracker scale belongs on General")
+  assert(WFR.SettingsCompassSlider:IsVisible() == (selected == "compass"), "compass scale belongs on Compass")
+  assert(WFR.SpecButton:IsVisible() == (selected == "gear"), "the active spec can be changed on Gear")
+  if selected == "weights" or WFR.WeightsEdit then
+    assert(WFR.WeightsEdit and WFR.WeightsEdit:IsVisible() == (selected == "weights"), "Pawn editor belongs on Gear weights")
+  end
+end
+expectPage("general")
+do
+  local originalWidth, originalHeight = UIParent:GetWidth(), UIParent:GetHeight()
+  for _, size in ipairs({ { 480, 320 }, { 360, 480 } }) do
+    UIParent:SetSize(size[1], size[2])
+    WFR:ShowSettings()
+    local frame = WFR.SettingsFrame
+    assert(frame:GetWidth() * frame:GetScale() <= size[1] and frame:GetHeight() * frame:GetScale() <= size[2],
+      "settings fit the available screen at " .. size[1] .. "x" .. size[2])
+  end
+  UIParent:SetSize(originalWidth, originalHeight)
+  WFR:ShowSettings()
+end
+WFR.SettingsSlider:SetValue(0.85)
+for _, key in ipairs(categories) do
+  tabs[key]:RunScript("OnClick")
+  expectPage(key)
+end
+WFR.SettingsFrame:Hide()
+WFR:ShowSettings()
+expectPage("weights")
+WFR.WeightsEdit:SetText('( Pawn: v1: "Tracker test": Strength=2 )')
+assert(find(pages.weights, "Import")):RunScript("OnClick")
+assert(WFR:ScaleFor() == "Tracker test" and WFR.WeightsEdit:GetText() == "", "the embedded editor imports the scale for the active spec")
+assert(find(pages.weights, "Use built-in")):RunScript("OnClick")
+assert(WFR:ScaleFor() == nil, "Gear weights can restore the built-in scale")
+tabs.general:RunScript("OnClick")
+WFR.SettingsFrame:Hide()
+WFR:ShowWeights()
+expectPage("weights")
+WFR:ShowSettings("compass")
+expectPage("compass")
+do
+  local frame = WFR.Compass
+  local function expectAnchor(point, relativePoint, x, y, message)
+    local p, parent, rp, dx, dy = frame:GetPoint()
+    assert(p == point and parent == UIParent and rp == relativePoint and dx == x and dy == y, message)
+  end
+  expectAnchor("TOP", "TOP", 0, -130, "an old profile starts centered at its saved height")
+  local toggle = assert(find(pages.compass, "Center panel on screen")):GetParent()
+  local function setCentered(on)
+    toggle:SetChecked(on)
+    toggle:RunScript("OnClick")
+  end
+  assert(toggle:GetChecked(), "screen centering is enabled by default")
+  setCentered(false)
+  expectAnchor("TOPLEFT", "TOPLEFT", 75, -130, "disabling centering restores the saved horizontal position")
+  frame.StopMovingOrSizing = function() end
+  frame:ClearAllPoints()
+  frame:SetPoint("RIGHT", UIParent, "RIGHT", -60, 14)
+  frame:RunScript("OnDragStop")
+  setCentered(true)
+  expectAnchor("CENTER", "CENTER", 0, 14, "enabling centering immediately retains the manual height")
+  frame:ClearAllPoints()
+  frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 120, 57)
+  frame:RunScript("OnDragStop")
+  expectAnchor("BOTTOM", "BOTTOM", 0, 57, "dragging a centered compass chooses a new height")
+  setCentered(false)
+  expectAnchor("BOTTOMRIGHT", "BOTTOMRIGHT", -60, 57, "a centered drag preserves the previous manual horizontal placement")
+  WFR:ShowSettings("general")
+  assert(find(pages.general, "Reset window positions")):RunScript("OnClick")
+  expectAnchor("TOP", "TOP", 0, -24, "reset restores the default compass anchor and height")
+  WFR:ShowSettings("compass")
+  setCentered(true)
+end
+local compassSlider = WFR.SettingsCompassSlider
+assert(compassSlider and compassSlider:GetValue() == 1.15, "settings expose the saved compass size")
+assert(compassSlider.min == 0.7 and compassSlider.max == 1.6, "compass size offers 70% through 160%")
+WFR.CompassMain:SetText("")
+compassSlider:SetValue(1.6)
+assert(WayfarerDB.settings.compassScale == 1.6 and WFR.Compass:GetScale() == 1.6, "resizing the compass saves and applies its size")
+assert(find(WFR.SettingsFrame, "Compass size  160%"), "the compass size control shows its current percentage")
+assert(WFR.CompassMain:GetText():find("Crag Coyote Fangs", 1, true), "the compass refreshes at its new size")
+assert(WayfarerDB.settings.scale == 0.85 and WFR.Frame:GetScale() == 0.85, "compass sizing leaves the tracker at its own size")
+WayfarerDB.settings.compassScale = 0.7
+WFR.SettingsFrame:Hide()
+WFR:ShowSettings()
+expectPage("compass")
+assert(compassSlider:GetValue() == 0.7 and WFR.Compass:GetScale() == 0.7, "reopening settings reflects the stored compass size")
+WFR:InitDB()
+WFR:ShowSettings("compass")
+local widthSlider, fontSlider = WFR.SettingsCompassWidthSlider, WFR.SettingsCompassFontSizeSlider
+assert(widthSlider:IsVisible() and fontSlider:IsVisible(), "Compass exposes width and font size alongside scale")
+assert(widthSlider:GetValue() == 460 and widthSlider.min == 360 and widthSlider.max == 700)
+assert(fontSlider:GetValue() == 13 and fontSlider.min == 9 and fontSlider.max == 22)
+local compassScale = WFR.Compass:GetScale()
+widthSlider:SetValue(523)
+assert(WayfarerDB.settings.compassWidth == 520 and WFR.Compass:GetWidth() <= 520, "width limit snaps to tens and applies immediately")
+fontSlider:SetValue(18)
+assert(WayfarerDB.settings.compassFontSize == 18 and WFR.CompassMain.fontSize == 18, "font size previews immediately")
+assert(find(pages.compass, "Maximum width  520") and find(pages.compass, "Font size  18"), "sliders expose their current values")
+local friz = assert(find(pages.compass, "Friz Quadrata")):GetParent()
+local automatic = assert(find(pages.compass, "Automatic")):GetParent()
+assert(automatic:GetChecked() and not friz:GetChecked(), "font choices show the saved selection")
+friz:RunScript("OnClick")
+assert(WayfarerDB.settings.compassFontFace == "friz" and WFR.CompassMain.fontFace == "Fonts\\FRIZQT__.TTF", "selecting a font previews it on the compass")
+assert(friz:GetChecked() and not automatic:GetChecked(), "exactly the selected font is marked")
+assert(WFR.Compass:GetScale() == compassScale and WFR.Frame:GetScale() == 0.85, "appearance choices preserve both frame scales")
+tabs.automation:RunScript("OnClick")
+expectPage("automation")
+local autoRepair = WFR.SettingsChecks.autoRepair
+assert(WayfarerDB.settings.autoRepair == true and autoRepair:GetChecked(), "profiles without a repair preference start with repairs checked")
+for _, enabled in ipairs({ false, true }) do
+  autoRepair:SetChecked(enabled)
+  autoRepair:RunScript("OnClick")
+  WFR:InitDB()
+  WFR.SettingsFrame:Hide()
+  WFR:ShowSettings("automation")
+  assert(WayfarerDB.settings.autoRepair == enabled and autoRepair:GetChecked() == enabled, "reopening Setup preserves the repair choice")
+end
+local autoFly = WFR.SettingsChecks.autoFly
+for _, enabled in ipairs({ false, true }) do
+  autoFly:SetChecked(enabled)
+  autoFly:RunScript("OnClick")
+  assert(WayfarerDB.settings.autoFly == enabled, "flight automation saves the checked state")
+  tabs.general:RunScript("OnClick")
+  tabs.automation:RunScript("OnClick")
+  assert(autoFly:GetChecked() == enabled, "flight automation keeps its checked state across tabs")
+end
+WayfarerDB.settings.compassWidth, WayfarerDB.settings.compassFontSize, WayfarerDB.settings.compassFontFace = 703, 8, "missing"
+tabs.compass:RunScript("OnClick")
+assert(widthSlider:GetValue() == 700 and fontSlider:GetValue() == 9 and automatic:GetChecked(), "reopening shows usable values for unsupported settings")
+assert(WayfarerDB.settings.compassWidth == 703 and WayfarerDB.settings.compassFontSize == 8 and WayfarerDB.settings.compassFontFace == "missing",
+  "viewing the controls leaves the saved preferences untouched")
+widthSlider:SetValue(460)
+fontSlider:SetValue(13)
+automatic:RunScript("OnClick")
+WFR.SettingsFrame:Hide()
+WFR:HideUI()
+assert(WFR.Compass:IsVisible() and WFR.CompassFocusCount:GetText() == "8/10")
+do
+  local originalWidth, originalHeight = UIParent:GetWidth(), UIParent:GetHeight()
+  local originalScale = WayfarerDB.settings.compassScale
+  compassSlider:SetValue(1.6)
+  local fullBodyHeight = WFR.CompassScroll:GetHeight()
+  UIParent:SetSize(600, 320)
+  WFR.Frame:RunScript("OnEvent", "DISPLAY_SIZE_CHANGED")
+  assert(WFR.Compass:GetWidth() * WFR.Compass:GetScale() <= 600, "display changes fit the compass while the tracker is closed")
+  assert(WFR.CompassScroll:GetHeight() < fullBodyHeight, "the objective viewport shrinks with the display height")
+  assert(WFR.Compass:GetScale() == 1.6 and WayfarerDB.settings.compassWidth == 460 and WayfarerDB.settings.compassScale == 1.6,
+    "fitting the display preserves the selected zoom and width limit")
+  UIParent:SetSize(originalWidth, originalHeight)
+  WFR.Frame:RunScript("OnEvent", "UI_SCALE_CHANGED")
+  assert(WFR.Compass:GetWidth() == 460 and WFR.CompassScroll:GetHeight() == fullBodyHeight, "a larger UI viewport restores the configured compass layout")
+  assert(WFR.Compass:IsVisible() and not WFR.Frame:IsShown(), "display events preserve compass-only visibility")
+  compassSlider:SetValue(originalScale)
+end
+live[1][1].numFulfilled = 9
+eventFrame:RunScript("OnEvent", "QUEST_LOG_UPDATE")
+assert(WFR.CompassFocusCount:GetText() == "9/10", "visible compass progress must update with the tracker closed")
+local playerLevel = 48
+UnitLevel = function() return playerLevel end
+collect.level, collect.minCombatLevel = 54, 50
+browsing = false
+WFR:ShowUI()
+WFR:SetMinimal(false)
+WFR:RefreshUI()
+WFR:RefreshCompass()
+assert(WFR.ZoneText:GetText():find("planned level 54", 1, true))
+assert(WFR.StepKind:GetText():find("Level 50 needed", 1, true))
+assert(WFR.CompassDirection:GetText():find("You are level 48", 1, true))
+assert(WFR.Compass.navigationStep == nil and not WFR.CompassArrow:IsShown())
+assert(WFR:CurrentStep() == collect, "an underlevel fight stays open")
+collect.objectives[2] = { quest = 2, index = 1, name = "Buzzard Gizzard" }
+quests[2] = { questID = 2, title = "Other errand" }
+live[1] = { { text = "Crag Coyote Fangs", finished = true } }
+local state = { done = {} }
+function WFR:State() return state end
+do
+  local second = table.remove(collect.objectives)
+  quests[1].isComplete = false
+  live[1][2] = { text = "Rock Elemental Shard", finished = false }
+  WFR:CheckCurrentObjectives()
+  assert(state.done[collect.id], "finished fangs advance a single-objective stop while the shards are outstanding")
+  state.done = {}
+  quests[1].isComplete = nil
+  live[1] = { { text = "Rock Elemental Shard", finished = true } }
+  WFR:CheckCurrentObjectives()
+  assert(not state.done[collect.id], "a client that omits the fang line cannot credit it from the completed shard")
+  live[1] = { { text = "Crag Coyote Fangs", finished = true } }
+  collect.objectives[2], quests[1].isComplete, live[1][2] = second, nil, nil
+end
+WFR:CheckCurrentObjectives()
+assert(not state.done[collect.id], "a partly finished shared fight stays open after a quest log update")
+WFR:CompleteQuestSteps(1)
+assert(not state.done[collect.id], "turning in one quest cannot complete a whole shared fight")
+live[2][1].finished = true
+quests[1] = { isHeader = true }
+WFR:CheckCurrentObjectives()
+assert(state.done[collect.id], "after the primary turn-in the remaining real objective credit still counts")
+state.done = {}
+live[2][1].finished = false
+WFR:CompleteQuestSteps(2)
+assert(state.done[collect.id], "real turn-ins for all participating quests are sufficient at any level")
+playerLevel = 50
+WFR:RefreshUI()
+WFR:RefreshCompass()
+assert(not WFR.StepKind:GetText():find("needed", 1, true))
+assert(WFR.Compass.navigationStep == collect, "the exported minimum unlocks guidance even below the planned level")
+state.done, state.turnedIn = {}, nil
+collect.shoppingItem = { id = 4389, bagTarget = 4 }
+local bagCount = 2
+-- The total-item API includes two equipped pieces that cannot be handed in.
+GetItemCount = function() return bagCount + 2 end
+NUM_BAG_SLOTS = 0
+GetContainerNumSlots = function(bag) assert(bag == 0); return 1 end
+GetContainerItemInfo = function() return 111, bagCount, nil, nil, nil, nil, "|Hitem:4389:0|h[Gyrochronatom]|h" end
+live[2][1].finished = true
+quests[1] = { questID = 1, title = collect.questName }
+WFR:CheckCurrentObjectives()
+WFR:CompleteQuestSteps(1)
+WFR:CompleteQuestSteps(2)
+assert(not state.done[collect.id], "separate fulfilled quest counters do not prove the combined purchase is in bags")
+WFR:RefreshUI()
+assert(WFR.StepKind:GetText():find("2/4 in bags", 1, true))
+GetContainerNumSlots = nil
+eventFrame:RunScript("OnEvent", "BAG_UPDATE")
+assert(not state.done[collect.id] and WFR.StepKind:GetText():find("Done", 1, true), "missing bag API allows manual confirmation")
+C_Container = {
+  GetContainerNumSlots = function() return 1 end,
+  GetContainerItemInfo = function() return { itemID = 4389, stackCount = 4 } end,
+}
+eventFrame:RunScript("OnEvent", "BAG_UPDATE")
+assert(state.done[collect.id], "buying enough for both deliveries completes the shopping step")
+state.done, state.turnedIn = {}, nil
+collect.shoppingItem, collect.kind, collect.quest, collect.questName = nil, "explore", 94963, "Biting the Hand"
+collect.objectives = { { quest = 94963, index = 2, name = "Help Fuzzle escape Sunnyglade." } }
+quests[1], quests[2] = { questID = 94963, title = "Biting the Hand", isComplete = false }, nil
+live[94963] = { { text = "Fuzzle slain", finished = false }, { text = "Help Fuzzle escape Sunnyglade.", finished = false } }
+WFR:CheckCurrentObjectives()
+assert(not state.done[collect.id], "accepting an escort gives no event credit")
+live[94963][2].finished = true
+WFR:CheckCurrentObjectives()
+assert(state.done[collect.id], "actual escort credit advances to the ambush even before Fuzzle is slain")
+state.done = {}
+live[94963] = {}
+quests[1].isComplete = true
+assert(WFR:QuestLog()[1].readyForTurnIn, "an event-only quest exports explicit turn-in readiness")
+state.done, state.turnedIn = {}, nil
+collect.quest, collect.questName, collect.title = 97331, "Zimmix's Great Escape", "Escort Zimmix Sputterspark to safety"
+collect.x, collect.y = nil, nil
+collect.objectives = { { quest = collect.quest, index = 1, name = collect.title } }
+quests[1], live[97331] = { questID = collect.quest, title = collect.questName }, {}
+function WFR:DistanceTo() return 0 end
+WFR:MarkAccept(97331)
+WFR:CheckTravel()
+WFR:CheckCurrentObjectives()
+assert(not state.done[collect.id], "pickup and proximity cannot finish a hidden escort")
+live[97331] = { { text = "An unrelated task", finished = true } }
+WFR:CheckCurrentObjectives()
+assert(not state.done[collect.id], "a different completed objective in the same slot is not escort credit")
+live[97331] = {}
+quests[1].isComplete = true
+WFR:CheckCurrentObjectives()
+assert(state.done[collect.id], "the live quest completion flag finishes an escort with no visible counter")
+do
+  dofile("addon/Wayfarer_Guide/DungeonData.lua")
+  local supplies = { id = "wings", kind = "collect", quest = 619, shoppingItem = { id = 4457, bagTarget = 10 } }
+  local mixed = { id = "shared", kind = "collect", quest = 619, shoppingItem = { id = 4457, bagTarget = 20 },
+    objectives = { { quest = 619, index = 1 }, { quest = 299, index = 1 } } }
+  local offering = { id = "boat", kind = "turnin", quest = 619 }
+  local cutlass = { id = "cutlass", kind = "collect", quest = 8554 }
+  function WFR:Steps() return { supplies, mixed, offering, cutlass } end
+  function WFR:RefreshAll() end
+  state.done, state.turnedIn = {}, nil
+  WayfarerDB.completedQuestIds = { [619] = true }
+  eventFrame:RunScript("OnEvent", "QUEST_TURNED_IN", 8553)
+  assert(not state.done.wings and not state.done.boat, "an old offering flag is not current summon credit")
+  eventFrame:RunScript("OnEvent", "QUEST_TURNED_IN", 619)
+  assert(state.done.wings and state.done.boat and not state.done.cutlass and not state.done.shared,
+    "paying the boat credits its spent supplies but not other purchases or the giant")
+  state.done, state.turnedIn = {}, nil
+  eventFrame:RunScript("OnEvent", "QUEST_TURNED_IN", 8554)
+  assert(state.done.wings and state.done.boat and state.done.cutlass and not state.done.shared,
+    "a completed parent no longer needs its own offering")
+end
+print("tracker layout tests passed")
+-- A single real hand-in must never clear all later deliveries of a repeatable quest.
+do
+  dofile("addon/Wayfarer_Guide/DungeonData.lua")
+  local schedule = {
+    { id="first", kind="accept", quest=822, questName="Chen's Empty Keg" },
+    { id="delivery", kind="reputation", quest=822, questName="Chen's Empty Keg" },
+    { id="next", kind="accept", quest=822, questName="Chen's Empty Keg" },
+  }
+  local progress = { done = {first=true}, current="delivery" }
+  function WFR:Steps() return schedule end
+  function WFR:State() return progress end
+  function WFR:CurrentStep() return schedule[2] end
+  function WFR:RefreshAll() end
+  WFR:CompleteQuestSteps(822)
+  WFR:MarkAccept(822)
+  assert(not progress.done.delivery and not progress.done.next, "one turn-in or a log update must not consume future keg deliveries")
+end

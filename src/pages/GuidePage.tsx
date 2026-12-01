@@ -1,0 +1,303 @@
+import { useEffect, useMemo, useState } from "react";
+import { useApp } from "../state";
+import { GuideMapCard } from "../components/MapView";
+import { GuideStepList } from "../components/GuideStepList";
+import { FarmStanding } from "../components/FarmStanding";
+import { QuestRewardCard } from "../components/QuestRewardCard";
+import { LevelCurveChart, XpBreakdown } from "../components/GuideCharts";
+import { RouteReplayer } from "../components/RouteReplayer";
+import {
+  advanceStep,
+  cloneGuide,
+  createProgress,
+  currentStep,
+  formatDuration,
+  formatXp,
+  markStep,
+  nextSteps,
+  progressFraction,
+  reputationPointsLabel,
+  reputationStanding,
+  standingLabel,
+} from "../core/guide";
+import { classInfo, raceInfo } from "../core/data";
+import { confirmAction, copyAddonGuide } from "../core/desktop";
+import { sameCharacterIdentity } from "../core/characterLocations";
+import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Stat, Tabs } from "../components/ui";
+import type { GuideStep } from "../core/types";
+import { ArrowLeft, BarChart3, Check, CheckCircle2, Clapperboard, Clipboard, Copy, Download, LayoutDashboard, ListChecks, Map, Play, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react";
+
+type GuideTab = "overview" | "map" | "steps" | "replay" | "insights";
+
+export function GuidePage({ id }: { id: string }) {
+  const {
+    dataset,
+    guides,
+    activeId,
+    progressMap,
+    profile: syncedProfile,
+    characterLocation,
+    updateProgress,
+    setActiveId,
+    navigate,
+    exportGuideFile,
+    addGuide,
+    removeGuide,
+    notify,
+    syncAddon,
+    settings,
+  } = useApp();
+  const [selectedStep, setSelectedStep] = useState<string | null>(null);
+  const [tab, setTab] = useState<GuideTab>("overview");
+  const guide = guides.find((g) => g.id === id);
+  const profile = guide && syncedProfile && sameCharacterIdentity(syncedProfile, guide.character) ? syncedProfile : null;
+  const progress = guide ? progressMap[guide.id] ?? createProgress(guide, profile) : undefined;
+  const cls = guide && dataset ? classInfo(dataset, guide.character.class) : undefined;
+  const race = guide && dataset ? raceInfo(dataset, guide.character.race) : undefined;
+  const focused = useMemo<GuideStep | null>(() => {
+    if (!guide) return null;
+    if (selectedStep) return guide.steps.find((s) => s.id === selectedStep) ?? null;
+    return progress ? currentStep(guide, progress) : guide.steps[0] ?? null;
+  }, [guide, progress, selectedStep]);
+
+  useEffect(() => {
+    setTab("overview");
+    setSelectedStep(null);
+  }, [id]);
+
+  if (!dataset) return null;
+  if (!guide || !progress) {
+    return (
+      <div className="page">
+        <Card>
+          <EmptyState icon={<Map size={28} />} title="Guide not found" action={<Button onClick={() => navigate("guides")}>Back to my guides</Button>}>
+            This guide is not in your library anymore.
+          </EmptyState>
+        </Card>
+      </div>
+    );
+  }
+
+  const reached = guide.summary.reachedLevel ?? guide.summary.targetLevel;
+  const reputations = guide.summary.reputations ?? [];
+  const fraction = progressFraction(guide, progress);
+  const current = currentStep(guide, progress);
+  const upcoming = nextSteps(guide, progress, 3);
+  const active = activeId === guide.id;
+  const tabs = [
+    { value: "overview" as const, label: "Overview", icon: <LayoutDashboard size={16} /> },
+    { value: "map" as const, label: "Map", icon: <Map size={16} /> },
+    {
+      value: "steps" as const,
+      label: "Steps",
+      icon: <ListChecks size={16} />,
+      count: `${progress.completed.length}/${guide.steps.length}`,
+    },
+    { value: "replay" as const, label: "Replay", icon: <Clapperboard size={16} /> },
+    { value: "insights" as const, label: "Insights", icon: <BarChart3 size={16} /> },
+  ];
+
+  const changeTab = (next: GuideTab) => {
+    setTab(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const toggle = (stepId: string, done: boolean) => {
+    updateProgress(guide.id, (p) => markStep(p, guide, stepId, done));
+  };
+  const focus = (step: GuideStep, showMap = false) => {
+    setSelectedStep(step.id);
+    updateProgress(guide.id, (p) => ({ ...p, currentStepId: step.id, updatedAt: new Date().toISOString(), source: "manual" }));
+    if (showMap) changeTab("map");
+  };
+  const showStepOnMap = (step: GuideStep) => {
+    setSelectedStep(step.id);
+    changeTab("map");
+  };
+  const advance = () => updateProgress(guide.id, (p) => advanceStep(p, guide, 1));
+  const reset = async () => {
+    if (!await confirmAction("Reset every completed step in this guide?")) return;
+    updateProgress(guide.id, (p) => ({ ...p, completed: [], currentStepId: guide.steps[0]?.id ?? null, updatedAt: new Date().toISOString(), source: "manual" }));
+    setSelectedStep(null);
+  };
+  const copyAddon = async () => {
+    try {
+      await copyAddonGuide(guide, dataset);
+      notify("Addon string copied. In game, type /qr import and paste it.", "success");
+    } catch {
+      notify("Could not copy to the clipboard.", "error");
+    }
+  };
+  return (
+    <div className={`page guide-page${tab === "steps" ? " guide-page-steps" : ""}`}>
+      <button className="back-link" onClick={() => navigate("guides")}><ArrowLeft size={16} /> All guides</button>
+      <PageHeader
+        eyebrow={active ? "Active guide" : "Guide"}
+        title={guide.name}
+        subtitle={
+          <span>
+            {race?.name} {cls?.name} · {guide.character.name} · level {guide.character.level}–{guide.summary.targetLevel} · created {new Date(guide.createdAt).toLocaleDateString()}
+            <br />Last known location: {characterLocation(guide.character) ?? "Unknown"}
+          </span>
+        }
+        actions={
+          <>
+            {reached < guide.summary.targetLevel && <Badge tone="red">Reached level {reached}</Badge>}
+            {!active && <Button variant="secondary" onClick={() => { setActiveId(guide.id); notify("Now following this guide.", "success"); }} icon={<Play size={16} />}>Follow this guide</Button>}
+            <Button variant="secondary" onClick={() => navigate(`regenerate/${guide.id}`)} icon={<RefreshCw size={16} />}>Regenerate</Button>
+            <Button variant="secondary" onClick={() => exportGuideFile(guide)} icon={<Download size={16} />}>Export</Button>
+            <Button variant="secondary" onClick={copyAddon} icon={<Clipboard size={16} />}>Copy addon string</Button>
+            {settings.addonInstalled && (
+              <Button variant="primary" onClick={() => syncAddon()} icon={<Upload size={16} />}>Write to game</Button>
+            )}
+          </>
+        }
+      />
+
+      {!active && (
+        <div className="guide-banner">
+          <Play size={16} />
+          <span>This guide is not active. The dashboard and addon still point at another guide.</span>
+          <Button size="sm" variant="primary" onClick={() => setActiveId(guide.id)}>Make active</Button>
+        </div>
+      )}
+
+      <Tabs
+        value={tab}
+        onChange={changeTab}
+        options={tabs}
+        label="Guide sections"
+        idPrefix="guide"
+      />
+
+      <div key={tab} id={`guide-panel-${tab}`} role="tabpanel" aria-labelledby={`guide-tab-${tab}`} className="tab-panel" tabIndex={0}>
+        {tab === "overview" && (
+          <>
+            <div className="summary-grid">
+              <Stat label="Estimated time" value={formatDuration(guide.summary.estimatedMinutes)} hint={`${guide.summary.startLevel} → ${reached}`} tone="gold" />
+              <Stat label="Quests" value={guide.summary.questCount} hint={`${guide.summary.stepCount} steps`} tone="blue" />
+              <Stat label="Zones" value={guide.summary.zones.length} hint={guide.summary.zones.slice(0, 3).map((z) => z.name).join(", ") || "—"} tone="green" />
+              <Stat label="Dungeons" value={guide.summary.dungeons} hint={`${guide.summary.classQuests} class quests`} tone="purple" />
+              <Stat label="Total XP" value={formatXp(guide.summary.totalXp)} hint={`Solo · ${guide.summary.zones.length} zones`} tone="gold" />
+            </div>
+
+            <div className="guide-progress-card">
+              <div className="guide-progress-main">
+                <div className="guide-progress-head">
+                  <div>
+                    <span className="eyebrow">Progress</span>
+                    <h2>{current ? current.title : "Guide complete"}</h2>
+                    <p className="muted small">{progress.completed.length} of {guide.steps.length} steps done · level {progress.level}</p>
+                  </div>
+                  <div className="guide-progress-actions">
+                    <Button variant="primary" onClick={advance} disabled={!current} icon={<Check size={16} />}>Done & next</Button>
+                    <Button variant="ghost" onClick={reset} icon={<RotateCcw size={15} />}>Reset</Button>
+                  </div>
+                </div>
+                <ProgressBar value={fraction} label="Journey" showValue tone={active ? "gold" : "blue"} />
+                {current && (
+                  <div className="focus-step">
+                    <div>
+                      <span className="eyebrow">Focused step</span>
+                      <strong>{current.title}</strong>
+                      <FarmStanding target={current.reputationTarget} profile={profile} />
+                      <span className="muted small">{current.zoneName} · level {current.level ?? "—"}{current.xp ? ` · ${current.xp.toLocaleString()} XP` : ""}</span>
+                    </div>
+                    <div className="focus-step-actions">
+                      <Button variant="ghost" size="sm" onClick={() => focus(current, true)}>Show on map</Button>
+                      {upcoming[0] && <Button variant="ghost" size="sm" onClick={() => focus(upcoming[0])}>Next</Button>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "map" && (
+          <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={focused?.id} profile={profile} title="Route and focus" fill />
+        )}
+
+        {tab === "steps" && (
+          <div className="guide-workbench">
+            <Card className="steps-card guide-steps-pane">
+              <div className="card-head">
+                <div><span className="eyebrow">The route</span><h2>Every step, in order</h2></div>
+                <div className="step-header-actions">
+                  <Badge tone="green"><CheckCircle2 size={13} /> {progress.completed.length} done</Badge>
+                  <Button variant="ghost" size="sm" onClick={copyAddon} icon={<Copy size={14} />}>Addon string</Button>
+                  <Button variant="ghost" size="sm" onClick={() => addGuide(cloneGuide(guide))} icon={<Copy size={14} />}>Clone</Button>
+                  <Button variant="ghost" size="sm" onClick={async () => {
+                    if (!await confirmAction(`Delete “${guide.name}”?`)) return;
+                    removeGuide(guide.id);
+                    navigate("guides");
+                  }} icon={<Trash2 size={14} />} aria-label="Delete guide" />
+                </div>
+              </div>
+              <GuideStepList guide={guide} progress={progress} profile={profile} onToggle={toggle} onSelect={focus} />
+            </Card>
+            <div className="guide-map-pane">
+              <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={focused?.id} profile={profile} title="Route map" defaultMode="zone" fill />
+              <QuestRewardCard dataset={dataset} step={focused} level={profile?.level ?? progress.level} />
+            </div>
+          </div>
+        )}
+
+        {tab === "replay" && (
+          <RouteReplayer guide={guide} dataset={dataset} onShowMap={showStepOnMap} />
+        )}
+
+        {tab === "insights" && (
+          <>
+            <div className="guide-two-col">
+              <Card>
+                <div className="card-head"><div><span className="eyebrow">Level over time</span><h2>Route shape</h2></div></div>
+                <LevelCurveChart summary={guide.summary} currentLevel={profile?.level ?? progress.level} />
+              </Card>
+              <Card>
+                <div className="card-head"><div><span className="eyebrow">XP sources</span><h2>Breakdown</h2></div></div>
+                <XpBreakdown summary={guide.summary} />
+                <div className="summary-tags">
+                  {guide.summary.professions.length > 0 && <Badge tone="blue">{guide.summary.professions.length} professions</Badge>}
+                  {guide.summary.dungeons > 0 && <Badge tone="purple">{guide.summary.dungeons} dungeon runs</Badge>}
+                  {guide.summary.classQuests > 0 && <Badge tone="gold">{guide.summary.classQuests} class quests</Badge>}
+                </div>
+              </Card>
+            </div>
+
+            {reputations.length > 0 && (
+              <Card className="reputation-card">
+                <div className="card-head">
+                  <div><span className="eyebrow">Reputation</span><h2>Projected standings</h2></div>
+                  <Badge tone="green">{reputations.filter((r) => r.reached).length} / {reputations.length} reached</Badge>
+                </div>
+                <div className="reputation-results">
+                  {reputations.map((result) => {
+                    const current = profile?.reputations?.find((reputation) => reputation.id === result.factionId);
+                    return (
+                      <div key={result.factionId} className="reputation-result">
+                        <div className="reputation-result-head">
+                          <div>
+                            <strong>{result.name}</strong>
+                            <span className="muted small">
+                              {current ? `Current ${reputationStanding(current.standing).label}${current.standing < 8 ? ` (${reputationPointsLabel(current)})` : ""} · ` : ""}Target {standingLabel(result.target)} · projected {standingLabel(result.standing)}
+                            </span>
+                          </div>
+                          <Badge tone={result.reached ? "green" : "red"}>{result.reached ? "Reached" : "Not reached"}</Badge>
+                        </div>
+                        <ProgressBar
+                          value={Math.max(0, Math.min(1, result.earned / Math.max(1, result.targetPoints)))}
+                          label={`${Math.max(0, Math.round(result.earned)).toLocaleString()} / ${result.targetPoints.toLocaleString()} rep`}
+                          tone={result.reached ? "green" : "gold"}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

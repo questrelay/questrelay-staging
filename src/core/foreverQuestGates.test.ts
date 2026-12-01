@@ -1,0 +1,171 @@
+import { beforeAll, expect, it, vi } from "vitest";
+import { fetchForeverFixture } from "../../tests/foreverFixture";
+import { loadDataset } from "./data";
+import { defaultPreferences, emptyCharacter } from "./guide";
+import { planRoute } from "./planner";
+import type { Dataset } from "./types";
+
+let world: Dataset;
+
+beforeAll(async () => {
+  vi.stubGlobal("fetch", fetchForeverFixture);
+  try { world = await loadDataset(); }
+  finally { vi.unstubAllGlobals(); }
+});
+
+it("ties manuscript chapters and the warrior cauldron to the quest requesting their items", () => {
+  const manuscript = world.questById.get(338)!;
+  expect(manuscript.objectives.map(o => o.supplierQuest)).toEqual([339, 340, 341, 342]);
+  for (const chapter of [339, 340, 341, 342]) expect(world.questById.get(chapter)?.pickupWhileActive).toBe(338);
+  expect(world.questById.get(1714)).toMatchObject({ activeParent: 1712, instantTurnIn: true, xp: 0 });
+  expect(world.questById.get(1712)?.objectives.find(o => o.target === 6851)?.supplierQuest).toBe(1714);
+});
+
+it.each([[719, 1198, 1200, 27], [1337, 2398, 2240, 40]])(
+  "turns in the introduction before accepting the quest from the same contact in dungeon %i", async (id, lead, destination, level) => {
+  const dungeon = world.dungeonById.get(id)!;
+  const quests = [lead, destination].map(id => world.questById.get(id)!);
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])),
+    dungeons: [{ ...dungeon, quests: quests.map(q => q.id) }], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(1, 1, level), zone: dungeon.entrance.zone!,
+    x: dungeon.entrance.x!, y: dungeon.entrance.y! };
+  const carried = { questId: lead, title: quests[0].name };
+  const fullLog = [...Array.from({ length: 39 }, (_, i) => ({ title: `Other quest ${i}` })), carried];
+  for (const { questLog, mandatoryDungeons } of [
+    { questLog: [], mandatoryDungeons: [id] }, { questLog: [carried], mandatoryDungeons: [id] },
+    { questLog: fullLog, mandatoryDungeons: [id] }, { questLog: [carried], mandatoryDungeons: [] },
+  ]) {
+    const preferences = { ...defaultPreferences(level + 1), dungeons: [id], mandatoryDungeons };
+    const guide = await planRoute(scope, { character: { ...character, questLog }, preferences });
+    const steps = guide.steps.filter(s => s.kind === "accept" || s.kind === "turnin" || s.kind === "dungeon");
+    expect(steps.map(s => [s.kind, s.questId])).toEqual([
+      ...(!questLog.length ? [["accept", lead]] : []), ["turnin", lead], ["accept", destination],
+      ["dungeon", undefined], ["turnin", destination],
+    ]);
+    expect(steps.find(s => s.kind === "dungeon")?.questRewards?.map(q => q.id)).toEqual([destination]);
+  }
+});
+
+it("requires the warlock's chosen shard AND the returned orb for its matching reward", () => {
+  for (const [shard, orb] of [[4962, 4964], [4963, 4975]]) {
+    expect(world.questById.get(shard)?.pickupWhileActive).toBe(1799);
+    expect(world.questById.get(orb)?.preAll).toEqual(expect.arrayContaining([4976, shard]));
+  }
+  expect(world.questById.get(4961)).toMatchObject({ preAll: [1799], preAny: [4962, 4963] });
+});
+
+it("accepts one acolyte's offer in time and honors either existing warlock choice", async () => {
+  const ids = [1799, 4961, 4962, 4963, 4964, 4975, 4976];
+  const quests = ids.map(id => world.questById.get(id)!);
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 9, 40), zone: 17, x: 62.5, y: 35.5 };
+  const preferences = { ...defaultPreferences(41), allowGroupQuests: true };
+  const fresh = await planRoute(scope, { character, preferences });
+  const shards = fresh.steps.filter(s => s.kind === "accept" && [4962, 4963].includes(s.questId ?? 0));
+  expect(shards).toHaveLength(1);
+  const parentStart = fresh.steps.findIndex(s => s.questId === 1799 && s.kind === "accept");
+  expect(parentStart).toBeGreaterThanOrEqual(0);
+  expect(fresh.steps.indexOf(shards[0])).toBeGreaterThan(parentStart);
+  expect(fresh.steps.findIndex(s => s.questId === 1799 && s.kind === "turnin")).toBeGreaterThan(fresh.steps.indexOf(shards[0]));
+  for (const [shard, reward] of [[4962, 4964], [4963, 4975]]) {
+    const route = await planRoute(scope, { character: { ...character, questsDone: [1799, shard] }, preferences });
+    const turnIns = route.steps.filter(s => s.kind === "turnin").map(s => s.questId);
+    expect(turnIns).toEqual([4961, 4976, reward]);
+    expect(route.steps.some(s => s.kind === "kill" && s.npcId === 6266)).toBe(false);
+  }
+});
+
+it("preserves the shaman's replacement window across the turn-in that grants the first sapta", () => {
+  for (const [helper, opens, closes] of [[1462, 1520, 1521], [1463, 1517, 1518], [94472, 94373, 94374]]) {
+    const quest = world.questById.get(helper)!;
+    expect(quest.preAny).toContain(opens);
+    expect(quest.unavailableAfter).toBe(closes);
+    expect(quest.activeParent).toBeUndefined();
+  }
+});
+
+it("checks the Forever-only conversations and the completed prerequisite for An Easy Pickup", () => {
+  expect(world.questById.get(92595)).toMatchObject({ availableAfterStarting: 92514 });
+  expect(world.questById.get(92596)).toMatchObject({ availableAfterStarting: 93461 });
+  expect(world.questById.get(3450)?.preAll).toContain(3448);
+  expect(world.questById.get(3450)?.activeParent).toBeUndefined();
+});
+
+it("opens one Warsong bundle and exchanges each report after Kadrak's pickup", async () => {
+  const quests = [6543, 6545, 6546, 6547].map(id => world.questById.get(id)!);
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 1, 19), zone: 17, x: 48, y: 5 };
+  const preferences = defaultPreferences(20);
+  const guide = await planRoute(scope, { character, preferences });
+  const route = guide.steps.filter(s => s.questId);
+  expect(route.slice(0, 2).map(s => [s.questId, s.kind])).toEqual([[6543, "accept"], [6543, "use"]]);
+  expect(route[1].shoppingItem).toMatchObject({ id: 16746, bagTarget: 3 });
+  expect(route.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([6547, 6545, 6546, 6543]);
+
+  const held = { ...character, questLog: [{ questId: 6543, title: "The Warsong Reports" }], bagItems: { 16746: 2, 16764: 1 } };
+  const imported = await planRoute(scope, { character: held, preferences });
+  const exchanges = imported.steps.filter(s => s.kind === "turnin").map(s => s.questId);
+  expect(exchanges).toEqual([6545, 6546, 6543]);
+  expect(imported.steps.some(s => s.questId === 6543 && s.kind === "use")).toBe(false);
+});
+
+it("prepares the feed outside before the paladin's Dire Maul West run", async () => {
+  const quests = [7643, 7644, 7645].map(id => world.questById.get(id)!);
+  const dungeon = world.dungeons.find(d => d.id === 10023)!;
+  expect(quests[0].end).toMatchObject({ id: 14566, area: 10023 });
+  expect(quests[1].start).toMatchObject({ id: 14566, area: 10023 });
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])),
+    dungeons: [{ ...dungeon, quests: quests.filter(q => q.id !== 7645).map(q => q.id) }], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(1, 2, 60), zone: 1519, x: 48.5, y: 50, questsDone: [7642],
+    bagItems: { 13724: 20 }, moneyCopper: 500000 };
+  const preferences = { ...defaultPreferences(60), dungeons: [10023], mandatoryDungeons: [10023], includeClassQuests: true };
+  const guide = await planRoute(scope, { character, preferences });
+  const parent = guide.steps.findIndex(s => s.kind === "accept" && s.questId === 7643);
+  const feed = guide.steps.findIndex(s => s.kind === "turnin" && s.questId === 7645);
+  const run = guide.steps.findIndex(s => s.kind === "dungeon");
+  const spirit = guide.steps.findIndex(s => s.kind === "turnin" && s.questId === 7643);
+  expect(parent).toBeGreaterThanOrEqual(0);
+  expect(feed).toBeGreaterThan(parent);
+  expect(guide.steps[feed].detail).toMatch(/Pay 50g/);
+  expect(run).toBeGreaterThan(feed);
+  expect(spirit).toBeGreaterThan(run);
+  const short = await planRoute(scope, { character: { ...character, moneyCopper: 499999 }, preferences });
+  expect(short.steps.some(s => s.kind === "turnin" && (s.questId === 7645 || s.questId === 7643))).toBe(false);
+});
+
+it.each([[1, 8507, 8508], [2, 8731, 8732]])("has race %i prepare the unsigned Field Duty papers before requesting a signature", async (race, parent, signature) => {
+  const quests = [parent, signature].map(id => world.questById.get(id)!);
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(race, 1, 60), zone: 1377, x: 49.98, y: 36.35 };
+  const preferences = { ...defaultPreferences(60), reputationGoals: [{ factionId: 609, target: "friendly" as const }] };
+  const guide = await planRoute(scope, { character, preferences });
+  const steps = guide.steps.filter(s => s.questId);
+  expect(steps.map(s => [s.questId, s.kind])).toEqual([[parent, "accept"], [signature, "collect"], [signature, "turnin"], [parent, "turnin"]]);
+  expect(steps[1].title).toMatch(/prepare the unsigned/i);
+  const imported = { ...character, questLog: [{ questId: parent, title: quests[0].name }], bagItems: {} };
+  const noPapers = await planRoute(scope, { character: imported, preferences });
+  expect(noPapers.steps.filter(s => s.questId === parent && s.kind === "turnin")).toEqual([]);
+});
+
+it("takes a Flawed Power Stone from the table while The Demon Seed is active, before using the altar", async () => {
+  const quests = [924, 926].map(id => world.questById.get(id)!);
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 1, 15), zone: 17, x: 62, y: 20, questsDone: [809] };
+  const route = await planRoute(scope, { character, preferences: defaultPreferences(16) });
+  expect(route.steps.filter(s => s.questId).map(s => [s.questId, s.kind])).toEqual([
+    [924, "accept"], [926, "turnin"], [924, "use"], [924, "turnin"],
+  ]);
+});
+
+it.each([[4293, 4661, 12230, 20], [4294, 4561, 12235, 17]])("farms and tests samples for quest %i", async (parent, helper, raw, count) => {
+  const quests = [parent, helper].map(id => world.questById.get(id)!);
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(5, 8, 55), zone: 1497, x: 47.8, y: 73.5 };
+  const guide = await planRoute(scope, { character, preferences: defaultPreferences(56) });
+  const steps = guide.steps.filter(s => s.questId === parent);
+  expect(steps.map(s => s.kind)).toEqual(["accept", "collect", "collect", "turnin"]);
+  expect(steps[1].shoppingItem).toMatchObject({ id: raw, bagTarget: count });
+  expect(steps[1].zone).toBe(parent === 4293 ? 361 : 490);
+  expect(steps[2].zone).toBe(1497);
+  expect(steps[2].detail).toMatch(/until the quest counter is full/i);
+});

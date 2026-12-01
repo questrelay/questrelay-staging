@@ -1,0 +1,111 @@
+.guide-card { position: relative; }
+.guide-title-link { color: inherit; text-decoration: none; }
+.guide-title-link::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.guide-title-link:focus-visible::after { outline: 2px solid var(--gold); outline-offset: -3px; }
+.guide-card-actions { position: relative; z-index: 1; align-self: flex-start; }
+.guide-title-row h3, .guide-identity > div, .guide-title-link, .guide-page h1 { min-width: 0; overflow-wrap: anywhere; }
+.step-title-button { border: 0; padding: 0; background: transparent; font: inherit; color: inherit; text-align: start; overflow-wrap: anywhere; }
+.dashboard-insights { display: grid; gap: 12px; }
+
+/* Each desktop page uses the space below its own header and toolbar. */
+@media (min-width: 1024px) and (min-height: 600px) {
+  .guide-page > .tab-panel, .dashboard-panel, .dashboard-welcome-body, .library-page .guide-list {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .dashboard-page > .tabs, .guide-page > .tabs, .guide-page > .guide-banner,
+  .guide-page > .back-link, .library-toolbar, .library-note { flex: none; }
+  .guide-page > .back-link { align-self: start; margin-bottom: 4px; }
+  .guide-page > .guide-banner { padding: 6px 10px; margin-bottom: 8px; }
+  .guide-page .summary-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .guide-page .summary-grid .stat { min-width: 0; padding: 9px 11px; }
+  .guide-page .summary-grid .stat-value { font-size: clamp(16px, 1.55vw, 23px); white-space: normal; overflow-wrap: anywhere; }
+  .guide-page .guide-two-col { gap: 10px; margin: 0 0 10px; }
+  .guide-page .reputation-results { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 8px; }
+  .guide-page .guide-progress-card { padding: 14px 16px; }
+
+  .dashboard-hero, .dashboard-welcome .empty-dashboard, .dashboard-welcome .empty-feature-row { gap: 10px; margin-bottom: 0; }
+  .dashboard-hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .dashboard-hero .journey-card { padding: 16px; gap: 14px; }
+  .dashboard-hero .journey-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .dashboard-hero .journey-stats .stat-value { white-space: normal; overflow-wrap: anywhere; }
+  .dashboard-hero .current-actions, .dashboard-hero .current-meta { margin-bottom: 8px; }
+  .dashboard-hero .up-next { padding-top: 8px; gap: 3px; }
+  .dashboard-insights { grid-template-columns: minmax(220px, .85fr) minmax(0, 1.4fr); gap: 10px; align-items: start; }
+  .dashboard-insights .dashboard-bottom { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .dashboard-insights .chart { max-height: 180px; }
+  .dashboard-insights .dashboard-side { gap: 8px; }
+  .dashboard-insights .mini-stats { gap: 6px 12px; }
+  .dashboard-insights .mini-stats > div { padding: 5px 0; }
+  .dashboard-welcome .empty-feature-row { margin-top: 10px; }
+  .dashboard-welcome .empty-hero { padding: clamp(16px, 1.5vw, 28px); }
+  .dashboard-welcome .empty-hero-art { width: clamp(68px, 7vw, 130px); }
+  .dashboard-welcome .empty-hero-copy { min-width: 0; }
+
+  .library-page .library-toolbar { gap: 8px 12px; margin-bottom: 10px; }
+  .library-page .library-toolbar .search-input { flex: 1 1 180px; max-width: 420px; }
+  .library-page .guide-list { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); align-content: start; gap: 10px; padding: 2px; }
+  .library-page .guide-card { gap: 8px; padding: 12px; }
+  .library-page .library-note { margin-top: 8px; }
+
+  .guide-page .map-head, .dashboard-page .map-head { flex-wrap: wrap; align-items: center; gap: 5px 10px; }
+  .guide-page .map-controls, .dashboard-page .map-controls { max-width: 100%; }
+  .guide-page .map-controls .select, .dashboard-page .map-controls .select { max-width: 100%; }
+  :is(#guide-panel-map, #dashboard-panel-map) { display: flex; flex-direction: column; }
+  :is(#guide-panel-map, #dashboard-panel-map) > .map-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  :is(#guide-panel-map, #dashboard-panel-map) .map-head { flex: none; }
+  :is(#guide-panel-map, #dashboard-panel-map) .map-placeholder { flex: 1; min-height: 0; }
+
+  .guide-page-steps .guide-workbench { margin-top: 0; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+  .guide-page-steps .guide-steps-pane, .guide-page-steps .map-card { padding: 10px; }
+  .guide-page-steps .guide-steps-pane > .card-head { flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
+  .guide-page-steps .step-header-actions { margin-left: auto; }
+  .guide-page-steps .step-list, .guide-page-steps .step-list-tools { gap: 6px; }
+  .guide-page-steps .step-list-tools .search-input { min-width: 130px; }
+  .guide-page-steps .current-step-banner { padding: 6px 9px; }
+  .guide-page-steps .step-scroll { overscroll-behavior: contain; }
+  .guide-page-steps .guide-map-pane .quest-rewards-card { margin-top: 8px; max-height: 46%; overflow: auto; overscroll-behavior: contain; padding: 10px; gap: 7px; }
+  .guide-page-steps .quest-reward-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .guide-page-steps .quest-reward-stats > div { padding: 6px; overflow-wrap: anywhere; }
+  .guide-page-steps .map-placeholder { min-height: 0; flex: 1; }
+
+  #guide-panel-replay { display: flex; flex-direction: column; }
+  .guide-page .replay { flex: 1; min-height: 0; gap: 8px; }
+  .guide-page .replay-controls { gap: 5px; padding: 8px 11px; }
+  .guide-page .replay-stats { margin: 0; }
+  .guide-page .replay-main { flex: 1; min-height: 0; gap: 10px; align-items: stretch; }
+  .guide-page .replay-left { overflow: auto; overscroll-behavior: contain; gap: 8px; }
+  .guide-page .replay-left > .card { flex: none; }
+  .guide-page .replay-current, .guide-page .replay-timeline, .guide-page .replay-ledger { padding: 10px 12px; }
+  .guide-page .replay-current-head { gap: 7px; }
+  .guide-page .replay-current-head h2 { font-size: 18px; }
+  .guide-page .replay-step-list { overflow: visible; max-height: none; }
+  .guide-page .replay-ledger { display: flex; flex-direction: column; min-height: 0; }
+  .guide-page .replay-ledger-list { flex: 1; min-height: 0; max-height: none; overscroll-behavior: contain; }
+  .guide-page .replay-ledger-list > * { flex: none; }
+}
+
+/* On wide monitors, use the extra width for the landscape artwork. */
+@media (min-width: 1440px) and (min-height: 600px) {
+  .guide-page { max-width: 1600px; }
+  .guide-page-steps .guide-workbench { grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); }
+}
+
+/* The reader and map return to document flow when a full-height workbench would be cramped. */
+@media (max-width: 1023px), (max-height: 599px) {
+  .guide-page-steps { height: auto; display: block; }
+  .guide-page-steps .tab-panel { display: block; }
+  .guide-page-steps .guide-workbench { display: flex; flex-direction: column; }
+  .guide-page-steps .guide-map-pane { width: 100%; }
+  .guide-page-steps .guide-steps-pane .step-scroll { flex: auto; max-height: 60vh; }
+  .guide-page .map-shell-fill, .dashboard-page .map-shell-fill { flex: none; aspect-ratio: 1.8; min-height: 190px; }
+  .guide-page .map-head, .dashboard-page .map-head { flex-wrap: wrap; }
+  .guide-page .map-controls, .dashboard-page .map-controls { max-width: 100%; }
+  .dashboard-insights .dashboard-bottom { margin-top: 0; }
+  .library-page .library-filters, .library-page .library-filters .select { max-width: 100%; }
+  .guide-page .replay-ledger-list, .guide-page .replay-step-list { max-height: 60vh; }
+}

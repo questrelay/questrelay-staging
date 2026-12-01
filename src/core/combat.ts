@@ -1,0 +1,206 @@
+import { grayMobLevel, raceInfo, raceMaskIncludes } from "./data";
+import { ENGINEERING_SUMMONS } from "./foreverData";
+import type { Dataset, Dungeon, ItemSource, Location, ProfessionState, Quest, QuestObjective, ReputationState } from "./types";
+
+export type CombatMode = "solo" | "group" | "dungeon";
+export interface DungeonCombatScope { dungeon: Dungeon; outdoor: CombatMode }
+
+export function dungeonContainsArea(dungeon: Dungeon, area?: number | null): boolean {
+  if (area == null) return false;
+  // Dire Maul can be selected as one dungeon or by its individual wings.
+  return dungeon.areas.includes(area) || (dungeon.id === 2557 && [10022, 10023, 10025, 10026, 10027].includes(area));
+}
+
+/** Only a documented encounter, source, or action can earn unpinned dungeon credit. */
+export function canDoUnmappedInstanceObjective(dataset: Dataset, dungeon: Dungeon, objective: QuestObjective, level: number,
+  questLevel: number, race: number, reputations?: readonly ReputationState[]): boolean {
+  if (objective.instanceArea != null) return dungeonContainsArea(dungeon, objective.instanceArea);
+  const target = objective.target;
+  if (target == null) return false;
+  if (objective.type === "creature" || objective.type === "talk") {
+    return dungeonContainsArea(dungeon, dataset.npcs[target]?.zone) && (objective.type !== "creature" ||
+      canLootNpc(dataset, target, level, "dungeon", questLevel, race, reputations));
+  }
+  if (objective.type === "object") return dungeonContainsArea(dungeon, dataset.objects[target]?.zone);
+  if (objective.type !== "item" || objective.itemAction) return false;
+  return dataset.items[target]?.sources.some(s => s.type === "npc" && hasLootEvidence(s) &&
+    dungeonContainsArea(dungeon, dataset.npcs[s.id]?.zone) && canLootNpc(dataset, s.id, level, "dungeon", questLevel, race, reputations)) ?? false;
+}
+
+const instanceAreas = new WeakMap<Dungeon[], Set<number>>();
+function encounterMode(dataset: Dataset, point: Location, mode: CombatMode, scope?: DungeonCombatScope): CombatMode | null {
+  if (scope && (dungeonContainsArea(scope.dungeon, point.zone) || dungeonContainsArea(scope.dungeon, point.area))) return "dungeon";
+  if (point.instanceEntrance) return null;
+  const dungeons = dataset.dungeons;
+  if (dungeons?.length) {
+    let areas = instanceAreas.get(dungeons);
+    if (!areas) {
+      areas = new Set(dungeons.flatMap(dungeon => dungeon.areas));
+      instanceAreas.set(dungeons, areas);
+    }
+    if ((point.area != null && areas.has(point.area)) || (!dataset.zoneById.has(point.zone) && areas.has(point.zone))) return null;
+  }
+  return scope?.outdoor ?? mode;
+}
+
+/** Use the highest possible spawn level. Older datasets contain only the minimum. */
+export function combatNpcLevel(dataset: Dataset, id: number | null | undefined, fallbackLevel: number): number {
+  const npc = id == null ? undefined : dataset.npcs[id];
+  const level = Math.max(npc?.maxLevel ?? 0, npc?.level ?? 0);
+  return level > 0 ? level : fallbackLevel;
+}
+
+export function minimumFightLevel(dataset: Dataset, id: number | null | undefined, mode: CombatMode, fallbackLevel: number): number {
+  const rank = id == null ? undefined : dataset.npcs[id]?.rank;
+  const mobLevel = combatNpcLevel(dataset, id, fallbackLevel);
+  if (rank === 3 && mode !== "dungeon") return Infinity;
+  if (rank === 1 || rank === 2 || rank === 3) {
+    return Math.max(1, mobLevel + (mode === "solo" ? 3 : mode === "group" ? 0 : -3));
+  }
+  return Math.max(1, mobLevel - 2);
+}
+
+export function canFightNpc(dataset: Dataset, id: number | null | undefined, playerLevel: number, mode: CombatMode, fallbackLevel: number): boolean {
+  return playerLevel >= minimumFightLevel(dataset, id, mode, fallbackLevel);
+}
+
+// Most Forever kill credits are interactions such as healing or taming. These
+// two credit NPCs are explicitly required kills in their quest descriptions.
+const COMBAT_CREDITS: ReadonlySet<number> = new Set([2060, 505]);
+
+export function isKillObjective(objective: QuestObjective): boolean {
+  return objective.type === "creature" || (objective.type === "killcredit" && objective.target != null && COMBAT_CREDITS.has(objective.target));
+}
+
+export function objectiveFightLevel(dataset: Dataset, objective: QuestObjective, point: Location | null,
+  mode: CombatMode, questLevel: number): number | undefined {
+  // A reported group encounter uses the same solo buffer as an elite.
+  // This is the planner's estimate of the wave difficulty.
+  const eventLevel = objective.eventCombatLevel == null ? undefined :
+    objective.groupRecommended ? objective.eventCombatLevel + (mode === "solo" ? 3 : 0) :
+      minimumFightLevel(dataset, null, mode, objective.eventCombatLevel);
+  if (isKillObjective(objective)) return Math.max(eventLevel ?? 0, minimumFightLevel(dataset, objective.target, mode, questLevel));
+  if (objective.type === "item" && (point?.source === "npc" || point?.source === "fight")) return minimumFightLevel(dataset, point.sourceId, mode, questLevel);
+  return eventLevel;
+}
+
+/** Null means known locations are ineligible. An empty array preserves an
+ * otherwise feasible objective with no known coordinates. */
+export function eligibleCombatLocations(dataset: Dataset, objective: QuestObjective, playerLevel: number, mode: CombatMode,
+  questLevel: number, scope?: DungeonCombatScope, excludedZones: readonly number[] = []): Location[] | null {
+  const fight = isKillObjective(objective) || objective.eventCombatLevel != null;
+  if (!fight && !excludedZones.length && !dataset.dungeons?.length) return objective.locations;
+  if (!objective.locations.length) return playerLevel >= (objectiveFightLevel(dataset, objective, null, mode, questLevel) ?? 0) ? objective.locations : null;
+  const available = objective.locations.filter(point => {
+    if (excludedZones.includes(point.zone)) return false;
+    const at = encounterMode(dataset, point, mode, scope);
+    if (!fight) return at != null;
+    return at != null && playerLevel >= (objectiveFightLevel(dataset, objective, point, at, questLevel) ?? 0);
+  });
+  if (!available.length) return null;
+  return available.length === objective.locations.length ? objective.locations : available;
+}
+
+export function questStarterObjective(quest: Quest): QuestObjective | null {
+  const start = quest.start;
+  if (!start) return null;
+  const itemId = start.type === "item" ? start.id : quest.sourceItem;
+  if (itemId == null || (start.type !== "item" && !start.locations.some(point => point.source))) return null;
+  return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null, locations: start.locations };
+}
+
+export function itemHasKnownSources(dataset: Dataset, objective: QuestObjective): boolean {
+  return objective.locations.length > 0 || (objective.target != null && Boolean(dataset.items[objective.target]?.sources.length));
+}
+
+export function canLootNpc(dataset: Dataset, id: number | null | undefined, level: number, mode: CombatMode, questLevel: number,
+  race: number, reputations?: readonly ReputationState[]): boolean {
+  if (id != null && ENGINEERING_SUMMONS.has(id)) return false;
+  const peace = id == null ? undefined : dataset.npcs[id]?.forcedPeace;
+  if (peace && raceMaskIncludes(peace[1], race)) {
+    const standing = reputations?.find(rep => rep.id === peace[0]);
+    // Forced peace blocks declaring war, except at Hated. Honor an explicit
+    // At War state if the connected client reports a different server rule.
+    if (!standing?.atWar && standing?.standing !== 1) return false;
+  }
+  return canFightNpc(dataset, id, level, mode, questLevel);
+}
+
+function usableItemSource(dataset: Dataset, source: string | undefined, id: number | undefined, stock: number | undefined,
+  amount: number, level: number, mode: CombatMode, questLevel: number, race: number, reputations?: readonly ReputationState[],
+  professions?: readonly ProfessionState[]): boolean {
+  if (source === "vendor") {
+    const faction = raceInfo(dataset, race)?.faction[0];
+    return Boolean(id != null && faction && dataset.npcs[id]?.friendly?.includes(faction)) && (stock == null || stock >= amount);
+  }
+  if (source === "npc" || source === "fight") {
+    return canLootNpc(dataset, id, level, mode, questLevel, race, reputations);
+  }
+  if (source === "object") {
+    const lock = id == null ? undefined : dataset.objects?.[id]?.gathering;
+    return !lock || !!professions?.some(p => p.id === lock[0] && p.skill >= lock[1]);
+  }
+  return source === "fishing" || source === "interact" || source === "search" || !source;
+}
+
+export function canAcquireItem(dataset: Dataset, itemId: number, amount: number, playerLevel: number, mode: CombatMode,
+  questLevel: number, race: number, excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[],
+  professions?: readonly ProfessionState[]): boolean {
+  return dataset.items[itemId]?.sources.some(s => (s.type === "vendor" || hasLootEvidence(s)) && s.locations?.some(point => {
+    const at = encounterMode(dataset, point, mode, scope);
+    return at != null && !excludedZones.includes(point.zone) && (at === "dungeon" || dataset.zoneById.has(point.zone)) &&
+      usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions);
+  })) ?? false;
+}
+
+export function hasLootEvidence(source: Pick<Location, "chance" | "observedLoot" | "documentedLoot">): boolean {
+  return (source.chance ?? 0) > 0 || !!(source.observedLoot || source.documentedLoot);
+}
+
+/** Compare the quest's waypoints and all recorded sources, including alternatives
+ * that are farther away but have a much better yield. */
+export function eligibleItemLocations(dataset: Dataset, objective: QuestObjective, playerLevel: number, mode: CombatMode, questLevel: number, race: number,
+  excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[]): Location[] {
+  const sources = objective.itemAction || objective.target == null ? [] : dataset.items[objective.target]?.sources ?? [];
+  function eligible(point: Location, source?: ItemSource): boolean {
+    if (objective.requiresNonGrey && (dataset.npcs[point.sourceId ?? 0]?.level ?? 0) <= grayMobLevel(playerLevel)) return false;
+    const at = encounterMode(dataset, point, mode, scope);
+    if (at == null || excludedZones.includes(point.zone) || (at !== "dungeon" && !dataset.zoneById.has(point.zone))) return false;
+    // Some older objectives have only coordinates. Once the catalog knows
+    // their sources, use those records to identify the actual encounter.
+    if (!point.source && sources.length) return false;
+    const stock = point.source === "vendor" ? (source ?? sources.find(s => s.type === "vendor" && s.id === point.sourceId))?.maxCount : undefined;
+    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions);
+  }
+  const shortlist = objective.locations.filter(point => eligible(point)).map(point => {
+    if ((point.source !== "npc" && point.source !== "object") || (point.chance ?? 0) > 0) return point;
+    const catalog = sources.find(s => s.type === point.source && s.id === point.sourceId);
+    if (!catalog) return point;
+    if (catalog.chance > 0) return { ...point, chance: catalog.chance };
+    if (catalog.observedLoot) return { ...point, observedLoot: true };
+    if (catalog.documentedLoot) return { ...point, documentedLoot: true };
+    if (catalog.randomLoot) return { ...point, randomLoot: true };
+    return point;
+  });
+  // Cloth and other trade goods have thousands of possible stops. Compare
+  // a catalog pin only with pins already recorded for that same source.
+  const seen = new Set(shortlist.map(p => `${p.source}/${p.sourceId}/${p.zone}/${p.area ?? ""}/${p.x}/${p.y}/${p.z ?? ""}`));
+  for (const source of sources) {
+    for (const point of source.locations ?? []) {
+      const key = `${source.type}/${source.id}/${point.zone}/${point.area ?? ""}/${point.x}/${point.y}/${point.z ?? ""}`;
+      if (seen.has(key)) continue;
+      const location = { ...point, source: source.type, sourceId: source.id, chance: source.chance };
+      if (source.observedLoot) location.observedLoot = true;
+      if (source.documentedLoot) location.documentedLoot = true;
+      if (source.randomLoot) location.randomLoot = true;
+      if (!eligible(location, source)) continue;
+      seen.add(key);
+      shortlist.push(location);
+    }
+  }
+  // An unavailable verified source does not corroborate an unrated NPC or
+  // random chest. A quest-specific interaction can use an NPC without a drop.
+  const uncertain = (p: Location) => !objective.itemAction && (p.source === "npc" || p.randomLoot) && !hasLootEvidence(p);
+  if (shortlist.some(uncertain)) return shortlist.filter(p => !uncertain(p));
+  return !sources.length && shortlist.length === objective.locations.length ? objective.locations : shortlist;
+}

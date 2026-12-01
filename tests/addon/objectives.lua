@@ -1,0 +1,252 @@
+-- Run from the repository root with Lua 5.1 or LuaJIT.
+dofile("addon/Wayfarer_Guide/Core.lua")
+SlashCmdList = {}
+dofile("addon/Wayfarer_Guide/Commands.lua")
+
+local log = {
+  { title = "Badlands Reagent Run", questID = 1 },
+  { title = "Shared Supplies", questID = 2 },
+  { title = "Caught!", questID = 4449 },
+}
+local objectives = {
+  [1] = {
+    { text = "Buzzard Gizzard: 2/5" }, { text = "Crag Coyote Fang", numFulfilled = 6, numRequired = 10 },
+    { text = "Rock Elemental Shard: 1/5" },
+  },
+  [2] = { { text = "2/4 Buzzard Gizzard" } },
+  [4449] = {
+    { text = "Dark Iron Geologist slain", numFulfilled = 0, numRequired = 8 },
+    { text = "Silk Cloth: 6/15" },
+  },
+}
+C_QuestLog = {
+  GetNumQuestLogEntries = function() return #log end,
+  GetInfo = function(i) return log[i] end,
+  GetQuestObjectives = function(id) return objectives[id] end,
+}
+local caught = {
+  quest = 4449, questName = "Caught!", kind = "kill", title = "Kill Dark Iron Geologist ×8",
+  objectives = { { quest = 4449, index = 1, name = "Dark Iron Geologist" } },
+}
+assert(WFR:QuestLogIndex("A different translation", 4449) == 3, "quest IDs identify a live entry even if its title differs")
+assert(not WFR:QuestLogIndex("Caught!", 4450), "a matching title cannot substitute for a conflicting known ID")
+do
+  local getGuide = WFR.GetGuide
+  function WFR:GetGuide() return { steps = { { questName = "Caught!", quest = 4449 }, { questName = "Caught!", quest = 4450 } } } end
+  log[3].questID = nil
+  assert(not WFR:QuestLogIndex("Caught!", 4450), "a legacy title shared by multiple guide quests cannot identify either ID")
+  assert(not WFR:StepQuestEntries(caught)[1].logIndex, "partial progress requires the same unambiguous quest identity")
+  WFR.GetGuide, log[3].questID = getGuide, 4449
+end
+local focused, other, entries = WFR:CompassObjectives(caught)
+assert(#entries == 1 and entries[1].name == "Caught!" and #focused == 1 and #other == 1)
+assert(focused[1].objective.label == "Dark Iron Geologist slain" and focused[1].objective.have == 0 and focused[1].objective.need == 8)
+assert(other[1].objective.label == "Silk Cloth" and other[1].objective.have == 6 and other[1].objective.need == 15,
+  "a kill step must also show the current quest's separate collection counter")
+objectives[4449][2].text = "Silk Cloth: 9/15"
+focused, other = WFR:CompassObjectives(caught)
+assert(other[1].objective.have == 9, "supplemental counters must come from the current quest log")
+
+local step = { quest = 1, questName = log[1].title, kind = "collect", title = "Collect Crag Coyote Fang ×10" }
+focused, other = WFR:CompassObjectives(step)
+assert(#focused == 1 and focused[1].objective.index == 2, "legacy title must select the fangs alone")
+assert(#other == 2)
+assert(focused[1].objective.have == 6 and focused[1].objective.need == 10)
+
+step.title = "Collect materials"
+focused, other = WFR:CompassObjectives(step)
+assert(#focused == 0 and #other == 3, "an ambiguous legacy instruction keeps the quest rows as context")
+
+step.title = "Collect Buzzard Gizzard"
+step.detail = "For Badlands Reagent Run and Shared Supplies"
+focused, other, entries = WFR:CompassObjectives(step)
+assert(#entries == 2 and #focused == 2 and #other == 2, "legacy batched instructions retain each quest's progress")
+assert(focused[1].quest.name == "Badlands Reagent Run" and focused[2].quest.name == "Shared Supplies")
+step.detail = nil
+
+step.objectives = { { quest = 1, index = 1, name = "Buzzard Gizzard" }, { quest = 2, index = 1, name = "Buzzard Gizzard" } }
+focused, other = WFR:CompassObjectives(step)
+assert(#focused == 2 and #other == 2, "shared collection must retain both quests")
+assert(focused[1].quest.id == 1 and focused[1].objective.have == 2 and focused[1].objective.need == 5)
+assert(focused[2].quest.id == 2 and focused[2].objective.have == 2 and focused[2].objective.need == 4)
+assert(focused[1].objective.label == "Buzzard Gizzard" and focused[2].objective.label == "Buzzard Gizzard")
+
+-- The catalog ordinal is not authoritative when the client lists item and
+-- monster objectives in a different order.
+objectives[1] = {
+  { text = "Young Black Ravager slain: 4/8", type = "monster" },
+  { text = "Heavy Fang: 1/3", type = "item" },
+  { text = "Black Ravager slain: 2/6", type = "monster" },
+}
+step.objectives = { { quest = 1, index = 1, name = "Heavy Fang" }, { quest = 1, index = 2, name = "Black Ravager" } }
+focused, other = WFR:StepObjectives(step)
+assert(#focused == 2 and focused[1].objective.have == 1 and focused[2].objective.have == 2, "mixed client ordering")
+assert(#other == 1 and other[1].objective.have == 4)
+step.objectives = { { quest = 1, index = 3, name = "Absent Target" } }
+assert(#WFR:StepObjectives(step) == 0, "a catalog slot cannot substitute for a missing live name")
+step.objectives = { { quest = 1, index = 3 } }
+step.title = "Kill Young Black Ravager"
+focused, other = WFR:StepObjectives(step)
+assert(#focused == 1 and focused[1].objective.have == 4, "an old nameless ref requires the most specific matching target")
+
+-- Old clients expose the numbers only in the localized leaderboard string.
+C_QuestLog.GetQuestObjectives = nil
+GetNumQuestLeaderBoards = function() return 3 end
+GetQuestLogLeaderBoard = function(index)
+  return ({ "", "Crag Coyote Fang: 7/10", "Inspect: Broken Monument" })[index], "item", false
+end
+step.objectives = { { quest = 1, index = 2 } }
+step.title = "Collect Crag Coyote Fang ×10"
+focused, other = WFR:CompassObjectives(step)
+assert(#focused == 1 and focused[1].objective.have == 7 and focused[1].objective.label == "Crag Coyote Fang")
+assert(#other == 1 and other[1].objective.label == "Inspect: Broken Monument" and other[1].objective.need == nil)
+assert(WFR:ObjectiveCountText(focused[1].objective) == "7/10" and WFR:ObjectiveCountText(other[1].objective) == nil)
+GetQuestLogLeaderBoard = function() return "Inspect: Broken Monument", "event", true end
+assert(WFR:ObjectiveCountText(WFR:QuestObjectives(1, 1)[1]) == "Done", "a completed unnumbered objective retains its status")
+GetQuestLogLeaderBoard = function() return "Crag Coyote Fang: 10/10", "item", nil end
+local parsed = WFR:QuestObjectives(1, 1)
+assert(parsed[1].have == 10 and not parsed[1].done, "parsing display counts cannot complete a legacy quest")
+step.kind = "turnin"
+focused, other, entries = WFR:StepObjectives(step)
+assert(#focused == 0 and #entries == 1 and entries[1].id == 1)
+local countCalls = 0
+C_QuestLog.GetNumQuestLogEntries = function() countCalls = countCalls + 1 return #log end
+for _, nonQuestAction in ipairs({
+  step, { kind = "travel", quest = 1, questName = log[1].title },
+  { kind = "collect", shoppingItem = { id = 4389, bagTarget = 4 }, quest = 1, questName = log[1].title },
+  { kind = "kill", quest = 0, questName = "", title = "Kill nearby enemies" },
+}) do
+  focused, other, entries = WFR:CompassObjectives(nonQuestAction)
+  assert(#focused == 0 and #other == 0 and #entries == 0 and countCalls == 0,
+    "shopping, non-quest and navigation instructions must skip the quest log")
+end
+focused, other, entries = WFR:StepObjectives(nil)
+assert(#focused == 0 and #other == 0 and #entries == 0)
+
+time = function() return 0 end
+WFR.Print = function() end
+WFR:InitDB()
+local row = "s1~collect~3~Badlands~20~10~1~Quest~Collect~For Quest~0~0~0~0~~0"
+local header = "WAY1~Objective test~1~60\n"
+assert(WFR:ImportGuideString(header .. row .. "~1:2,2:1:Fang%2c 100%25"))
+local imported = WayfarerDB.imported["Objective test"]
+assert(imported.steps[1].objectives[2].quest == 2)
+assert(imported.steps[1].objectives[2].name == "Fang, 100%")
+assert(WFR:EncodeGuideText(imported):match("~1:2,2:1:Fang%%2c 100%%25$"))
+assert(WFR:ImportGuideString(header .. row))
+assert(not WayfarerDB.imported["Objective test"].steps[1].objectives)
+assert(not WayfarerDB.imported["Objective test"].steps[1].level)
+assert(WFR:ImportGuideString(header .. row .. "~~56~54"))
+imported = WayfarerDB.imported["Objective test"]
+assert(imported.steps[1].level == 56 and imported.steps[1].minCombatLevel == 54)
+assert(WFR:EncodeGuideText(imported):match("~~56~54$"))
+assert(WFR:ImportGuideString(header .. row .. "~~~~4389:4:3"))
+imported = WayfarerDB.imported["Objective test"]
+local shopping = imported.steps[1].shoppingItem
+assert(shopping and shopping.id == 4389 and shopping.bagTarget == 4 and shopping.quantity == 3)
+assert(WFR:EncodeGuideText(imported):match("~~~~4389:4:3$"))
+local grind = "s2~reputation~33~Stranglethorn Vale~32~60~0~~Grind 660 Foreman Cozzle~~0~0~0~4723~Foreman Cozzle~0"
+assert(WFR:ImportGuideString(header .. grind .. "~~~~~660"))
+imported = WayfarerDB.imported["Objective test"]
+local target = imported.steps[1]
+assert(target.killTarget == 660 and target.npc == 4723 and target.npcName == "Foreman Cozzle")
+assert(WFR:EncodeGuideText(imported):match("~~~~~660$"))
+assert(WFR:ImportGuideString(header .. grind))
+assert(WayfarerDB.imported["Objective test"].steps[1].killTarget == nil)
+local camp = "s3~reputation~33~Stranglethorn Vale~42~18~0~~Farm the camp~~0~0~0~0~~0~~~~~~4723:1:Foreman Cozzle,674:5:Miner%2c 100%25"
+assert(WFR:ImportGuideString(header .. camp))
+imported = WayfarerDB.imported["Objective test"]
+local mobs = imported.steps[1].killTargets
+assert(mobs and #mobs == 2 and mobs[1].npc == 4723 and mobs[2].name == "Miner, 100%" and mobs[2].count == 5)
+assert(WFR:EncodeGuideText(imported) == header .. camp)
+assert(not imported.steps[1].reputationTarget and not imported.steps[1].killGroups)
+for _, points in ipairs({7245, -750, 0}) do
+  local tracked = camp .. "~21:" .. points .. ":Booty Bay%3a 100%25%2c A%7eB"
+  assert(WFR:ImportGuideString(header .. tracked))
+  imported = WayfarerDB.imported["Objective test"]
+  local rep = imported.steps[1].reputationTarget
+  assert(rep and rep.faction == 21 and rep.points == points and rep.name == "Booty Bay: 100%, A~B")
+  assert(WFR:EncodeGuideText(imported) == header .. tracked)
+end
+for _, invalid in ipairs({"21::Booty Bay", "0:10:Booty Bay", "21:42000.5:Booty Bay", "21:43000:Booty Bay"}) do
+  assert(WFR:ImportGuideString(header .. camp .. "~" .. invalid))
+  imported = WayfarerDB.imported["Objective test"]
+  assert(not imported.steps[1].reputationTarget and #imported.steps[1].killTargets == 2)
+end
+local trackedCamp = header .. camp .. "~21:7245:Booty Bay%3a 100%25"
+local groupedCamp = trackedCamp .. "~12:4723:4724,2.5:674:675"
+assert(WFR:ImportGuideString(groupedCamp))
+imported = WayfarerDB.imported["Objective test"]
+local groups = imported.steps[1].killGroups
+assert(groups and #groups == 2, "shared guides preserve the farm reward groups")
+assert(groups[1].repPerKill == 12 and groups[1].npcs[2] == 4724)
+assert(groups[2].repPerKill == 2.5 and groups[2].npcs[1] == 674)
+assert(WFR:EncodeGuideText(imported) == groupedCamp)
+LibDeflate = dofile("addon/Wayfarer_Guide/Libs/LibDeflate/LibDeflate.lua")
+local packed = WFR:EncodeGuide()
+assert(packed:sub(1, 6) == "WAYZ1:" and WFR:ImportGuideString(packed))
+assert(WFR:EncodeGuideText(WayfarerDB.imported["Objective test"]) == groupedCamp)
+for _, invalid in ipairs({"0:1", "-2:1", "1e400:1", "0x10:1", "2.5:0", "2.5:9007199254740992",
+    "2.5:1.5", "2.5:", "2.5:1:", "2.5:1,,12:2", "2.5:1:1", "2.5:1,12:1", "12:1,junk:2"}) do
+  assert(WFR:ImportGuideString(trackedCamp .. "~" .. invalid))
+  imported = WayfarerDB.imported["Objective test"]
+  assert(not imported.steps[1].killGroups and WFR:EncodeGuideText(imported) == trackedCamp,
+    "malformed groups are discarded as a whole: " .. invalid)
+end
+imported.steps[1].killGroups = {{repPerKill = 2.5, npcs = {1, 2}}, {repPerKill = 12, npcs = {2}}}
+assert(WFR:EncodeGuideText(imported) == trackedCamp, "overlapping group metadata must not be shared")
+assert(WFR:ImportGuideString(trackedCamp .. "~1e-7:9007199254740991"))
+imported = WayfarerDB.imported["Objective test"]
+assert(imported.steps[1].killGroups[1].repPerKill == 1e-7)
+assert(WFR:ImportGuideString(WFR:EncodeGuideText(imported)))
+assert(WayfarerDB.imported["Objective test"].steps[1].killGroups[1].npcs[1] == 9007199254740991)
+local legacyTitle = "Level 60 reputation: Orgrimmar → Exalted"
+local dungeonPrefix = header .. "d1~dungeon~3~Badlands~20~10~0~~Run Uldaman~" .. string.rep("~",18)
+local planned = "2418:2450:550:Power Stones%2c 100%25%3a Ready%7eset,2278:0:-1000:The Platinum Discs"
+assert(WFR:ImportGuideString(dungeonPrefix .. planned))
+local run = WayfarerDB.imported["Objective test"].steps[1]
+assert(run.rewards and run.rewards[1].id == 2418 and run.rewards[1].name == "Power Stones, 100%: Ready~set"
+  and run.rewards[1].xp == 2450 and run.rewards[1].money == 550 and run.rewards[2].money == -1000)
+assert(WFR:EncodeGuideText(WayfarerDB.imported["Objective test"]):match("([^~]+)$") == planned)
+assert(WFR:ImportGuideString(WFR:EncodeGuide()))
+assert(WayfarerDB.imported["Objective test"].steps[1].rewards[2].id == 2278)
+for _,invalid in ipairs({"", "0:4:3:Title", "1:-2:0:Title", "1:0:garbage:Title", "1:0:0:",
+  "1:0:0:Title,1:0:0:Other", "9007199254740992:0:0:Overflow", "1:0:0:One,broken"}) do
+  assert(WFR:ImportGuideString(dungeonPrefix .. invalid))
+  run = WayfarerDB.imported["Objective test"].steps[1]
+  assert(not run.rewards and run.title == "Run Uldaman")
+end
+local milestone = row:gsub("collect", "reputation"):gsub("~Collect~", "~" .. legacyTitle .. "~")
+assert(WFR:ImportGuideString(header .. milestone))
+local message
+WFR.Print = function(_, value) message = value end
+WFR:MarkDone("s1")
+assert(message == "Step done: Level 60 reputation: Orgrimmar to Exalted", "legacy milestone uses a supported separator")
+assert(WFR:IsDone("s1") and WFR:GetGuide().steps[1].title == legacyTitle)
+
+WFR.ProfileJSON = function() return "{}" end
+WFR.ShowTextWindow = function(_, _, _, hint) message = hint end
+WFR:ShowProfileWindow()
+assert(message:find("Character profile", 1, true) and not message:find("→", 1, true), "profile export directions use in-game characters")
+do
+  local function written(id, first, second)
+    return { id = id, name = "Desktop route", steps = {
+      { id = "s1", title = "First", done = first }, { id = "s2", title = "Second", done = second },
+      { id = "s3", title = "Third", done = false },
+    } }
+  end
+  WayfarerActive = "Desktop route"
+  WayfarerGuides = { [WayfarerActive] = written("original", true, false) }
+  assert(WFR:CurrentStep().id == "s2", "writing desktop progress starts the guide at the first outstanding action")
+  WFR:MarkDone("s3", true)
+  WayfarerGuides[WayfarerActive] = written("original", false, true)
+  assert(WFR:CurrentStep().id == "s1" and WFR:IsDone("s2") and WFR:IsDone("s3"),
+    "a new desktop snapshot updates changed marks and retains local progress")
+  WFR:ResetProgress()
+  WayfarerGuides[WayfarerActive] = written("original", false, true)
+  assert(not WFR:IsDone("s2"), "reloading with the same desktop snapshot respects the local reset")
+  WFR:MarkDone("s1", true)
+  WayfarerGuides[WayfarerActive] = written("replacement", false, false)
+  assert(WFR:CurrentStep().id == "s1", "regenerated routes start with their own step history")
+end
+print("Objective selection, progress counts and guide-string compatibility passed")

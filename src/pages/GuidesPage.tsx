@@ -1,0 +1,132 @@
+import { useMemo, useState } from "react";
+import { useApp } from "../state";
+import { cloneGuide, formatDuration, progressFraction } from "../core/guide";
+import { classInfo, raceInfo } from "../core/data";
+import { GUIDE_FILE_SUFFIX } from "../core/addon";
+import { confirmAction } from "../core/desktop";
+import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, SearchInput } from "../components/ui";
+import { CheckCircle2, Copy, Download, Map as MapIcon, PlusCircle, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+
+export function GuidesPage() {
+  const { dataset, guides, characterLocation, activeId, setActiveId, navigate, removeGuide, exportGuideFile, importGuideFile, addGuide, progressMap, notify, syncAddon, settings } = useApp();
+  const [query, setQuery] = useState("");
+  const [characterFilter, setCharacterFilter] = useState("all");
+
+  const characters = useMemo(() => {
+    const map = new Map<string, { name: string; realm?: string; count: number }>();
+    for (const guide of guides) {
+      const key = `${guide.character.name}-${guide.character.realm ?? ""}`;
+      const entry = map.get(key) ?? { name: guide.character.name, realm: guide.character.realm, count: 0 };
+      entry.count += 1;
+      map.set(key, entry);
+    }
+    return [...map.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
+  }, [guides]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return guides
+      .filter((g) => characterFilter === "all" || `${g.character.name}-${g.character.realm ?? ""}` === characterFilter)
+      .filter((g) => !q || `${g.name} ${g.character.name}`.toLowerCase().includes(q))
+      .sort((a, b) => (a.id === activeId ? -1 : b.id === activeId ? 1 : b.createdAt.localeCompare(a.createdAt)));
+  }, [activeId, characterFilter, guides, query]);
+
+  if (!dataset) return null;
+
+  const activate = (id: string) => {
+    setActiveId(id);
+    notify("Active guide changed.", "success");
+    if (settings.addonInstalled) syncAddon();
+  };
+
+  return (
+    <div className="page library-page">
+      <PageHeader
+        eyebrow="Library"
+        title="My guides"
+        subtitle="Every route you have generated or imported. The active guide is what the dashboard and the addon follow."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => importGuideFile()} icon={<Upload size={16} />}>Import</Button>
+            <Button variant="primary" onClick={() => navigate("new")} icon={<PlusCircle size={16} />}>New guide</Button>
+          </>
+        }
+      />
+
+      <div className="library-toolbar">
+        <SearchInput value={query} onChange={setQuery} placeholder="Search guides or characters…" />
+        <div className="library-filters">
+          <select className="select" aria-label="Filter by character" value={characterFilter} onChange={event => setCharacterFilter(event.target.value)}>
+            <option value="all">All characters</option>
+            {characters.map(([key, character]) => (
+              <option key={key} value={key}>
+                {character.name}{character.realm ? ` · ${character.realm}` : ""} ({character.count})
+              </option>
+            ))}
+          </select>
+          <span className="muted small">{filtered.length} of {guides.length} guides · {guides.filter((g) => g.id === activeId).length} active</span>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <Card>
+          <EmptyState icon={<MapIcon size={28} />} title={guides.length ? "No guides match that search" : "No guides yet"} action={<Button variant="primary" onClick={() => navigate("new")} icon={<PlusCircle size={16} />}>Create your first guide</Button>}>
+            {guides.length ? "Try a different name." : "A guide is a route from your character's level to your target level, with zones, quests and steps."}
+          </EmptyState>
+        </Card>
+      ) : (
+        <div className="guide-list" role="region" aria-label="Saved guides" tabIndex={0}>
+          {filtered.map((guide) => {
+            const progress = progressMap[guide.id];
+            const fraction = progress ? progressFraction(guide, progress) : 0;
+            const cls = classInfo(dataset, guide.character.class);
+            const race = raceInfo(dataset, guide.character.race);
+            const active = guide.id === activeId;
+            return (
+              <article key={guide.id} className={`card guide-card${active ? " active" : ""}`}>
+                <div className="guide-card-top">
+                  <div className="guide-identity">
+                    <span className="guide-orb" style={{ ["--class-color" as string]: cls?.color ?? "#e0b85c" }}>{guide.character.level}</span>
+                    <div>
+                      <div className="guide-title-row">
+                        <h3><a className="guide-title-link" href={`#/guide/${guide.id}`}>{guide.name}</a></h3>
+                        {active && <Badge tone="gold"><CheckCircle2 size={12} /> Active</Badge>}
+                      </div>
+                      <span className="muted small">{guide.character.name}{guide.character.realm && ` · ${guide.character.realm}`} · {race?.name} {cls?.name} · level {guide.character.level}–{guide.summary.targetLevel}</span>
+                      <div className="muted small">Last known location: {characterLocation(guide.character) ?? "Unknown"}</div>
+                    </div>
+                  </div>
+                  <span className="guide-date">{new Date(guide.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+                </div>
+                <div className="guide-stats">
+                  <span><strong>{guide.summary.questCount}</strong> quests</span>
+                  <span><strong>{guide.summary.stepCount}</strong> steps</span>
+                  <span><strong>{guide.summary.zones.length}</strong> zones</span>
+                  <span><strong>{formatDuration(guide.summary.estimatedMinutes)}</strong> est.</span>
+                </div>
+                {progress && <ProgressBar value={fraction} label={`${progress.completed.length} of ${guide.steps.length} steps`} showValue tone={active ? "gold" : "blue"} />}
+                <div className="guide-card-actions">
+                  <Button size="sm" variant={active ? "secondary" : "primary"} onClick={(e) => { e.stopPropagation(); activate(guide.id); }} disabled={active}>
+                    {active ? "Active" : "Follow this guide"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`regenerate/${guide.id}`); }} icon={<RefreshCw size={14} />} title={`Regenerate ${guide.name}`} aria-label={`Regenerate ${guide.name}`} />
+                  <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); exportGuideFile(guide); }} icon={<Download size={14} />}>Export</Button>
+                  <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); addGuide(cloneGuide(guide)); }} icon={<Copy size={14} />}>Clone</Button>
+                  <Button size="sm" variant="ghost" onClick={async (e) => {
+                    e.stopPropagation();
+                    if (await confirmAction(`Delete “${guide.name}”? This cannot be undone.`)) removeGuide(guide.id);
+                  }} icon={<Trash2 size={14} />} aria-label={`Delete ${guide.name}`} />
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="library-note">
+        <Search size={15} />
+        <span>Guides are stored locally. Use Export to share a <code>{GUIDE_FILE_SUFFIX}</code> file, or Import to add a friend's route.</span>
+      </div>
+    </div>
+  );
+}

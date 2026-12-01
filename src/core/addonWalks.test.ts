@@ -1,0 +1,167 @@
+import { expect, it, vi } from "vitest";
+import { fetchForeverFixture } from "../../tests/foreverFixture";
+import { decodeGuide, encodeGuide, encodeGuideText, guideToLua } from "./addon";
+import { prepareAddonGuides } from "./addonWalks";
+import { clearDatasetCache, loadDataset } from "./data";
+import { copyAddonGuide, installAddon } from "./desktop";
+import type { Dataset, Guide, GuideStep, Location, Zone } from "./types";
+
+const at = (x: number, y: number, zone = 14) => ({ zone, x, y });
+const step = (id: string, fields: Partial<GuideStep> = {}): GuideStep =>
+  ({ id, kind: "talk", title: id, zoneName: "Durotar", ...at(30, 40), ...fields });
+const guide = (steps: GuideStep[]): Guide => ({
+  name: "Walking trails", id: "route", character: { name: "Walker", ...at(10, 20) },
+  summary: { startLevel: 1, targetLevel: 60 }, steps,
+} as Guide);
+
+it("round-trips independent approach and arrival terrain trails through both addon exports", () => {
+  const walkPath = "1414:0,100000;10000,40000;30000,40000";
+  const arrivalPath = "1415:65000,40000;65000,80000";
+  const itinerary = guide([step("take boat", { kind: "transport", walkPath, arrivalPath })]);
+  const [row] = decodeGuide(encodeGuide(itinerary)).steps;
+  expect(row).toMatchObject({ walkPath, arrivalPath });
+  expect(encodeGuideText(itinerary).split("\n")[1].split("~").slice(24)).toEqual([walkPath, arrivalPath]);
+  const lua = guideToLua([itinerary], null);
+  expect(lua).toContain(`walkPath="${walkPath}"`);
+  expect(lua).toContain(`arrivalPath="${arrivalPath}"`);
+});
+
+function fixture(path: (from: Location, to: Location) => Location[] | undefined) {
+  const bounds = { map: 1, minX: 0, maxX: 1000, minY: 0, maxY: 1000 };
+  const zone = { id: 14, map: { bounds } } as Zone;
+  const other = { id: 3, map: { bounds: { ...bounds, minY: -1000, maxY: 0 } } } as Zone;
+  return { terrain: { path }, zoneById: new Map([[14, zone], [3, other]]),
+    meta: { continents: [{ id: 1414, bounds: { ...bounds, minY: -1000 } }] } } as Dataset;
+}
+
+it("prepares existing guides from measured walks, preserving a detour and the separate walk after a boat", async () => {
+  const path = vi.fn((from: Location, to: Location) => [from, at(from.x, to.y, from.zone), to]);
+  const dataset = fixture(path);
+  const saved = guide([
+    step("boat", { kind: "transport", arrival: at(5, 55, 3), journeyDestination: at(35, 80, 3) }),
+    step("next", { ...at(40, 90, 3), travelMinutes: 2 }),
+    step("just a pin", { ...at(70, 90, 3) }),
+  ]);
+  const [prepared] = await prepareAddonGuides([saved], dataset);
+  const [boat, onward, pin] = decodeGuide(encodeGuide(prepared)).steps;
+  expect(boat.walkPath).toBe("1414:5000,20000;5000,40000;15000,40000");
+  expect(boat.arrivalPath).toBe("1414:52500,55000;52500,80000;67500,80000");
+  expect(onward.walkPath).toBe("1414:67500,80000;67500,90000;70000,90000");
+  expect(pin.walkPath).toBeUndefined();
+  expect(path).toHaveBeenCalledTimes(3);
+  expect(saved.steps[0].walkPath).toBeUndefined();
+  await prepareAddonGuides([saved], dataset);
+  expect(path).toHaveBeenCalledTimes(3);
+});
+
+it("leaves gaps for missing terrain, invalid geometry, manual transfers, hearth casts and interior pins", async () => {
+  const path = vi.fn((from: Location, to: Location) => to.x === 40 ? undefined : [from, at(5, 5, 99), to]);
+  const saved = guide([
+    step("transfer", { kind: "travel", manualTransfer: true }),
+    step("hearth", { kind: "hearth", ...at(1, 5) }),
+    step("inside", { kind: "dungeon", ...at(5, 5), travelMinutes: 5 }),
+    step("missing origin", { travelMinutes: 3 }),
+    step("unknown terrain", { ...at(40, 60), travelMinutes: 2 }),
+    step("invalid waypoint", { ...at(55, 65), travelMinutes: 2 }),
+  ]);
+  const [prepared] = await prepareAddonGuides([saved], fixture(path));
+  expect(path).toHaveBeenCalledTimes(2);
+  expect(prepared.steps.every(s => !s.walkPath && !s.arrivalPath)).toBe(true);
+});
+
+it("reduces a straight trail within the point budget and drops an oversized winding trail intact", async () => {
+  const straight = Array.from({ length: 3000 }, (_, i) => at(i / 30, 20));
+  const corners = straight.map((p, i) => ({ ...p, y: i % 2 ? 30 : 70 }));
+  const dataset = fixture((_from, to) => to.x === 50 ? straight : corners);
+  const saved = guide([step("a", { ...at(50, 40), walkFrom: at(10, 10) }), step("b", { travelMinutes: 1 })]);
+  const [prepared] = await prepareAddonGuides([saved], dataset);
+  expect(prepared.steps[0].walkPath).toBe("1414:0,20000;49983,20000");
+  expect(prepared.steps[1].walkPath).toBeUndefined();
+});
+
+it("writes terrain for old library entries in sync order and copies the same trail to the clipboard", async () => {
+  const saved = guide([step("old trail", { travelMinutes: 1 })]);
+  const dataset = fixture((from, to) => [from, at(10, 40), to]);
+  const path = "1414:5000,20000;5000,40000;15000,40000";
+  const writeText = vi.fn(async (_text: string) => {});
+  let finishFirst!: () => void;
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const invoke = vi.fn(async (_command: string, _args: { lua: string }) => {
+    if (invoke.mock.calls.length === 1) {
+      markStarted();
+      await new Promise<void>(resolve => { finishFirst = resolve; });
+    }
+    return { installed: true };
+  });
+  vi.stubGlobal("window", { __TAURI_INTERNALS__: { invoke } });
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  try {
+    const first = installAddon([saved], saved.id, {}, "Classic", {}, dataset);
+    const second = installAddon([], null, {}, "Classic", {}, dataset);
+    await started;
+    expect(invoke).toHaveBeenCalledTimes(1);
+    finishFirst();
+    await Promise.all([first, second]);
+    expect(invoke.mock.calls[0][1].lua).toContain(`walkPath="${path}"`);
+    expect(invoke.mock.calls[1][1].lua).not.toContain("old trail");
+    await copyAddonGuide(saved, dataset);
+    expect(decodeGuide(writeText.mock.calls[0][0]).steps[0].walkPath).toBe(path);
+  } finally {
+    finishFirst?.();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("ignores a malformed trail without throwing away the valid trail or step", () => {
+  const good = "1415:0,100000;50000,55000";
+  const fields = encodeGuideText(guide([step("accept")])).split("\n")[1].split("~");
+  for (const invalid of ["1416:0,0;5,5", "1415:0,0", "1415:0,0;;4,4", "1415:-1,0;2,5",
+    "1415:10,0;100001,0", "1415:0,0;1.2,2", "1415:" + Array(2049).fill("0,0").join(";")]) {
+    fields[24] = invalid;
+    fields[25] = good;
+    const [row] = decodeGuide("WAY1~Test~1~60\n" + fields.join("~")).steps;
+    expect(row.walkPath).toBeUndefined();
+    expect(row.arrivalPath).toBe(good);
+    expect(row.title).toBe("accept");
+    expect(guideToLua([guide([step("accept", { walkPath: invalid })])], null)).not.toContain("walkPath=");
+  }
+});
+
+it("exports the real Valley of Trials exit road between stops on opposite sides of its ridge", async () => {
+  vi.stubGlobal("fetch", fetchForeverFixture);
+  try {
+    const dataset = await loadDataset();
+    const [prepared] = await prepareAddonGuides([guide([
+      step("leave valley", { kind: "travel", walkFrom: at(44.5, 56.5), ...at(42, 50.5) }),
+    ])], dataset);
+    const trail = decodeGuide(encodeGuide(prepared)).steps[0].walkPath!;
+    expect(trail).toMatch(/^1414:58104,52921;.*;57744,52059$/);
+    const samples = trail.slice(5).split(";").map(pair => pair.split(",").map(Number));
+    // Within 120 yards of the southeast exit (47.4, 67.7 in Durotar). A
+    // line drawn straight between the two pins stays north of this road.
+    expect(Math.min(...samples.map(([x, y]) => Math.hypot((x - 58520) * 0.368, (y - 54530) * 0.245))))
+      .toBeLessThan(120);
+    expect(guideToLua([prepared], null)).toContain(`walkPath="${trail}"`);
+  } finally {
+    clearDatasetCache();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("exports the outdoor walk for Infestation Investigation on Forever's Zephras Isle map", async () => {
+  vi.stubGlobal("fetch", fetchForeverFixture);
+  try {
+    const dataset = await loadDataset();
+    const from = at(43.44, 24.79, 16593), to = at(46.14, 27.03, 16593);
+    expect(dataset.terrain!.path(from, to)?.length).toBeGreaterThan(1);
+    const [prepared] = await prepareAddonGuides([guide([
+      step("Infestation Investigation", { kind: "kill", zoneName: "Zephras Isle", walkFrom: from, ...to }),
+    ])], dataset);
+    expect(decodeGuide(encodeGuide(prepared)).steps[0].walkPath).toMatch(/^2521:43440,24790;.*46140,27030$/);
+    expect(guideToLua([prepared], null)).toContain('walkPath="2521:');
+  } finally {
+    clearDatasetCache();
+    vi.unstubAllGlobals();
+  }
+});

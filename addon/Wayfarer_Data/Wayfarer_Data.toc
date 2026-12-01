@@ -1,0 +1,10 @@
+## Interface: 11508, 11509, 16001, 20505, 20506
+## Title: Quest Relay Data
+## Notes: Guide data written by the Quest Relay app.
+## Author: Quest Relay
+## Category: Quests
+## Version: 0.0.2
+## X-Category: Quests
+## LoadOnDemand: 0
+
+Guides.lua

@@ -1,0 +1,197 @@
+-- Exercise both clipboard formats and the movement that drives the live guide.
+dofile("addon/Wayfarer_Guide/Core.lua")
+SlashCmdList = {}
+dofile("addon/Wayfarer_Guide/Commands.lua")
+dofile("addon/Wayfarer_Guide/Walking.lua")
+time = os.time
+WFR:InitDB()
+function WFR:Print() end
+function WFR:RefreshAll() end
+
+-- A 1,000 by 2,000 yard continent. Increasing map X moves east,
+-- increasing map Y moves south. World map 0 is distinct from UI map 1415.
+local pc, pn, pw, riding = 0, 0, 0, false
+function WFR:WorldPos(map, x, y)
+  if map == 1415 then return 0, -2000*y, -1000*x end
+  if map == 1414 then return 1, -2000*y, -1000*x end
+  if map == 2521 then return 2991, -2000*y, -1000*x end
+end
+function WFR:PlayerWorldPos() return pc, pn, pw end
+function WFR:MapForZone(name) return name == "West" and 1414 or 1415 end
+function UnitOnTaxi() return riding end
+local function stand(map, x, y) pc, pn, pw = WFR:WorldPos(map, x, y) end
+
+local path = "1415:10000,10000;10000,25000;40000,25000;40000,50000"
+local arrival = "1414:10000,50000;30000,50000;30000,70000"
+local step = { id = "walk", kind = "travel", x = 40, y = 50, zoneName = "East", walkPath = path }
+local boat = { id = "boat", kind = "transport", x = 40, y = 50, zoneName = "East", walkPath = path, arrivalPath = arrival }
+local stop = { id = "stop", kind = "accept", x = 30, y = 70, zoneName = "West" }
+local guide = { name = "Terrain", steps = { step, boat, stop } }
+local plain = WFR:EncodeGuideText(guide)
+assert(WFR:ImportGuideString(plain))
+local copied = WayfarerDB.imported.Terrain
+assert(copied.steps[2].walkPath == path and copied.steps[2].arrivalPath == arrival,
+  "the boarding and landing walks must survive the desktop-compatible row format")
+LibDeflate = dofile("addon/Wayfarer_Guide/Libs/LibDeflate/LibDeflate.lua")
+local packed = WFR:EncodeGuide()
+assert(packed:sub(1, 6) == "WAYZ1:" and WFR:ImportGuideString(packed))
+assert(WayfarerDB.imported.Terrain.steps[2].arrivalPath == arrival)
+local prefix = "WAY1~Old~1~60\na~travel~1~East~20~20~0~~Walk~"
+assert(WFR:ImportGuideString(prefix) and not WayfarerDB.imported.Old.steps[1].walkPath)
+local header, row = plain:match("([^\n]+)\n([^\n]+)")
+row = row:sub(1, #row - #path)
+for _, bad in ipairs({ "1416:0,0;1,1", "1415:1,2", "1415:1,2;", "1415:1,2;;3,4", "1415:1,2;3,-4",
+    "1415:1,2;100001,0", "1415:1e2,2;1,4", "1415:" .. string.rep("0,0;", 2048) .. "0,0" }) do
+  assert(WFR:ImportGuideString(header .. "\n" .. row .. bad .. "~" .. arrival))
+  local imported = WayfarerDB.imported.Terrain.steps[1]
+  assert(imported.walkPath == nil and imported.arrivalPath == arrival, "one malformed field invalidated a usable landing")
+end
+local map, edge = WFR:DecodeWalk("1415:0,0;100000,100000")
+assert(map == 1415 and edge[1].x == 0 and edge[2].y == 1 and edge[2].mapID == 1415)
+
+function WFR:Steps() return guide.steps end
+local function target(s, x, y)
+  local point, index, points = WFR:WalkingTarget(s)
+  assert(point and point.x == x and point.y == y and points[index] == point, "unexpected walking turn")
+  local id, route, nextTurn = WFR:ActiveWalk(s)
+  assert(id == point.mapID and route == points and nextTurn == index, "map and compass disagree about the active turn")
+end
+stand(1415, .1, .1)
+target(step, .1, .25)
+-- The map needs progress between vertices, including when standing a few
+-- yards to one side. An off-route detour cannot undo a completed stretch.
+stand(1415, .109, .175)
+local _, walkPoints, turn, _, phase, fraction = WFR:ActiveWalk(step)
+assert(phase == "approach" and turn == 2 and fraction and math.abs(fraction - .5) < .00001,
+  "the live line should start halfway along the segment when the player has walked halfway")
+stand(1415, .11, .13)
+local _, _, _, _, _, earlier = WFR:ActiveWalk(step)
+assert(earlier == fraction, "doubling back should not restore trail that has already been walked")
+stand(1415, .85, .99)
+assert(not WFR:ActiveWalk(step))
+local lastPoints, lastTurn, lastFraction, lastPhase, lastSlot = WFR:LastWalkProgress(step)
+assert(lastPoints == walkPoints and lastTurn == turn and lastFraction == fraction and lastPhase == phase and lastSlot == "approach",
+  "walking off the trail should preserve the last confirmed point")
+stand(1415, .1, .249)
+target(step, .4, .25)
+local _, _, nextTurn, _, _, atCorner = WFR:ActiveWalk(step)
+assert(nextTurn == 3 and atCorner == 0, "a turn advanced by proximity must clip on its outgoing segment")
+stand(1415, .4, .29)
+target(step, .4, .5)
+-- A new step object represents changing guides or reloading midway, even
+-- when both guide authors used the same step ID.
+local reload = { id = step.id, kind = "travel", walkPath = path }
+target(reload, .4, .5)
+stand(1415, .85, .99)
+assert(not WFR:WalkingTarget(reload), "an unrelated route cannot steer an off-path player")
+local preview = {id = "preview", walkPath = path}
+stand(1415, .49, .4)
+assert(not WFR:WalkingTarget(preview), "the player is 90 yards off the path")
+local _, trail, i, _, _, previewFraction = WFR:ActiveWalk(preview, 150)
+assert(trail and trail[i].y == .5 and previewFraction == nil and not WFR:LastWalkProgress(preview),
+  "the nearby route should stay visible without treating a viewport preview as progress")
+stand(1415, .1, .1)
+target(preview, .1, .25)
+stand(1415, .4, .499)
+local _, _, final, _, _, complete = WFR:ActiveWalk(preview)
+assert(final == #trail and complete == 1, "arriving within turn tolerance finishes the approach")
+stand(1415, .4, .42)
+WFR:ActiveWalk(preview)
+local _, last, done = WFR:LastWalkProgress(preview)
+assert(last == #trail and done == 1, "walking around the farm should not reopen the finished approach")
+assert(not WFR:LastWalkProgress(step), "a different card inherited this farm's arrival")
+local diagonal = {walkPath = "1415:10000,10000;30000,30000"}
+stand(1415, .2, .225)
+local _, _, _, _, _, inYards = WFR:ActiveWalk(diagonal)
+assert(inYards and math.abs(inYards - .6) < .00001, "diagonal projection must account for unequal map axes")
+stand(1414, .4, .29)
+assert(not WFR:WalkingTarget(reload), "the same XY on another continent cannot match this walk")
+stand(1415, .1, .2)
+target(boat, .1, .25)
+riding = true
+local p, _, _, reason = WFR:WalkingTarget(boat)
+assert(not p and reason == "In transit", "walking arrows must pause while riding")
+stand(1414, .1, .5)
+riding = false
+target(boat, .3, .5)
+local _, _, _, _, ownArrival = WFR:LastWalkProgress(boat)
+assert(ownArrival == "arrival", "a transport card on its own landing must trim the arrival slot")
+-- The boat (or taxi) step normally completes at boarding. The next
+-- action should keep steering from landing until the player reaches it.
+target(stop, .3, .5)
+stand(1414, .3, .58)
+target(stop, .3, .7)
+local _, landing = WFR:DecodeWalk(arrival)
+local arrivedPoints, arrivedTurn, arrivedFraction, arrivedPhase, arrivedSlot = WFR:LastWalkProgress(stop)
+assert(arrivedPoints == landing and arrivedTurn == 3 and math.abs(arrivedFraction - .4) < .00001
+  and arrivedPhase == "arrival" and arrivedSlot == "previousArrival", "tracking after the boat advances should trim its landing leg")
+local skipped = { id = stop.id, kind = "kill", zoneName = "West", x = 90, y = 80 }
+guide.steps[3] = skipped
+assert(not WFR:WalkingTarget(skipped), "a skipped or reordered step inherited an unrelated landing walk")
+local onward = {id = "onward", kind = "travel", walkPath = "1414:30000,70000;50000,70000;50000,80000"}
+guide.steps[3] = onward
+stand(1414, .1, .5)
+target(onward, .3, .5)
+-- Combat, a reload or a long frame can carry the player past the junction
+-- without ever sampling its exact location.
+stand(1414, .32, .7)
+target(onward, .5, .7)
+-- A ramp can reach a different floor at its starting XY. The player at
+-- its foot must first follow the ramp instead of skipping to the end.
+local ramp = { id = "ramp", walkPath = "1414:30000,50000;50000,50000;50000,60000;30000,50000" }
+stand(1414, .3, .5)
+target(ramp, .5, .5)
+-- AutoFly advances the guide as soon as the flight takes off. A second
+-- flight's boarding approach must still be usable after the first lands.
+local connection = {id = "connection", kind = "fly", zoneName = "East", x = 40, y = 50, walkPath = path}
+riding = true
+assert(not WFR:WalkingTarget(connection))
+riding = false
+stand(1415, .1, .11)
+target(connection, .1, .25)
+-- Boats do not set UnitOnTaxi. Once the player leaves the boarding point
+-- aboard the ship the guide should never send them back to the dock.
+stand(1415, .4, .5)
+target(boat, .4, .5)
+stand(1415, .55, .6)
+p, _, _, reason = WFR:WalkingTarget(boat)
+assert(not p and reason == "In transit", "a departing boat directed the player back to its dock")
+stand(1414, .1, .5)
+target(boat, .3, .5)
+stand(1414, .9, .99)
+p, _, _, reason = WFR:WalkingTarget(boat)
+assert(not p and reason == "Off walking path", "the player who left the landing walk was reported as still riding")
+local island = {id = "isle", kind = "travel", walkPath = "2521:10000,10000;10000,25000;40000,25000"}
+stand(2521, .1, .1)
+target(island, .1, .25)
+IsInInstance = function() return true, "party" end
+p, _, _, reason = WFR:WalkingTarget(island)
+assert(not p and reason, "an outdoor walking turn was displayed inside a dungeon")
+IsInInstance = function() return false, "none" end
+target(island, .1, .25)
+-- Imported copies take precedence over a disk guide of the same name. Keep
+-- their original identity for progress, but allow matching old copies to gain paths.
+local oldCopy = {name="Saved", steps={{id="s1",kind="travel",x=12,y=34,title="Reach the bridge"}}}
+local diskCopy = {name="Saved",id="desktop-id",steps={{id="s1",kind="travel",x=12,y=34,title="Reach the bridge",walkPath=path}}}
+WayfarerDB.imported.Saved, WayfarerGuides, WayfarerActive = oldCopy, {Saved=diskCopy}, "Saved"
+assert(WFR:GetGuide() == oldCopy and oldCopy.steps[1].walkPath == path and not oldCopy.id,
+  "an old import should retain its progress identity and receive the matching terrain")
+oldCopy = {name="Saved", steps={{id="s1",kind="travel",x=12,y=34,title="Reach the bridge",walkPath=arrival}}}
+WayfarerDB.imported.Saved = oldCopy
+diskCopy.steps[1].farmInfo = "123/21/100/200,100/"
+assert(WFR:GetGuide().steps[1].farmInfo == diskCopy.steps[1].farmInfo and oldCopy.steps[1].walkPath == arrival,
+  "a matching guide with walking paths should still get newly available farm data")
+oldCopy = {name="Saved", steps={{id="s1",kind="travel",x=12,y=35,title="Reach the bridge"}}}
+WayfarerDB.imported.Saved = oldCopy
+assert(WFR:GetGuide() == oldCopy and not oldCopy.steps[1].walkPath, "a different route with the same name cannot inherit a walk")
+local legacy = {name="Saved",steps={{kind="dungeon",id="d1",title="Run Uldaman"}}}
+local rewards = {{id=2418,name="Power Stones",xp=2450,money=550}}
+WayfarerDB.imported.Saved = legacy
+WayfarerGuides.Saved = {name="Saved",steps={{kind="dungeon",id="d1",title="Run Uldaman",rewards=rewards}}}
+assert(WFR:GetGuide() == legacy and legacy.steps[1].rewards == rewards, "a matching desktop guide supplies old clipboard dungeon cards")
+local newerRewards = {{id=2278,name="The Platinum Discs",xp=250,money=0}}
+WayfarerDB.imported.Saved = {name="Saved",steps={{kind="dungeon",id="d1",title="Run Uldaman",rewards=newerRewards}}}
+assert(WFR:GetGuide().steps[1].rewards == newerRewards, "the imported planned quest list takes precedence")
+WayfarerDB.imported.Saved = {name="Saved",steps={{kind="dungeon",id="d1",title="Run Dire Maul"}}}
+assert(not WFR:GetGuide().steps[1].rewards, "a different run with the same guide name cannot inherit a quest list")
+print("Walking turns, transit handoff and guide clipboard compatibility passed")

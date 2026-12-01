@@ -1,0 +1,782 @@
+/** Core data types shared by the browser app, the desktop shell and the tests. */
+
+export type Edition = "forever";
+
+
+
+export interface RaceInfo {
+  id: number;
+  name: string;
+  faction: "Alliance" | "Horde";
+  startZone: number;
+  classes: number[];
+}
+
+export interface ClassInfo {
+  id: number;
+  name: string;
+  color: string;
+}
+
+export interface ProfessionInfo {
+  id: number;
+  name: string;
+}
+
+export interface Bounds {
+  map: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface MapInfo {
+  id: number;
+  name: string;
+  file: string;
+  kind: number;
+  parent: number;
+  area: number | null;
+  width: number;
+  height: number;
+  bounds: Bounds;
+  shape?: [number, number][][];
+  highlight?: string | null;
+}
+
+export interface ZoneMap {
+  file: string;
+  width: number;
+  height: number;
+  bounds: Bounds;
+  shape?: [number, number][][];
+  parent: number;
+  id: number;
+}
+
+export interface Zone {
+  id: number;
+  name: string;
+  internal: string;
+  continent: number;
+  parent: number;
+  levelMin: number;
+  levelMax: number;
+  quests: number;
+  centerX: number;
+  centerY: number;
+  map: ZoneMap | null;
+}
+
+export interface Location {
+  zone: number;
+  /** The source is inside this instance. The coordinates lead to its entrance. */
+  instanceEntrance?: boolean;
+  area?: number | null;
+  x: number;
+  y: number;
+  /** World elevation in yards when the source identifies the floor. */
+  z?: number;
+  count?: number;
+  source?: string;
+  sourceId?: number;
+  /** Mean items per kill or gathering attempt when available. Stacks can exceed one. */
+  chance?: number;
+  /** Direct loot observation without a measured yield. */
+  observedLoot?: boolean;
+  /** A reviewed quest, item tooltip, drop table or patch note identifies this source. */
+  documentedLoot?: boolean;
+  /** Unrated entry from a broad treasure-chest loot table. */
+  randomLoot?: boolean;
+}
+
+export interface EntityRef {
+  type: "npc" | "object" | "item";
+  id: number;
+  name: string;
+  zone: number | null;
+  area?: number | null;
+  x: number | null;
+  y: number | null;
+  locations: Location[];
+  /** Directions from a mapped approach to the actual contact. */
+  instruction?: string;
+}
+
+export type ObjectiveType =
+  | "creature"
+  | "item"
+  | "object"
+  | "trigger"
+  | "talk"
+  | "killcredit"
+  | "spell"
+  | "reputation";
+
+export interface QuestObjective {
+  i: number;
+  type: ObjectiveType | string;
+  target: number | null;
+  name: string | null;
+  amount: number;
+  text: string | null;
+  /** Instructions for objectives that transform a collected item. */
+  instruction?: string;
+  /** The quest text places this work inside this instance; there is no verified floor pin. */
+  instanceArea?: number;
+  /** Quest-specific action which produces the tracked item at these verified locations. */
+  itemAction?: string;
+  /** Drain Soul needs a target that is still non-trivial at the player's level. */
+  requiresNonGrey?: boolean;
+  /** Action wording for a specific conversation or object interaction. */
+  actionTitle?: string;
+  /** The remaining source sequence cannot be simulated. Accept inventory or actual quest-log credit. */
+  manualAction?: string;
+  /** This action needs one of these tools in the bags. */
+  actionItems?: number[];
+  consumesActionItem?: boolean;
+  /** Rank needed to perform this objective in the quest's required profession. */
+  requiredSkillValue?: number;
+  /** Reusable quest item needed for this action. */
+  requiredTool?: number;
+  /** Verified place to collect a missing reusable tool before its first use. */
+  toolPickup?: Location[];
+  /** Lead one target here before fetching the next. */
+  returnEachTo?: Location;
+  /** A single supplied container can satisfy several item counters at once. */
+  bagContainer?: number;
+  /** Estimated minutes for the event, including following an escort to its destination. */
+  eventMinutes?: number;
+  /** Stay with the escort NPC until the quest log grants credit; there is no fixed map stop. */
+  followNpc?: boolean;
+  /** Highest verified level of a normal enemy in a required scripted encounter. */
+  eventCombatLevel?: number;
+  /** Players report group-level difficulty for the scripted encounter. */
+  groupRecommended?: boolean;
+  /** Quest with a guaranteed reward of this item. */
+  supplierQuest?: number;
+  /** Repeatable offering that summons the target for this objective. */
+  summonQuest?: number;
+  /** Ingredient spent per unit received in a quest-specific exchange. */
+  exchangeInput?: { id: number; perItem: number; action?: string; locations?: Location[] };
+  /** Collect one of each before assembling the quest item or using its object. */
+  assemblyParts?: number[];
+  /** Verified quest-specific containers for the required items. */
+  componentObjects?: number[];
+  locations: Location[];
+}
+
+export type Standing = "neutral" | "friendly" | "honored" | "revered" | "exalted";
+export type CurrentStanding = Standing | "hated" | "hostile" | "unfriendly";
+
+export interface FactionInfo {
+  id: number;
+  name: string;
+  /** Bitmask of playable races that can ever gain reputation with this faction. */
+  races: number;
+  /** Factions or specialisations that cannot be pursued together with this one. */
+  exclusiveWith: number[];
+}
+
+export interface ReputationGoal {
+  factionId: number;
+  target: Standing;
+}
+
+export interface ReputationReward {
+  faction: number;
+  amount: number;
+}
+
+/** Absolute points, measured from Neutral. Lower bounds are inclusive, upper bounds exclusive. */
+export type ReputationGate = [faction: number, points: number | null];
+
+export interface RepeatableQuest {
+  id: number;
+  name: string;
+  minLevel: number;
+  schedule: string;
+  maxTurnInsPerReset: number | null;
+  minRepGate?: ReputationGate;
+  maxRepGate?: ReputationGate;
+  preAll?: number[];
+  preAny?: number[];
+  /** Acquisition of at least one input is unverified; a ready log entry proves one delivery. */
+  readyOnly?: boolean;
+  /** Extra outdoor deliveries funded by inventory, alongside the normal first quest. */
+  carriedAlternative?: boolean;
+  /** A Classic repeatable with a mapped acquisition loop. Other materials must be on hand. */
+  farm?: { item: number; ceiling: number; instruction: string; dungeonId?: number; cooldownSeconds?: number;
+    pulls?: (Location & { sourceId: number; respawnSeconds?: number })[] };
+  requiredItems: { id: number; name: string; amount: number }[];
+  rewards: ReputationReward[];
+  start: EntityRef | null;
+  end: EntityRef | null;
+}
+
+export interface MobReputation {
+  creatureId: number;
+  name: string;
+  minLevel: number | null;
+  locations: Location[];
+  /** Individual outdoor spawn positions. Older datasets have only zone summaries. */
+  spawnPoints?: Location[];
+  /** Estimated seconds between death and respawn. */
+  respawnSeconds?: number;
+  awards: (ReputationReward & {
+    /** Classic rank, 0 Hated to 7 Exalted; tested before each award. */
+    maxRank: number;
+    /** Exact direct payout ceiling estimated from Classic evidence, in points from Neutral.
+     * The regular rank gate still controls spillovers lacking separate evidence. */
+    classicStandingCap?: number;
+    source?: "forever";
+    side?: string;
+    spillover?: { faction: number; rate: number; maxRank: number; fractional?: boolean; continuesAfterCap?: boolean }[];
+    teamParent?: number;
+  })[];
+  outdoor: boolean;
+}
+
+export interface ReputationContribution {
+  key: string;
+  name: string;
+  points: number;
+}
+
+export interface ReputationResult {
+  factionId: number;
+  name: string;
+  earned: number;
+  target: Standing;
+  targetPoints: number;
+  standing: CurrentStanding;
+  reached: boolean;
+  /** Opening standing and net payouts actually applied by this planner run. Older guides omit these fields. */
+  startingPoints?: number;
+  sources?: ReputationContribution[];
+}
+
+export interface ClassRequirementLink {
+  requirement: number;
+  name?: string;
+  classId?: number;
+  minLevel?: number | null;
+  spellId?: number | null;
+}
+
+export interface Quest {
+  id: number;
+  name: string;
+  level: number;
+  minLevel: number;
+  maxLevel: number | null;
+  races: number;
+  classes: number;
+  zone: number;
+  area: number | null;
+  xp: number;
+  flags: number;
+  objectives: QuestObjective[];
+  /** Upstream quest-log requirements without verified targets or standing thresholds. */
+  unresolvedRequirements?: string[];
+  /** Known content outside the leveling planner, e.g. a battleground win. */
+  routeRestriction?: string;
+  /** An exchange offered and completed at the NPC without entering the quest log. */
+  instantTurnIn?: boolean;
+  /** Later objectives depend on earlier conversations or interactions in the log. */
+  orderedObjectives?: boolean;
+  start: EntityRef | null;
+  end: EntityRef | null;
+  preAll: number[];
+  preAny: number[];
+  /** How many distinct preAny turn-ins unlock this quest. Defaults to one. */
+  preCount?: number;
+  exclusive: number[];
+  /** Rewarding this later quest closes the offer. Some introductions also close on pickup via exclusive. */
+  unavailableAfter?: number;
+  /** This quest opens once the player starts the prerequisite and remains available after its turn-in. */
+  availableAfterStarting?: number;
+  /** This helper quest is available while its parent is in the quest log. */
+  activeParent?: number;
+  /** This quest must be in the log when accepting the child. */
+  pickupWhileActive?: number;
+  /** Pick one of these mutually exclusive paths while the parent is still active. */
+  pickupChoice?: number[];
+  /** Ordered interactions that make the turn-in contact appear, even when the log says ready. */
+  turnInHelpers?: number[];
+  inGroup: number[];
+  breadcrumb: number[];
+  classReqs: ClassRequirementLink[];
+  /** Class-restricted journal category, even when no spell unlock was cataloged. */
+  classQuest?: boolean;
+  requiredSkill: number | null;
+  requiredSkillValue: number | null;
+  requiredSpell: number | null;
+  unavailableSpells?: number[];
+  excludedArtisanSkills?: number[];
+  unavailableWhileActive?: number;
+  /** Availability depends on a realm or encounter condition outside the character snapshot. */
+  liveOffer?: string;
+  /** Turn-in contact is only present under a world or instance condition outside the saved profile. */
+  liveTurnIn?: string;
+  timeLimit: number | null;
+  rewardSpell: number | null;
+  rewardMoney: number;
+  rewardItems: { id: number; count: number; choice: boolean }[];
+  /** A verified single item placed in the bags when the giver offers this quest. */
+  itemOnAccept?: number;
+  /** A supplied courier item that the recipient takes on turn-in. */
+  requiredParcel?: number;
+  /** Guaranteed contents of a quest-given bundle needed by several hand-ins. */
+  suppliedBundle?: { id: number; item: number; count: number };
+  sourceItem: number | null;
+  /** Additional items that start the same quest, including alternatives to a giver. */
+  alternateStarterItems?: number[];
+  /** Repeatable recovery quest that replaces the item used to start this other quest. */
+  replacesStarterFor?: number;
+  /** A specific Craftsman's Writ required with the merchandise at turn-in. */
+  requiredWrit?: number;
+  objectivesText: string | null;
+  reputationRewards: ReputationReward[];
+  minRepGate?: ReputationGate;
+  maxRepGate?: ReputationGate;
+  /** Reputation objectives that must be satisfied before turn-in. */
+  repObjectives?: ReputationGate[];
+}
+
+export interface Dungeon {
+  id: number;
+  name: string;
+  /** Client map type: 1 for a normal dungeon, 2 for a raid. Older data may omit it. */
+  instanceType?: 1 | 2;
+  aliases?: string[];
+  areas: number[];
+  levelMin: number;
+  levelMax: number;
+  quests: number[];
+  entrance: { zone: number | null; x: number | null; y: number | null };
+  map: MapInfo | null;
+}
+
+export interface NpcRecord {
+  id: number;
+  name: string;
+  subname: string | null;
+  level: number | null;
+  /** Upper end of the spawn range, when supplied by the NPC catalog. */
+  maxLevel?: number | null;
+  rank: number | null;
+  zone: number | null;
+  friendly: string | null;
+  /** Same-team city faction and playable race mask with forced peace. */
+  forcedPeace?: [faction: number, races: number];
+  /** Tracked reputation that determines this NPC's reaction. Neutral intermediaries may have none. */
+  reputationFaction?: number;
+  locations: Location[];
+}
+
+export interface ObjectRecord {
+  id: number;
+  name: string;
+  zone: number | null;
+  gathering?: [profession: number, requiredSkill: number];
+  locations: Location[];
+}
+
+export interface ItemSource {
+  type: string;
+  id: number;
+  chance: number;
+  observedLoot?: boolean;
+  documentedLoot?: boolean;
+  /** Published drop fraction. For quest items it can include ineligible kills. */
+  reportedChance?: number;
+  randomLoot?: boolean;
+  /** Maximum vendor stock when the catalog records a limited supply. */
+  maxCount?: number;
+  locations?: Location[];
+}
+
+export interface ItemRecord {
+  id: number;
+  name: string;
+  itemLevel: number | null;
+  requiredLevel: number | null;
+  /** The item is made by a profession, so it may need the auction house. */
+  crafted?: boolean;
+  /** The Forever tooltip marks this potential recipe output as pickup- or quest-bound. */
+  auctionRestricted?: boolean;
+  sources: ItemSource[];
+}
+
+export interface ClassRequirement {
+  id: number;
+  classId: number;
+  name: string;
+  spellId: number | null;
+  minLevel: number | null;
+  maxLevel: number | null;
+  byDefault: boolean;
+  quests: number[];
+}
+
+export interface DatasetMeta {
+  reputationBases?: Record<string, { races: number; classes: number; points: number }[]>;
+  edition: Edition;
+  editionName: string;
+  builtAt: string;
+  dataVersion: string;
+  source: string;
+  xpTable: number[];
+  races: RaceInfo[];
+  classes: ClassInfo[];
+  professions: ProfessionInfo[];
+  startZones: Record<string, number>;
+  classRequirements: ClassRequirement[];
+  continents: { id: number; name: string; file: string; width: number; height: number; bounds: Bounds }[];
+  worldMap: { id: number; name: string; file: string; width: number; height: number; bounds: Bounds } | null;
+  counts: Record<string, number>;
+}
+
+export interface Inn {
+  id: number;
+  name: string;
+  zone: number;
+  x: number;
+  y: number;
+  /** Innkeeper friendliness from the NPC database: A, H, AH, or unknown. */
+  friendly?: string | null;
+}
+
+export interface FlightPoint {
+  id: number;
+  name: string;
+  /** Client taxi flags: Alliance 1, Horde 2, shared 3. */
+  factionMask?: number;
+  /** Zone whose map the point stands on. */
+  zone: number;
+  x: number;
+  y: number;
+  z?: number;
+}
+
+export type FlightLink = [from: number, to: number, cost: number, rideMinutes?: number];
+
+/** Only nodes actually observed at a flight master. Missing IDs are unobserved. */
+export interface FlightKnowledge {
+  known: number[];
+  unavailable: number[];
+  /** Known destinations the client did not offer from a particular master. */
+  unavailableFrom?: [number, number][];
+}
+
+export type FlightTransport = {
+  from: number;
+  to: number;
+  minutes: number;
+  kind: "boat" | "zeppelin" | "tram" | "portal" | "lift";
+} | { from: number; to: number; kind: "walk" };
+
+export interface FlightData {
+  points: FlightPoint[];
+  links: FlightLink[];
+  transports: FlightTransport[];
+}
+
+export interface Dataset {
+  /** Outdoor walking distances in yards. Infinity means no mapped walking connection. */
+  terrain?: Pick<import("./terrain").TerrainRouter, "distance" | "path">;
+  meta: DatasetMeta;
+  zones: Zone[];
+  quests: Quest[];
+  dungeons: Dungeon[];
+  repeatables: RepeatableQuest[];
+  mobReputation: MobReputation[];
+  npcs: Record<string, NpcRecord>;
+  objects: Record<string, ObjectRecord>;
+  items: Record<string, ItemRecord>;
+  factions: FactionInfo[];
+  maps: MapInfo[];
+  flightPoints: FlightPoint[];
+  flightLinks: FlightLink[];
+  inns: Inn[];
+  zoneById: Map<number, Zone>;
+  factionById: Map<number, FactionInfo>;
+  questById: Map<number, Quest>;
+  dungeonById: Map<number, Dungeon>;
+  flightById: Map<number, FlightPoint>;
+  flightByZone: Map<number, FlightPoint[]>;
+  flightEdges: Map<number, { to: number; cost: number; rideMinutes?: number }[]>;
+  flightTransports: Map<number, FlightTransport[]>;
+  innByZone: Map<number, Inn[]>;
+  children: Map<number, number[]>;
+}
+
+export interface QuestLogEntry {
+  title: string;
+  questId?: number;
+  /** The client reports that this attempt failed and must be restarted. */
+  failed?: boolean;
+  /** Seconds remaining when the addon captured this timed quest. */
+  timeLeftSeconds?: number;
+  /** The client reports that this carried quest can be handed in. */
+  readyForTurnIn?: boolean;
+  objectives?: { text: string; done: boolean }[];
+}
+
+export interface ProfessionState {
+  id: number;
+  name: string;
+  skill: number;
+  max: number;
+}
+
+export interface ReputationState {
+  id: number;
+  name: string;
+  /** 1 Hated … 8 Exalted, as the client numbers it. */
+  standing: number;
+  /** Absolute reputation points, on the same scale as the client's min and max thresholds. */
+  value: number;
+  min: number;
+  max: number;
+  atWar?: boolean;
+}
+
+export interface CharacterProfile {
+  name: string;
+  /** Quantities in carried bags. Absent on older or unavailable snapshots. */
+  bagItems?: Record<number, number>;
+  /** Free general-purpose slots across the backpack and equipped bags. */
+  bagFreeSlots?: number;
+  /** Known stack limits by carried item ID. */
+  bagStackSizes?: Record<number, number>;
+  realm?: string;
+  race: number;
+  class: number;
+  level: number;
+  xp: number;
+  xpMax?: number;
+  rested?: number;
+  zone?: number;
+  zoneName?: string;
+  x?: number;
+  y?: number;
+  /** The inn the player's hearthstone is currently bound to, as the client reports it. */
+  hearth?: string;
+  /** Seconds remaining on the carried hearthstone at the time of the addon snapshot. */
+  hearthCooldownSeconds?: number;
+  /** Carried money in copper when the profile was recorded. */
+  moneyCopper?: number;
+  flightPoints?: FlightKnowledge;
+  /** Confirmed learned spells used by quest eligibility checks. */
+  knownSpells?: number[];
+  /** Spell IDs queried successfully, including spells the character does not know. */
+  checkedSpells?: number[];
+  questsDone: number[];
+  /** Legacy history names with several possible quest IDs. None proves a turn-in. */
+  ambiguousCompletedQuestIds?: number[];
+  questLog: QuestLogEntry[];
+  professions: ProfessionState[];
+  reputations?: ReputationState[];
+  source: "manual" | "addon";
+  updatedAt?: string;
+}
+
+export interface PlanPreferences {
+  targetLevel: number;
+  professions: number[];
+  preferredZones: number[];
+  excludedZones: number[];
+  dungeons: number[];
+  mandatoryDungeons: number[];
+  reputationGoals: ReputationGoal[];
+  includeClassQuests: boolean;
+  /** Assume a group is available for outdoor combat. Older guides default to solo. */
+  allowGroupQuests?: boolean;
+}
+
+export interface PlanRequest {
+  name?: string;
+  character: CharacterProfile;
+  preferences: PlanPreferences;
+}
+
+export type StepKind =
+  | "travel"
+  | "fly"
+  | "transport"
+  | "hearth"
+  | "accept"
+  | "kill"
+  | "collect"
+  | "use"
+  | "explore"
+  | "talk"
+  | "turnin"
+  | "dungeon"
+  | "train"
+  | "profession"
+  | "reputation"
+  | "note";
+
+export interface GuideStep {
+  id: string;
+  kind: StepKind;
+  title: string;
+  detail?: string;
+  zone: number;
+  zoneName: string;
+  x?: number;
+  y?: number;
+  z?: number;
+  questId?: number;
+  questName?: string;
+  /** NPC to interact with for this step, when the guide knows one. */
+  npcId?: number;
+  npcName?: string;
+  /** Number of this NPC to kill for a reputation grind. */
+  killTarget?: number;
+  /** Individual kill quotas for a mixed reputation camp. */
+  killTargets?: { npcId: number; npcName: string; count: number }[];
+  /** Interchangeable local mobs for this farm's standing and level, with planned targets first. */
+  killGroups?: { repPerKill: number; npcIds: number[] }[];
+  /** Primary reputation and on-site time of this farm, for comparing leveling alternatives. */
+  reputationFarm?: { faction: number; gain: number; seconds: number };
+  /** Exported camp spawn positions, related factions and local alternative estimate. */
+  farmInfo?: string;
+  /** Absolute standing that completes this farm step in game. */
+  reputationTarget?: { faction: number; name: string; points: number };
+  /** For an item-started quest: the item that begins the quest. */
+  sourceItem?: number;
+  objectiveIndex?: number;
+  /** Every quest-log objective worked at a shared stop, using one-based log indices. */
+  objectiveRefs?: { questId: number; index: number; name?: string }[];
+  /** For a dungeon card: which dungeon was run. */
+  dungeonId?: number;
+  /** Steps of one batched quest group stay together; the addon ignores this. */
+  group?: string;
+  /** Walking time included before this action when no travel card was needed. */
+  travelMinutes?: number;
+  /** Starting position of the walk to this action or boarding point. */
+  walkFrom?: Location;
+  /** Verified approach and onward walks packed in outdoor map coordinates for the addon. */
+  walkPath?: string;
+  arrivalPath?: string;
+  /** Where a flight/transport leg lands. Its map pin still marks the boarding point. */
+  arrival?: Location;
+  /** Final stop (including the walk from the last landing) on a journey's last card. */
+  journeyDestination?: Location;
+  /** Neither the outdoor terrain nor the available transit network connects this leg. */
+  manualTransfer?: boolean;
+  /** Destination of a flight, or the master to visit on a discovery step. */
+  flightTo?: number;
+  /** Per-quest rewards for a dungeon run, so the addon can list them. */
+  questRewards?: { id: number; name: string; xp: number; money: number }[];
+  xp?: number;
+  /** Elapsed route minutes at completion. */
+  time?: number;
+  level?: number;
+  /** Lowest player level at which the planned fight or set of fights is feasible. */
+  minCombatLevel?: number;
+  /** A purchase or component collection completes at this carried quantity. */
+  shoppingItem?: { id: number; bagTarget: number; quantity?: number };
+  optional?: boolean;
+  done?: boolean;
+}
+
+export interface ZoneSummary {
+  id: number;
+  name: string;
+  levelMin: number;
+  levelMax: number;
+  steps: number;
+  xp: number;
+  firstStep: string;
+}
+
+export interface LevelPoint {
+  level: number;
+  minutes: number;
+  xp: number;
+}
+
+export interface GuideSummary {
+  startLevel: number;
+  targetLevel: number;
+  reachedLevel: number;
+  totalXp: number;
+  questCount: number;
+  stepCount: number;
+  estimatedMinutes: number;
+  zones: ZoneSummary[];
+  xpBreakdown: {
+    quests: number;
+    mobs: number;
+    dungeons: number;
+    exploration: number;
+  };
+  levelCurve: LevelPoint[];
+  dungeons: number;
+  professions: number[];
+  classQuests: number;
+  reputations: ReputationResult[];
+}
+
+export interface Guide {
+  format: "wayfarer";
+  version: 1;
+  id: string;
+  /** Regenerating an existing library entry starts a new in-game itinerary. */
+  routeRevision?: string;
+  name: string;
+  createdAt: string;
+  edition: Edition;
+  character: CharacterProfile;
+  preferences: PlanPreferences;
+  steps: GuideStep[];
+  summary: GuideSummary;
+}
+
+export interface GuideProgress {
+  guideId: string;
+  completed: string[];
+  currentStepId: string | null;
+  level: number;
+  xp: number;
+  source: "manual" | "addon";
+  updatedAt: string;
+}
+
+export interface AppSettings {
+  wowDir: string;
+  addonInstalled: boolean;
+  addonVersion: string | null;
+  onboardingDone: boolean;
+  theme: "midnight" | "slate" | "parchment";
+  compactSidebar: boolean;
+}
+
+export interface AddonStatus {
+  found: boolean;
+  wowDir: string | null;
+  client: string | null;
+  addonInstalled: boolean;
+  dataWrittenAt: string | null;
+  profileFound: boolean;
+  profilePath: string | null;
+  message: string;
+}
+
+export interface PlanProgress {
+  phase: "index" | "filter" | "route" | "finish" | "done";
+  progress: number;
+  message: string;
+  questsScanned: number;
+  candidates: number;
+  steps: number;
+  level: number;
+  minutes: number;
+  partialSteps?: GuideStep[];
+}

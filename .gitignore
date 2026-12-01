@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/
+*.local
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+coverage/
+
+*.tsbuildinfo
+__pycache__/
