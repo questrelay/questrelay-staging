@@ -1,0 +1,74 @@
+// npm run build && npx playwright install firefox && node scripts/guide-map-focus.test.mjs
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { firefox } from "playwright";
+import { preview } from "vite";
+
+let server, browser, guide;
+before(async () => {
+  server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+  browser = await firefox.launch();
+  const steps = [
+    { id: "start", kind: "accept", title: "Report to Kargath", zone: 3, zoneName: "Badlands", x: 2.9, y: 45.6 },
+    { id: "camp", kind: "collect", title: "Collect Singing Blue Crystals", zone: 33, zoneName: "Stranglethorn Vale", x: 41.55, y: 43.48 },
+    { id: "finish", kind: "turnin", title: "Return to Booty Bay", zone: 33, zoneName: "Stranglethorn Vale", x: 27.1, y: 77.4 },
+    { id: "note", kind: "note", title: "Route note", zone: 0, zoneName: "" },
+  ];
+  guide = { id: "map-focus", format: "questrelay", version: 1, edition: "forever", name: "Map focus test",
+    createdAt: "2026-01-01T00:00:00Z", steps,
+    character: { name: "Test warrior", source: "manual", race: 6, class: 1, level: 46, xp: 0,
+      questsDone: [], questLog: [], professions: [] },
+    preferences: { targetLevel: 47, excludedZones: [], preferredZones: [], professions: [], dungeons: [], reputationGoals: [] },
+    summary: { startLevel: 46, targetLevel: 47, reachedLevel: 46, totalXp: 0, questCount: 1, stepCount: steps.length,
+      estimatedMinutes: 15, zones: [], dungeons: 0, classQuests: 0, professions: [], reputations: [], levelCurve: [],
+      xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } } };
+});
+after(async () => { await browser?.close(); await server?.close(); });
+
+async function openGuide() {
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  await page.addInitScript(guide => localStorage.setItem("questrelay.v1.guides", JSON.stringify([guide])), guide);
+  await page.goto(`${server.resolvedUrls.local[0]}#/guide/${guide.id}`);
+  await page.getByRole("heading", { name: guide.name }).waitFor();
+  return page;
+}
+
+test("Show on map opens the selected replay waypoint with its guide step number", async () => {
+  const page = await openGuide();
+  try {
+    await page.getByRole("tab", { name: "Replay" }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByRole("button", { name: "Show on map" }).click();
+    const map = page.locator("svg.world-map");
+    assert.equal(await map.getAttribute("aria-label"), "Map of Stranglethorn Vale");
+    assert.equal(await map.locator(".map-pin.active text").textContent(), "2");
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("button", { name: "Show on map" }).click();
+    assert.equal(await map.getAttribute("aria-label"), "Map of Badlands");
+    assert.equal(await map.locator(".map-pin.active text").textContent(), "1");
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("tab", { name: "Map", exact: true }).click();
+    assert.equal(await map.getAttribute("aria-label"), "Route map of Azeroth");
+  } finally { await page.close(); }
+});
+
+test("selecting another step in a zoomed zone brings its pin into view at the same zoom", async () => {
+  const page = await openGuide();
+  try {
+    await page.getByRole("tab", { name: /^Steps/ }).click();
+    await page.getByRole("button", { name: guide.steps[1].title, exact: true }).click();
+    const map = page.getByRole("img", { name: "Map of Stranglethorn Vale" });
+    await map.waitFor();
+    for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: guide.steps[2].title, exact: true }).click();
+    const pinVisible = () => {
+      const svg = document.querySelector("svg.world-map");
+      const pin = svg.querySelector(".map-pin.active");
+      const point = pin.transform.baseVal.getItem(0).matrix;
+      const r = svg.viewBox.baseVal;
+      return point.e >= r.x && point.e <= r.x + r.width && point.f >= r.y && point.f <= r.y + r.height;
+    };
+    assert.ok(await page.evaluate(pinVisible), "Selected step is outside the zoomed map");
+    assert.equal(await page.locator(".map-zoom-level").textContent(), "400%");
+  } finally { await page.close(); }
+});

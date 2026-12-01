@@ -23,6 +23,7 @@ import {
 import { classInfo, raceInfo } from "../core/data";
 import { confirmAction, copyAddonGuide } from "../core/desktop";
 import { sameCharacterIdentity } from "../core/characterLocations";
+import { hasMapPosition } from "../core/mapWalks";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Stat, Tabs } from "../components/ui";
 import type { GuideStep } from "../core/types";
 import { ArrowLeft, BarChart3, Check, CheckCircle2, Clapperboard, Clipboard, Copy, Download, LayoutDashboard, ListChecks, Map, Play, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react";
@@ -49,6 +50,7 @@ export function GuidePage({ id }: { id: string }) {
   } = useApp();
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
   const [tab, setTab] = useState<GuideTab>("overview");
+  const [initialMapMode, setInitialMapMode] = useState<"atlas" | "zone">("atlas");
   const guide = guides.find((g) => g.id === id);
   const profile = guide && syncedProfile && sameCharacterIdentity(syncedProfile, guide.character) ? syncedProfile : null;
   const progress = guide ? progressMap[guide.id] ?? createProgress(guide, profile) : undefined;
@@ -97,21 +99,21 @@ export function GuidePage({ id }: { id: string }) {
     { value: "insights" as const, label: "Insights", icon: <BarChart3 size={16} /> },
   ];
 
-  const changeTab = (next: GuideTab) => {
+  const changeTab = (next: GuideTab, mapMode: "atlas" | "zone" = "atlas") => {
+    if (next === "map") setInitialMapMode(mapMode);
     setTab(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const toggle = (stepId: string, done: boolean) => {
     updateProgress(guide.id, (p) => markStep(p, guide, stepId, done));
   };
-  const focus = (step: GuideStep, showMap = false) => {
+  const focus = (step: GuideStep) => {
     setSelectedStep(step.id);
     updateProgress(guide.id, (p) => ({ ...p, currentStepId: step.id, updatedAt: new Date().toISOString(), source: "manual" }));
-    if (showMap) changeTab("map");
   };
   const showStepOnMap = (step: GuideStep) => {
     setSelectedStep(step.id);
-    changeTab("map");
+    changeTab("map", hasMapPosition(step) && dataset.zoneById.get(step.zone)?.map ? "zone" : "atlas");
   };
   const advance = () => updateProgress(guide.id, (p) => advanceStep(p, guide, 1));
   const reset = async () => {
@@ -203,7 +205,7 @@ export function GuidePage({ id }: { id: string }) {
                       <span className="muted small">{current.zoneName} · level {current.level ?? "—"}{current.xp ? ` · ${current.xp.toLocaleString()} XP` : ""}</span>
                     </div>
                     <div className="focus-step-actions">
-                      <Button variant="ghost" size="sm" onClick={() => focus(current, true)}>Show on map</Button>
+                      <Button variant="ghost" size="sm" onClick={() => showStepOnMap(current)}>Show on map</Button>
                       {upcoming[0] && <Button variant="ghost" size="sm" onClick={() => focus(upcoming[0])}>Next</Button>}
                     </div>
                   </div>
@@ -214,7 +216,7 @@ export function GuidePage({ id }: { id: string }) {
         )}
 
         {tab === "map" && (
-          <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={focused?.id} profile={profile} title="Route and focus" fill />
+          <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={focused?.id} profile={profile} title="Route and focus" defaultMode={initialMapMode} fill />
         )}
 
         {tab === "steps" && (

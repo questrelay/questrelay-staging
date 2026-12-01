@@ -531,16 +531,18 @@ export function AtlasMap({
   );
 }
 
-export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = false, stepOffset, onStepSelect }: {
+export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = false, stepOffset, onStepSelect, followSelection = Boolean(onStepSelect) }: {
   zoneId: number;
   steps: GuideStep[];
   activeStepId?: string | null;
   profile?: CharacterProfile | null;
   origin?: MapOrigin;
   fill?: boolean;
-  /** Original zero-based position of the preview's first step. */
+  /** Original zero-based position of the first step shown on this map. */
   stepOffset?: number;
   onStepSelect?: (id: string) => void;
+  /** Bring selections from the step list into view, keeping the player's zoom. */
+  followSelection?: boolean;
 }) {
   const { dataset } = useApp();
   const zone = dataset?.zoneById.get(zoneId);
@@ -577,8 +579,8 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
   const activeY = pins[activeIndex]?.y;
   const interactive = Boolean(onStepSelect);
   useEffect(() => {
-    if (interactive && activeX != null && activeY != null) viewport.reveal(activeX, activeY);
-  }, [interactive, activeStepId, activeX, activeY, viewport.reveal]);
+    if (followSelection && activeX != null && activeY != null) viewport.reveal(activeX, activeY);
+  }, [followSelection, activeStepId, activeX, activeY, viewport.reveal]);
   if (!dataset) return null;
   if (!zone?.map) return <div className="empty small">No map is available for this zone.</div>;
   const you = profile?.zone === zoneId && profile.x != null && profile.y != null
@@ -730,7 +732,7 @@ export function GuideMapCard({ steps, activeStepId, profile, origin, title = "Ro
       {mode === "atlas" ? (
         <AtlasMap steps={steps} activeStepId={activeStepId} profile={profile} origin={origin} height={height} fill={fill} onZoneSelect={(id) => { setSelected(id); setMode("zone"); }} />
       ) : (
-        <ZoneMap key={zone} zoneId={zone} steps={steps} activeStepId={activeStepId} profile={profile} origin={origin} fill={fill} />
+        <ZoneMap key={zone} zoneId={zone} steps={steps} stepOffset={0} activeStepId={activeStepId} followSelection profile={profile} origin={origin} fill={fill} />
       )}
     </div>
   );
