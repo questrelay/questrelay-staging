@@ -391,6 +391,22 @@ def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], 
     return points
 
 
+def local_loot_spawns(location: dict, points: list[dict], bounds: dict, rank: int | None) -> int:
+    # Match the reputation planner's 175-yard camp radius. Count attributable
+    # Questie slots near this waypoint, never the zone-wide sightings count.
+    if not all(isinstance(bounds.get(k), (int, float)) for k in ("maxX", "minX", "maxY", "minY")):
+        return 0
+    width = abs(bounds["maxY"] - bounds["minY"])
+    height = abs(bounds["maxX"] - bounds["minX"])
+    if not width or not height:
+        return 0
+    nearby = sum(p["zone"] == location["zone"] and
+                 math.hypot((p["x"] - location["x"]) * width / 100,
+                            (p["y"] - location["y"]) * height / 100) <= 175 for p in points)
+    # Map positions for a rare, rare elite or world boss are alternative spawns.
+    return min(nearby, 1) if rank in (2, 3, 4) else nearby
+
+
 def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: int | None = None) -> dict:
     key = (kind, entity_id)
     locations = spawns.get(key, [])
@@ -1992,14 +2008,14 @@ def main() -> None:
     add_cartel_deliveries(repeatables, quest_by_id, con)
     repeatables.sort(key=lambda r: (r["name"], r["id"]))
 
+    farm_points = farm_spawn_points(con, map_zone)
+    respawns = dict(con.execute(
+        "SELECT entity_id, seconds FROM m_respawn WHERE entity_type = 'npc' AND seconds > 0"
+    ))
     mob_reputation = []
     classic_rep = reputation_dir / "classic.json"
     if classic_rep.is_file():
         classic_catalog = json.loads(classic_rep.read_text(encoding="utf-8"))
-        farm_points = farm_spawn_points(con, map_zone)
-        respawns = dict(con.execute(
-            "SELECT entity_id, seconds FROM m_respawn WHERE entity_type = 'npc' AND seconds > 0"
-        ))
         spillovers = {t["faction"]: [
             {"faction": e["faction"], "rate": e["rate"], "maxRank": e["max_standing_rank_inclusive"]}
             for e in t["effects"]
@@ -2177,10 +2193,13 @@ def main() -> None:
         item_ids.update(item["id"] for item in record["requiredItems"])
     # A global drop-rate cutoff excluded whole zones and lower-level mobs. Which
     # sources are usable depends on the player's level, faction and itinerary.
+    loot_npc_ids = set()
     for iid in item_ids:
         for source in item_sources.get(iid, []):
             if source["type"] in ("npc", "vendor"):
                 npc_ids.add(source["id"])
+                if source["type"] == "npc":
+                    loot_npc_ids.add(source["id"])
             elif source["type"] == "object":
                 object_ids.add(source["id"])
     npc_ids.update(mob["creatureId"] for mob in mob_reputation)
@@ -2207,6 +2226,18 @@ def main() -> None:
             "friendly": n["friendly_to"],
             "locations": spawns.get(("npc", nid), [])[:8],
         }
+        if nid in loot_npc_ids:
+            if nid in respawns:
+                npc_out[str(nid)]["respawnSeconds"] = respawns[nid]
+            locations = []
+            for point in npc_out[str(nid)]["locations"]:
+                zone_map = map_by_area.get(point["zone"])
+                if zone_map and point["area"] not in instance_floor_ids:
+                    count = local_loot_spawns(point, farm_points[nid], zone_map["bounds"], n["rank"])
+                    if count:
+                        point = {**point, "lootSpawns": count}
+                locations.append(point)
+            npc_out[str(nid)]["locations"] = locations
         peace = peace_templates.get(n["faction_id"])
         if peace and n["friendly_to"] == peace[0]:
             npc_out[str(nid)]["forcedPeace"] = peace[1]

@@ -24,7 +24,7 @@ it("preserves documented farms outside the first twelve item sources", () => {
   }
 });
 
-it("farms Silk Cloth for Caught! from attackable mobs on each side at the Rebel Camp", async () => {
+it.each([0, 14])("farms Caught! from attackable mobs on each side with %i of 15 Silk Cloth held", async held => {
   const quest = world.questById.get(4449)!;
   const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]),
     dungeons: [], repeatables: [], mobReputation: [] };
@@ -33,14 +33,18 @@ it("farms Silk Cloth for Caught! from attackable mobs on each side at the Rebel 
     const guide = await planRoute(data, {
       character: { ...camp, name: "Tester", source: "addon", race, class: 1, level: 46, xp: 0, professions: [],
         questsDone: [], questLog: [{ title: quest.name, questId: quest.id, objectives: [
-          { text: "0/15 Silk Cloth", done: false }, { text: "8/8 Dark Iron Geologist slain", done: true },
+          { text: `${held}/15 Silk Cloth`, done: false }, { text: "8/8 Dark Iron Geologist slain", done: true },
         ] }] },
       preferences: { ...defaultPreferences(46), targetLevel: 47, dungeons: [], mandatoryDungeons: [], reputationGoals: [] },
     });
     const collection = guide.steps.find(step => step.kind === "collect" && step.questId === quest.id);
     expect(collection).toBeDefined();
     expect(guide.steps.filter(step => step.kind === "kill" && step.questId === quest.id)).toEqual([]);
-    expect(collection?.detail?.includes("Rebel Watchman")).toBe(race === 2);
+    const source = world.items[4306].sources.find(s => s.type === "npc" && collection?.detail?.startsWith(`Loot from ${world.npcs[s.id]?.name} ·`));
+    expect(source).toBeDefined();
+    expect(canLootNpc(world, source!.id, 46, "solo", quest.level, race)).toBe(true);
+    // A Horde player can finish one cloth here. Farming all fifteen on the lone guard incurs repeated waits.
+    expect(source!.id === 754).toBe(race === 2 && held === 14);
   }
 });
 

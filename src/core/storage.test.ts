@@ -120,6 +120,39 @@ describe("version-one library upgrades", () => {
     expect(JSON.parse(entries.get(storageKeys().guides)!)[0].format).toBe("questrelay");
   });
 
+  it("repairs the old crystal camp and connected walks in stored and imported guides", () => {
+    const rare = { zone: 33, x: 36.41, y: 55.94, z: 44 };
+    const camp = { zone: 33, x: 41.55, y: 43.48, z: 40 };
+    const port = { zone: 33, x: 27.12, y: 77.21 };
+    const oldPath = "1415:44062,93409;45746,89553";
+    const collect = { kind: "collect" as const, id: "s83", title: "Collect Singing Blue Crystal ×10", zoneName: "Stranglethorn Vale",
+      questId: 600, detail: "Loot from Verifonix · Quest: Venture Company Mining", objectiveRefs: [{ questId: 600, index: 1 }],
+      ...rare, walkPath: oldPath };
+    const turnin = { ...port, zoneName: collect.zoneName, kind: "turnin" as const, id: "s84", questId: 600, title: "Turn in", walkFrom: rare, walkPath: oldPath };
+    const custom = { ...collect, id: "custom", y: 56.25 };
+    for (const kind of ["travel", "fly"] as const) {
+      const before = { ...(kind === "travel" ? rare : port), zoneName: collect.zoneName, kind, id: "s82", title: "Reach the camp",
+        walkPath: oldPath, arrivalPath: oldPath, journeyDestination: rare };
+      const original = { ...guide, steps: [before, collect, turnin, custom] };
+      entries.set(storageKeys().guides, JSON.stringify([original]));
+      const [stored] = loadGuides();
+      expect(stored.id).toBe(guide.id);
+      for (const result of [stored, guideFromFile(JSON.stringify(original))]) {
+        expect(result.summary).toEqual(guide.summary);
+        const [approach, crystal, back, other] = result.steps;
+        expect(crystal).toMatchObject({ ...camp, id: "s83", objectiveRefs: collect.objectiveRefs, detail: expect.stringContaining("Strip Miner") });
+        expect(crystal.walkPath).toBeUndefined();
+        expect(approach.journeyDestination).toEqual(camp);
+        expect(approach.arrivalPath).toBeUndefined();
+        expect(approach).toMatchObject(kind === "travel" ? camp : { ...port, walkPath: oldPath });
+        if (kind === "travel") expect(approach.walkPath).toBeUndefined();
+        expect(back).toMatchObject({ ...port, id: "s84", walkFrom: camp });
+        expect(back.walkPath).toBeUndefined();
+        expect(other).toEqual(custom);
+      }
+    }
+  });
+
   it("preserves current guides and adds missing records from an older library", () => {
     const current = { ...guide, id: "current", name: "New entry" };
     entries.set(storageKeys().guides, JSON.stringify([current]));

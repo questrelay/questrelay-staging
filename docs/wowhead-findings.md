@@ -6,6 +6,12 @@ Wowhead publishes the points behind many of its NPC and object maps. It also pub
 
 For Akiris Reed, the item identifies Naga Explorer as the dropper. Its 27 Stranglethorn Vale pins span **24.0–28.2, 59.2–64.6**. Brinescale Trident names Brinescale Skirmisher, whose 23 pins span **20.9–24.8, 21.9–29.8**. Those coordinates confirm two separate camps. [Akiris item](https://www.wowhead.com/forever/item=4029/akiris-reed) · [Naga Explorer map data](https://nether.wowhead.com/forever/tooltip/npc/1907) · [Brinescale item](https://nether.wowhead.com/forever/tooltip/item/270305) · [Brinescale Skirmisher map data](https://nether.wowhead.com/forever/tooltip/npc/262397)
 
+### Singing Blue Crystal follow-up, December 1, 2026
+
+For *Venture Company Mining*, collect ten crystals from the Venture Co. camp around **41.6, 43.5** in Stranglethorn Vale. Strip Miners, Foremen, Surveyors and Tinkerers all drop them. Wowhead's Forever map places twelve Strip Miner pins at 40.4–42.2, 41.4–46.0. [Quest](https://www.wowhead.com/forever/quest=600/venture-company-mining) · [Strip Miner map](https://nether.wowhead.com/forever/tooltip/npc/674)
+
+Verifonix is a rare spawn farther south. Wowhead recorded crystals on 4 of 82 Verifonix loots and 5,041 of 15,749 Strip Miner loots. Those samples do not identify which players held the quest. The imported respawn timers are 95,400 seconds for Verifonix and 390 seconds for a Strip Miner. The planner keeps these reference timers separate from the reported drop fractions. [Forever loot table](https://www.wowhead.com/forever/item=3917/singing-blue-crystal#dropped-by) · [Verifonix map and classification](https://nether.wowhead.com/forever/tooltip/npc/14492) · [Database revision](https://github.com/brouznouf/factoruide/tree/1a08abf935e9f61575d2d76381d1186551b203ea)
+
 ## Results
 
 The three checks cover 1,202 distinct quests. Some appear in more than one check.

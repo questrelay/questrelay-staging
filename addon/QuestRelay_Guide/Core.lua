@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.22"
+QuestRelay.VERSION = "0.0.23"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -141,6 +141,34 @@ function QuestRelay:GuideMatchesPlayer(guide)
   return guideRealm == "" or guideRealm == realm
 end
 
+-- Saved guides keep their original source and walking geometry. Update the
+-- old standalone crystal card in place so its quest counter and progress survive.
+local checkedCrystalGuides = setmetatable({}, {__mode = "k"})
+local function repairCrystalWaypoint(guide)
+  if checkedCrystalGuides[guide] then return end
+  checkedCrystalGuides[guide] = true
+  local steps = guide.steps or {}
+  for i, step in ipairs(steps) do
+    if step.kind == "collect" and step.quest == 600 and step.zone == 33 and step.x == 36.41 and step.y == 55.94
+        and step.detail == "Loot from Verifonix · Quest: Venture Company Mining"
+        and (not step.objectives or #step.objectives <= 1) then
+      step.x, step.y = 41.55, 43.48
+      step.detail = "Loot from Venture Co. Strip Miner · Quest: Venture Company Mining"
+      step.walkPath = nil
+      -- The preceding transit may carry the walk to the old camp. The next
+      -- approach starts from that camp, even when the next action is a turn-in.
+      local before = steps[i - 1]
+      if before then
+        before.arrivalPath = nil
+        if before.kind == "travel" and before.zone == 33 and before.x == 36.41 and before.y == 55.94 then
+          before.x, before.y, before.walkPath = step.x, step.y, nil
+        end
+      end
+      if steps[i + 1] then steps[i + 1].walkPath = nil end
+    end
+  end
+end
+
 -- Older clipboard copies can shadow the desktop guide. Match the complete
 -- itinerary before enriching the original objects that hold progress.
 local comparedGuides = setmetatable({}, {__mode = "k"})
@@ -175,7 +203,11 @@ function QuestRelay:GetGuide()
     local written = QuestRelayGuides and QuestRelayGuides[name]
     local guide = imported or written
     if guide and self:GuideMatchesPlayer(guide) then
-      if imported and written and self:GuideMatchesPlayer(written) then inheritRouteData(imported, written) end
+      repairCrystalWaypoint(guide)
+      if imported and written and self:GuideMatchesPlayer(written) then
+        repairCrystalWaypoint(written)
+        inheritRouteData(imported, written)
+      end
       return guide
     end
     return nil

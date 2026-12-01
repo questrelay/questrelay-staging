@@ -50,7 +50,7 @@ import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
 import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, startingReputation } from "./reputationSources";
-import { campNearPoint, campPullLocation, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
+import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes } from "./flightRoutes";
 import { combineAuctionTrips } from "./shoppingTrips";
@@ -1996,12 +1996,32 @@ function expectedAttempts(amount: number, location?: Location | null): number {
   return Math.max(1, amount / expectedLootYield(location));
 }
 
+function lootRespawnWaitMinutes(state: PlannerState, point: Location, kills: number, fightSeconds: number): number {
+  if (kills <= 1 || point.source !== "npc" || point.sourceId == null) return 0;
+  const npc = state.dataset.npcs[point.sourceId];
+  if (!npc) return 0;
+  const waypoint = npc.locations.find(loc => loc.zone === point.zone && loc.x === point.x && loc.y === point.y);
+  const rare = npc.rank != null && npc.rank >= 2 && npc.rank <= 4;
+  const slots = rare && !point.instanceEntrance && !state.index.dungeonAt(point) ? 1 : waypoint?.lootSpawns;
+  if (!slots || kills <= slots) return 0;
+  // Assume the first set is alive. One slot can respawn while the others are fought.
+  const idleSeconds = Math.max(0, (npc.respawnSeconds ?? DEFAULT_RESPAWN_SECONDS) - (slots - 1) * fightSeconds);
+  const fullKills = Math.floor(kills);
+  const waits = Math.floor((fullKills - 1) / slots) + (fullKills % slots === 0 ? kills - fullKills : 0);
+  return waits * idleSeconds / 60;
+}
+
+function lootAttemptSeconds(state: PlannerState, questLevel: number, location?: Location | null): number {
+  if (location?.source === "object" || location?.source === "fishing" || location?.source === "interact") return 21;
+  const mobLevel = combatNpcLevel(state.dataset, location?.sourceId, questLevel);
+  return 8 + Math.max(0, mobLevel - state.level);
+}
+
 function sourceWorkMinutes(state: PlannerState, questLevel: number, amount: number, location?: Location | null): number {
   if (location?.source === "vendor") return AUCTION_PURCHASE_MINUTES;
   const attempts = expectedAttempts(amount, location);
-  if (location?.source === "object" || location?.source === "fishing" || location?.source === "interact") return attempts * 0.35;
-  const mobLevel = combatNpcLevel(state.dataset, location?.sourceId, questLevel);
-  return attempts * (8 + Math.max(0, mobLevel - state.level)) / 60;
+  const seconds = lootAttemptSeconds(state, questLevel, location);
+  return attempts * seconds / 60 + (location ? lootRespawnWaitMinutes(state, location, attempts, seconds) : 0);
 }
 
 function pickupMinutes(state: PlannerState, quest: Quest, location: Location): number {
@@ -2665,7 +2685,7 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
       const roundTrip = journeyMinutes(state, end, point) + journeyMinutes(state, point, end);
       // Include time finding/pulling mobs as well as the expected fights per drop.
       const pulls = expectedAttempts(missing, point);
-      const combat = sourceWorkMinutes(state, quest.level, missing, point) + pulls * 0.1;
+      const combat = pulls * (lootAttemptSeconds(state, quest.level, point) / 60 + 0.1);
       const localSpawns = Math.max(1, point.count ?? 1);
       const respawns = Math.max(0, pulls - localSpawns) / localSpawns * (point.respawnSeconds ?? 390) / 60;
       // Mobs can respawn during combat or the trip to the giver. Use one
@@ -4322,7 +4342,7 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     const killTargets = new Set(killGroups.keys());
     const mergedItems = new Map<
       string,
-      { name: string; amount: number; sourceId: number; chance: number }
+      { name: string; amount: number; source: Location; chance: number }
     >();
     const separateItems = new Map<string, { item: BatchObjective; amount: number; quests: Set<string> }>();
     const others = new Map<string, BatchObjective>();
@@ -4341,7 +4361,7 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
             mergedItems.set(key, {
               name: item.objective.name ?? "item",
               amount,
-              sourceId: source.sourceId!,
+              source,
               chance: expectedLootYield(source),
             });
           }
@@ -4386,24 +4406,30 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     }
     // Different drops can progress on the same kills. Identical requested items
     // were summed above, so each delivery still receives its full quantity.
-    const farms = new Map<number, { kills: number; mobLevel: number }>();
-    const includeFarm = (id: number, kills: number, fallback: number) => {
-      if (kills > (farms.get(id)?.kills ?? 0)) farms.set(id, { kills, mobLevel: combatNpcLevel(state.dataset, id, fallback) });
+    const farms = new Map<number, { extraKills: number; totalKills: number; mobLevel: number; source: Location }>();
+    const includeFarm = (source: Location, attempts: number, fallback: number) => {
+      const id = source.sourceId!;
+      const covered = killGroups.get(id)?.amount ?? 0;
+      const totalKills = Math.max(covered, attempts);
+      if (totalKills > (farms.get(id)?.totalKills ?? 0)) {
+        farms.set(id, { extraKills: totalKills - covered, totalKills, source, mobLevel: combatNpcLevel(state.dataset, id, fallback) });
+      }
     };
     for (const item of mergedItems.values()) {
-      const kill = killGroups.get(item.sourceId)!;
-      includeFarm(item.sourceId, item.amount / item.chance - kill.amount, kill.quest.level);
+      const kill = killGroups.get(item.source.sourceId!)!;
+      includeFarm(item.source, Math.max(1, item.amount / item.chance), kill.quest.level);
     }
     for (const item of separateItems.values()) {
       const loc = item.item.location;
       if (loc.source === "npc" && loc.sourceId != null) {
-        includeFarm(loc.sourceId, expectedAttempts(item.amount, loc), item.item.quest.level);
+        includeFarm(loc, expectedAttempts(item.amount, loc), item.item.quest.level);
       } else work += sourceWorkMinutes(state, item.item.quest.level, item.amount, loc);
     }
     for (const item of others.values()) work += objectiveWorkMinutes(state, item.quest, item.objective);
 
-    for (const { kills, mobLevel } of farms.values()) {
-      work += kills * (8 + Math.max(0, mobLevel - state.level)) / 60;
+    for (const { extraKills, totalKills, mobLevel, source } of farms.values()) {
+      const fightSeconds = 8 + Math.max(0, mobLevel - state.level);
+      work += extraKills * fightSeconds / 60 + lootRespawnWaitMinutes(state, source, totalKills, fightSeconds);
     }
 
     const primary =
@@ -4459,8 +4485,8 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
       const estimated = kill.amount - kill.confirmed;
       if (estimated > 0) addXp(state, objectiveMobXp(state, kill.quest, { ...kill.objective, amount: estimated }), "mobs");
     }
-    for (const { kills, mobLevel } of farms.values()) {
-      addXp(state, farmXp(state, mobLevel, kills), "mobs");
+    for (const { extraKills, mobLevel } of farms.values()) {
+      addXp(state, farmXp(state, mobLevel, extraKills), "mobs");
     }
     for (const item of others.values()) addXp(state, objectiveMobXp(state, item.quest, item.objective), "mobs");
     step.xp = state.xpTotal - startingXp || undefined;

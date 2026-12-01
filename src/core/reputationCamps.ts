@@ -4,7 +4,7 @@ import type { Dataset, Location, MobReputation } from "./types";
 // At ordinary running speed, the edge of a camp is about 25 seconds from its center.
 const CAMP_RADIUS_YARDS = 175;
 const RUN_YARDS_PER_SECOND = 7;
-const DEFAULT_RESPAWN_SECONDS = 300;
+export const DEFAULT_RESPAWN_SECONDS = 300;
 
 interface Spawn {
   mob: MobReputation;

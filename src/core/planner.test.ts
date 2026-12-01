@@ -2471,6 +2471,33 @@ describe("crafted quest items", () => {
     expect(collect.time! - accept.time!).toBeGreaterThanOrEqual((10 / mob.chance) * 8 / 60);
   });
 
+  it("prices repeat loot from the local population and keeps a guaranteed one-kill pickup", async () => {
+    const data = dataset();
+    const solo = { zone: 12, x: 50, y: 50, source: "npc", sourceId: 101, chance: 1, count: 25 };
+    const camp = { ...solo, sourceId: 102, x: 60 };
+    const delivery = quest({ id: 606, name: "Crystal samples", level: 1, zone: 12, objectives: [
+      { i: 1, type: "item", target: 3917, name: "Crystal", amount: 10, text: null, locations: [solo, camp] },
+    ] });
+    data.quests = [delivery];
+    data.questById = new Map([[delivery.id, delivery]]);
+    for (const [point, rank, lootSpawns] of [[solo, 4, 25], [camp, 0, 12]] as const) {
+      data.npcs[point.sourceId] = { id: point.sourceId, name: "Mob", level: 1, rank, zone: 12,
+        subname: null, friendly: null, locations: [{ ...point, lootSpawns }], respawnSeconds: 390 };
+    }
+    const run = async () => (await planRoute(data, { character, preferences })).steps.find(s => s.kind === "collect");
+    expect(await run()).toMatchObject({ x: camp.x });
+    // An ordinary named NPC can also have one slot despite many sightings.
+    data.npcs[solo.sourceId].rank = 0;
+    data.npcs[solo.sourceId].locations[0].lootSpawns = 1;
+    expect(await run()).toMatchObject({ x: camp.x });
+    delivery.objectives[0].amount = 1;
+    expect(await run()).toMatchObject({ x: solo.x });
+    // A unique source still works. Three kills require two respawns after the first kill.
+    delivery.objectives[0].locations = [solo];
+    delivery.objectives[0].amount = 3;
+    expect((await run())!.time).toBeGreaterThanOrEqual(13);
+  });
+
   it("passes up a summoned reaper and reports a supplier's limited stock for Gyro... What?", async () => {
     const data = dataset();
     const camp = { zone: 12, x: 50, y: 50, source: "npc", sourceId: 2676, chance: 1 };

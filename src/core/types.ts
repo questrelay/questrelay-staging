@@ -79,6 +79,8 @@ export interface Location {
   /** World elevation in yards when the source identifies the floor. */
   z?: number;
   count?: number;
+  /** Attributable outdoor spawn slots near this NPC waypoint. Raw sighting counts can include patrol positions. */
+  lootSpawns?: number;
   source?: string;
   sourceId?: number;
   /** Mean items per kill or gathering attempt when available. Stacks can exceed one. */
@@ -367,6 +369,8 @@ export interface NpcRecord {
   /** Upper end of the spawn range, when supplied by the NPC catalog. */
   maxLevel?: number | null;
   rank: number | null;
+  /** Reference respawn interval in seconds, when known for a loot source. */
+  respawnSeconds?: number;
   zone: number | null;
   friendly: string | null;
   /** Same-team city faction and playable race mask with forced peace. */

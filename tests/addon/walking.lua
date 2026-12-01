@@ -198,4 +198,47 @@ QuestRelayDB.imported.Saved = {name="Saved",steps={{kind="dungeon",id="d1",title
 assert(QuestRelay:GetGuide().steps[1].rewards == newerRewards, "the imported planned quest list takes precedence")
 QuestRelayDB.imported.Saved = {name="Saved",steps={{kind="dungeon",id="d1",title="Run Dire Maul"}}}
 assert(not QuestRelay:GetGuide().steps[1].rewards, "a different run with the same guide name cannot inherit a quest list")
+
+-- The originally exported crystal waypoint pointed at a rare named goblin.
+-- Imported guides shadow their desktop copies and progress uses the original step IDs.
+local function oldCrystalGuide()
+  return {name="Mining", steps={
+    {id="s82",kind="fly",walkPath=path,arrivalPath=arrival},
+    {id="s83",kind="collect",zone=33,x=36.41,y=55.94,quest=600,
+      detail="Loot from Verifonix · Quest: Venture Company Mining",walkPath=path,
+      objectives={{quest=600,index=1,name="Singing Blue Crystal"}}},
+    {id="s84",kind="turnin",quest=600,x=27.12,y=77.21,walkPath=path},
+    {id="s85",kind="fly",walkPath=path,arrivalPath=arrival},
+  }}
+end
+local copiedGuide, writtenGuide = oldCrystalGuide(), oldCrystalGuide()
+QuestRelayDB.imported.Mining, QuestRelayGuides.Mining, QuestRelayActive = copiedGuide, writtenGuide, "Mining"
+local progress = {current=2,done={s82=true},browsing=true}
+QuestRelayDB.progress.Mining = progress
+local function checkCrystalGuide(guide)
+  local steps = guide.steps
+  assert(steps[2].id == "s83" and steps[2].x == 41.55 and steps[2].y == 43.48, "the crystal waypoint should point at Crystalvein's mining camp")
+  assert(steps[2].detail:find("Venture Co. Strip Miner", 1, true) and not steps[2].detail:find("Verifonix", 1, true))
+  assert(steps[2].objectives[1].quest == 600 and steps[2].objectives[1].index == 1)
+  assert(not steps[1].arrivalPath and not steps[2].walkPath and not steps[3].walkPath, "old trails into and out of the rare spawn must disappear")
+  assert(steps[1].walkPath == path and steps[4].walkPath == path and steps[4].arrivalPath == arrival)
+end
+checkCrystalGuide(QuestRelay:GetGuide())
+assert(QuestRelay:GetGuide() == copiedGuide and QuestRelay:State() == progress and progress.current == 2 and progress.done.s82)
+QuestRelayDB.imported.Mining = nil
+checkCrystalGuide(QuestRelay:GetGuide())
+local currentGuide = oldCrystalGuide()
+local current = currentGuide.steps[2]
+current.x, current.y, current.detail = 41.55, 43.48, "Loot from Venture Co. Strip Miner · Quest: Venture Company Mining"
+QuestRelayGuides.Mining = currentGuide
+assert(QuestRelay:GetGuide().steps[2].walkPath == path and currentGuide.steps[3].walkPath == path, "a corrected route keeps its terrain walks")
+local customGuide = oldCrystalGuide()
+customGuide.steps[2].y = 56.25
+QuestRelayGuides.Mining = customGuide
+assert(QuestRelay:GetGuide().steps[2].y == 56.25 and customGuide.steps[2].walkPath == path, "customized crystal waypoints survive")
+local travelGuide = oldCrystalGuide()
+local travel = travelGuide.steps[1]
+travel.kind, travel.zone, travel.x, travel.y = "travel", 33, 36.41, 55.94
+QuestRelayGuides.Mining = travelGuide
+assert(QuestRelay:GetGuide().steps[1].x == 41.55 and travel.y == 43.48 and not travel.walkPath, "the preceding travel card must use the corrected destination")
 print("Walking turns, transit handoff and guide clipboard compatibility passed")

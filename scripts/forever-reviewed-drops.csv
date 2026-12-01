@@ -1,6 +1,12 @@
 item,item_name,quest_item,item_level,required_level,npc,name,evidence,displayed_percent,looted,sampled
 3163,Blackened Skull,yes,1,,1522,Darkeye Bonecaster,tooltip,24.46,,
 3421,Simple Wildflowers,no,10,,8766,Forest Ooze,tooltip,0.55,,
+3917,Singing Blue Crystal,yes,1,,674,Venture Co. Strip Miner,samples,,5041,15749
+3917,Singing Blue Crystal,yes,1,,675,Venture Co. Foreman,samples,,527,1578
+3917,Singing Blue Crystal,yes,1,,676,Venture Co. Surveyor,samples,,493,1519
+3917,Singing Blue Crystal,yes,1,,677,Venture Co. Tinkerer,samples,,311,1111
+3917,Singing Blue Crystal,yes,1,,4723,Foreman Cozzle,samples,,93,1735
+3917,Singing Blue Crystal,yes,1,,14492,Verifonix,samples,,4,82
 4600,Cherry Grog,no,35,25,14322,Stomper Kreeg,tooltip,11.11,,
 5383,Athrikus Narassin's Head,yes,1,,3660,Athrikus Narassin,tooltip,37.92,,
 6655,Glowing Ember,yes,1,,5893,Minor Manifestation of Fire,tooltip,100.00,,
