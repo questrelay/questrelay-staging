@@ -14,6 +14,20 @@ const guide = (steps: GuideStep[]): Guide => ({
   summary: { startLevel: 1, targetLevel: 60 }, steps,
 } as Guide);
 
+it("writes every same-named library entry under a distinct stable key, including names that look like keys", () => {
+  const route = guide([]);
+  const a = { ...route, id: "a", routeRevision: "revision-1" };
+  const b = { ...route, id: "b", character: { ...route.character, name: "Rider" } };
+  const literal = { ...route, name: "@route:a", id: "literal" };
+  for (const guides of [[a, b, literal], [literal, b, a]]) {
+    const lua = guideToLua(guides, a.id);
+    expect(lua).toContain('QuestRelayActive = "@@route:a"');
+    expect(lua).toContain('["@@route:a"] = {\n    name = "Walking trails",\n    libraryId = "a",\n    id = "a/revision-1"');
+    expect(lua).toContain('["@route:b"] = {\n    name = "Walking trails",\n    libraryId = "b"');
+    expect(lua).toContain('["@route:a"] = {\n    name = "@route:a",\n    libraryId = "literal"');
+  }
+});
+
 it("detects an interrupted clipboard copy before treating the remaining steps as a guide", () => {
   const text = encodeGuideText(guide([step("a"), step("b")]));
   const [header, first] = text.split("\n");

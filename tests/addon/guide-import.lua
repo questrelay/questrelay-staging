@@ -44,4 +44,61 @@ for _, incomplete in ipairs({header.."\n"..first, header.."\n"..first.."\nbroken
   assert(not QuestRelay:ImportGuideString(incomplete), "truncated or duplicate rows must not replace a saved route")
   assert(QuestRelay:GetGuide() == original and QuestRelay:State() == originalState)
 end
-print("Guide import selection and retry progress passed")
+local function desktop(name, owner, id)
+  return {name=name, character={name=owner, realm="Test Realm"}, libraryId=id, id=id.."/r1",
+    steps={{id="s1", kind="travel", title="Cross "..id}}}
+end
+local arin, borin = desktop("Shared", "Arin", "a"), desktop("Shared", "Borin", "b")
+local literal = desktop("Shared [Arin-Test Realm]", "Arin", "c")
+QuestRelayGuides = { ["@@route:a"]=arin, ["@route:b"]=borin, [literal.name]=literal }
+QuestRelayActive = "@route:b"
+QuestRelayDB.activeByCharacter["Arin-Test Realm"] = "Shared" -- The old name-only preference.
+QuestRelayDB.activeByCharacter["Borin-Test Realm"] = nil
+assert(QuestRelay:GetGuide() == arin)
+local ownProgress = QuestRelay:State()
+ownProgress.done.s1 = true
+player = "Borin"
+assert(QuestRelay:GetGuide() == borin and not QuestRelay:State().done.s1)
+QuestRelay:UseGuide("Shared")
+assert(QuestRelay:GetGuide() == borin)
+player = "Arin"
+assert(QuestRelay:GetGuide() == arin and QuestRelay:State() == ownProgress)
+
+local messages = {}
+function QuestRelay:Print(text) messages[#messages+1] = text end
+QuestRelay:PrintGuideList()
+local stars = 0
+for _, message in ipairs(messages) do if message:find("* ", 1, true) then stars = stars + 1 end end
+assert(stars == 1)
+QuestRelay:UseGuide(literal.name)
+assert(QuestRelay:GetGuide() == literal, "a real display name wins over a generated command label")
+local function labelFor(guide)
+  for _, entry in ipairs(QuestRelay:GuideChoices()) do if entry.guide == guide then return entry.label end end
+end
+QuestRelay:UseGuide(labelFor(arin))
+assert(QuestRelay:GetGuide() == arin and QuestRelay:State() == ownProgress)
+
+local imported = "QR1~Shared~20~30\ns1~travel~267~Hillsbrad~31~42~0~~Visit the inn~"
+QuestRelayGuideAliases = { Shared={"@@route:a", "@route:b"} }
+arin.steps[1] = { id="s1", kind="travel", zone=267, x=31, y=42, title="Visit the inn", walkPath="267:0,0;100,100" }
+assert(QuestRelay:ImportGuideString(imported))
+local copy, copyProgress = QuestRelay:GetGuide(), QuestRelay:State()
+assert(copy == QuestRelayDB.imported.Shared and copyProgress ~= ownProgress)
+assert(copy.steps[1].walkPath == arin.steps[1].walkPath, "matching imports inherit geometry from the correct same-named desktop route")
+QuestRelay:UseGuide(labelFor(arin))
+assert(QuestRelay:GetGuide() == arin)
+QuestRelay:UseGuide("Shared")
+assert(QuestRelay:GetGuide() == arin and messages[#messages]:find("Several",1,true))
+QuestRelay:UseGuide(labelFor(copy))
+assert(QuestRelay:GetGuide() == copy and QuestRelay:State() == copyProgress)
+QuestRelay:UseGuide(labelFor(arin))
+
+-- The library ID survives a rename/regeneration or losing a same-name sibling.
+local revised = desktop("Renamed", "Arin", "a")
+revised.id = "a/r2"
+QuestRelayGuides = {Renamed=revised, Shared=borin, [literal.name]=literal}
+QuestRelayActive = "Shared"
+assert(QuestRelay:GetGuide() == revised and not QuestRelay:State().done.s1)
+player = "Borin"
+assert(QuestRelay:GetGuide() == borin)
+print("Guide import, duplicate names, character selection and progress passed")

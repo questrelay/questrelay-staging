@@ -316,14 +316,37 @@ function luaNumber(value: number | undefined | null): string {
 /** The data addon the desktop app writes into the game's AddOns folder. */
 export function guideToLua(guides: Guide[], activeId: string | null, progress?: Record<string, GuideProgress>, questItems?: QuestItemRequirements): string {
   const active = guides.find((g) => g.id === activeId) ?? guides[0] ?? null;
+  const idsByName = new Map<string, string[]>();
+  for (const guide of guides) {
+    const ids = idsByName.get(guide.name);
+    if (ids) ids.push(guide.id);
+    else idsByName.set(guide.name, [guide.id]);
+  }
+  const reserved = new Set(idsByName.keys());
+  const keys = new Map<string, string>();
+  for (const g of guides) {
+    let key = g.name;
+    if (idsByName.get(key)!.length > 1) {
+      key = "@route:" + g.id;
+      while (reserved.has(key)) key = "@" + key;
+      reserved.add(key);
+    }
+    keys.set(g.id, key);
+  }
   const lines: string[] = [
     "-- Quest Relay generates this guide data. Manual edits will be overwritten.",
     "-- This addon is data only. The QuestRelay_Guide addon reads it.",
     `QuestRelayDataVersion = "${appVersion}"`,
-    "QuestRelayActive = " + (active ? luaString(active.name) : "nil"),
+    "QuestRelayActive = " + (active ? luaString(keys.get(active.id)!) : "nil"),
     "QuestRelayGuideOrder = {",
   ];
-  for (const guide of guides) lines.push(`  ${luaString(guide.name)},`);
+  for (const guide of guides) lines.push(`  ${luaString(keys.get(guide.id)!)},`);
+  lines.push("}", "QuestRelayGuideAliases = {");
+  for (const [name, ids] of idsByName) {
+    if (ids.length < 2) continue;
+    const aliases = ids.map(id => keys.get(id)!).sort();
+    lines.push(`  [${luaString(name)}] = {${aliases.map(luaString).join(", ")}},`);
+  }
   lines.push("}", "QuestRelayQuestItems = {");
   const requirements = questItems ?? {};
   for (const questId of Object.keys(requirements).map(Number).sort((a, b) => a - b)) {
@@ -333,8 +356,9 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
   lines.push("}", "QuestRelayGuides = {");
   for (const guide of guides) {
     const done = new Set(progress?.[guide.id]?.completed ?? []);
-    lines.push(`  [${luaString(guide.name)}] = {`);
+    lines.push(`  [${luaString(keys.get(guide.id)!)}] = {`);
     lines.push(`    name = ${luaString(guide.name)},`);
+    lines.push(`    libraryId = ${luaString(guide.id)},`);
     lines.push(`    id = ${luaString(guide.routeRevision ? guide.id + "/" + guide.routeRevision : guide.id)},`);
     lines.push(`    character = { name = ${luaString(guide.character.name)}, realm = ${luaString(guide.character.realm ?? "")} },`);
     lines.push(`    startLevel = ${luaNumber(guide.summary.startLevel)},`);
@@ -387,7 +411,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.24";
+export const GUIDE_ADDON_VERSION = "0.0.25";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide

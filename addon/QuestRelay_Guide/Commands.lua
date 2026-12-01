@@ -207,10 +207,13 @@ function QuestRelay:EncodeGuide()
   return text
 end
 
-local function selectGuide(relay, name)
-  QuestRelayDB.active = name
+local function selectGuide(relay, key, imported)
+  QuestRelayDB.active = key
   local characterKey = relay:CharacterKey()
-  if characterKey then QuestRelayDB.activeByCharacter[characterKey] = name end
+  if characterKey then
+    local disk = not imported and QuestRelayGuides and QuestRelayGuides[key]
+    QuestRelayDB.activeByCharacter[characterKey] = { key=key, imported=imported, libraryId=disk and disk.libraryId }
+  end
 end
 
 function QuestRelay:ImportGuideString(text)
@@ -347,25 +350,24 @@ function QuestRelay:ImportGuideString(text)
     QuestRelayDB.imported[name] = guide
     QuestRelayDB.progress[guide.id or name] = { done = {}, current = nil, started = time() }
   end
-  selectGuide(self, name)
+  selectGuide(self, name, true)
   self:RefreshAll()
   self:Print(string.format("Imported |cffffffff%s|r (%d steps).", name, #guide.steps))
   return true
 end
 
 function QuestRelay:PrintGuideList()
-  local keys = self:GuideKeys()
-  if #keys == 0 then
+  local choices = self:GuideChoices()
+  if #choices == 0 then
     self:Print("No guides. Use /qr import or write one from the app.")
     return
   end
-  local active = self:GuideName()
+  local active = self:GetGuide()
   self:Print("Guides:")
-  for _, name in ipairs(keys) do
-    local guide = QuestRelayDB.imported[name] or (QuestRelayGuides and QuestRelayGuides[name])
-    local character = guide and guide.character and guide.character.name
-    local marker = name == active and "|cffe3bc64* |r" or "  "
-    self:Print(marker .. name .. (character and (" |cff9aa4b2(" .. character .. ")|r") or ""))
+  for _, entry in ipairs(choices) do
+    local character = entry.guide.character and entry.guide.character.name
+    local marker = entry.guide == active and "|cffe3bc64* |r" or "  "
+    self:Print(marker .. entry.label .. (character and entry.name == entry.label and (" |cff9aa4b2(" .. character .. ")|r") or ""))
   end
 end
 
@@ -374,29 +376,34 @@ function QuestRelay:UseGuide(name)
     self:Print("Usage: /qr use <guide name>")
     return
   end
-  local keys = self:GuideKeys()
-  local found = nil
-  for _, key in ipairs(keys) do
-    if key == name then found = key break end
-  end
-  if not found then
-    local lower = name:lower()
-    for _, key in ipairs(keys) do
-      if key:lower():find(lower, 1, true) then found = key break end
+  local query = name:lower()
+  local choices = self:GuideChoices()
+  local found, rank, ambiguous, other = nil, 0, false, 0
+  for _, entry in ipairs(choices) do
+    local label = entry.label:lower()
+    local match = label == query and 3 or entry.name:lower() == query and 2 or label:find(query, 1, true) and 1 or 0
+    if match > 0 then
+      if self:GuideMatchesPlayer(entry.guide) then
+        if match > rank then found, rank, ambiguous = entry, match, false
+        elseif match == rank then ambiguous = true end
+      elseif match > other then other = match end
     end
+  end
+  if other > rank then
+    self:Print("This guide belongs to another character.")
+    return
+  end
+  if ambiguous then
+    self:Print("Several guides match. Use /qr list, then /qr use followed by the full listed name.")
+    return
   end
   if not found then
     self:Print("No guide named " .. name .. ".")
     return
   end
-  local guide = QuestRelayDB.imported[found] or (QuestRelayGuides and QuestRelayGuides[found])
-  if not self:GuideMatchesPlayer(guide) then
-    self:Print("This guide belongs to another character.")
-    return
-  end
-  selectGuide(self, found)
+  selectGuide(self, found.key, found.imported)
   self:RefreshAll()
-  self:Print("Following |cffffffff" .. found .. "|r.")
+  self:Print("Following |cffffffff" .. found.label .. "|r.")
 end
 
 function QuestRelay:PrintTextChunks(text)
