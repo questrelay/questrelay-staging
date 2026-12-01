@@ -1,7 +1,9 @@
-name: Publish web planner
+name: Validate and publish web planner
 
 on:
   push:
+    branches: [main, experimental]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -9,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: github-pages
-  cancel-in-progress: false
+  group: web-planner-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -23,6 +25,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Test the in-game addon
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y luajit
+          npm run test:addon
       - name: Check outdoor farming waypoints from known problem spawns
         run: npm run audit:loot -- --ids=600,2822,4449,7734,9126
       - name: Replay every shipped quest
@@ -30,12 +37,18 @@ jobs:
       - name: Replay mixed routes for all playable race and class combinations
         run: npm run audit:routes -- --all-levels
       - run: npm run build
+      - name: Test map navigation in the built planner
+        run: |
+          npx playwright install --with-deps firefox
+          node scripts/guide-map-focus.test.mjs
       - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pages: write
