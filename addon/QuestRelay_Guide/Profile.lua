@@ -12,11 +12,11 @@ local CLASS_IDS = {
   SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11,
 }
 
-local PROFESSION_NAMES = {
-  alchemy = true, blacksmithing = true, enchanting = true, engineering = true,
-  herbalism = true, inscription = true, jewelcrafting = true, leatherworking = true,
-  mining = true, skinning = true, tailoring = true, cooking = true, fishing = true,
-  ["first aid"] = true,
+local PROFESSION_IDS = {
+  alchemy = 171, blacksmithing = 164, enchanting = 333, engineering = 202,
+  herbalism = 182, inscription = 773, jewelcrafting = 755, leatherworking = 165,
+  mining = 186, skinning = 393, tailoring = 197, cooking = 185, fishing = 356,
+  ["first aid"] = 129,
 }
 
 local function jsonString(value)
@@ -143,14 +143,29 @@ function QuestRelay:QuestLog()
 end
 
 function QuestRelay:Professions()
-  local out = {}
-  local seen = {}
-  local function add(name, rank, maxRank)
+  local out, byName, byID, ids = {}, {}, {}, {}
+  for name, id in pairs(PROFESSION_IDS) do
+    ids[name] = id
+    local localized = _G[name:upper():gsub(" ", "_")]
+    if type(localized) == "string" then ids[localized:lower()] = id end
+  end
+  local function add(name, rank, maxRank, id, bonus)
     if type(name) ~= "string" or name == "" then return end
     local key = name:lower()
-    if seen[key] then return end
-    seen[key] = true
-    out[#out + 1] = { id = 0, name = name, skill = tonumber(rank) or 0, max = tonumber(maxRank) or 0 }
+    id = tonumber(id)
+    if not id or id <= 0 then id = ids[key] end
+    local row = byName[key] or (id and byID[id])
+    if not row then
+      row = { id = id or 0, name = name }
+      out[#out + 1] = row
+    end
+    byName[key] = row
+    if id then row.id = id; byID[id] = row end
+    row.skill = row.skill or tonumber(rank)
+    row.max = row.max or tonumber(maxRank)
+    -- Both APIs describe the same active modifier. Prefer the profession API
+    -- when it supplied a number (including zero), then fill any missing value.
+    row.bonus = row.bonus or tonumber(bonus)
   end
 
   -- Forever returns the profession indices as several values, not a table. The
@@ -161,43 +176,44 @@ function QuestRelay:Professions()
       if #list == 1 and type(list[1]) == "table" then list = list[1] end
       for _, index in pairs(list) do
         if index ~= nil then
-          local infoOk, name, _, rank, maxRank = pcall(GetProfessionInfo, index)
-          if infoOk then add(name, rank, maxRank) end
+          local infoOk, name, _, rank, maxRank, _, _, id, bonus = pcall(GetProfessionInfo, index)
+          if infoOk then add(name, rank, maxRank, id, bonus) end
         end
       end
-      if #out > 0 then return out end
     end
   end
 
-  -- Older clients only expose the skill lines. Collapsed headers hide their
-  -- children from the scan, so expand them first (as the skills UI does).
-  if GetNumSkillLines and GetSkillLineInfo and ExpandSkillHeader then
-    local okCount, count = pcall(GetNumSkillLines)
-    count = okCount and tonumber(count) or 0
-    for index = count, 1, -1 do
-      local okRow, _, isHeader = pcall(GetSkillLineInfo, index)
-      if okRow and isHeader then pcall(ExpandSkillHeader, index) end
-    end
-  end
+  -- Some clients expose a partial profession list or omit modifiers there.
+  -- Expanding from the bottom preserves the original header indices.
   if GetNumSkillLines and GetSkillLineInfo then
-    local ok, count = pcall(GetNumSkillLines)
-    count = ok and tonumber(count) or 0
-    -- Match by the skills pane's own grouping when possible. That keeps the
-    -- scan working even if a profession's localized name differs.
     local professionHeader = _G.PROFESSIONS or "Professions"
     local secondaryHeader = _G.SECONDARY_SKILLS or "Secondary Skills"
+    local opened = {}
+    local function count()
+      local ok, n = pcall(GetNumSkillLines)
+      return ok and tonumber(n) or 0
+    end
+    if ExpandSkillHeader and CollapseSkillHeader then
+      for index = count(), 1, -1 do
+        local ok, name, header, expanded = pcall(GetSkillLineInfo, index)
+        if ok and header and not expanded and (name == professionHeader or name == secondaryHeader)
+          and pcall(ExpandSkillHeader, index) then opened[#opened + 1] = index end
+      end
+    end
     local category
-    for index = 1, count do
-      local infoOk, name, isHeader, _, rank, _, _, maxRank = pcall(GetSkillLineInfo, index)
+    for index = 1, count() do
+      -- Field five is pending training points. Field six is the skill modifier.
+      local infoOk, name, isHeader, _, rank, _, bonus, maxRank = pcall(GetSkillLineInfo, index)
       local key = type(name) == "string" and name:lower() or nil
       if infoOk then
         if isHeader then
           category = name
-        elseif key and (category == professionHeader or category == secondaryHeader or PROFESSION_NAMES[key]) then
-          add(name, rank, maxRank)
+        elseif key and (category == professionHeader or category == secondaryHeader or ids[key] or byName[key]) then
+          add(name, rank, maxRank, nil, bonus)
         end
       end
     end
+    for index = #opened, 1, -1 do pcall(CollapseSkillHeader, opened[index]) end
   end
   return out
 end
@@ -608,7 +624,9 @@ function QuestRelay:ProfileJSON()
   parts[#parts + 1] = '"professions":['
   for index, profession in ipairs(profile.professions) do
     if index > 1 then parts[#parts + 1] = "," end
-    parts[#parts + 1] = '{"id":' .. tostring(profession.id or 0) .. ',"name":' .. jsonString(profession.name) .. ',"skill":' .. tostring(profession.skill or 0) .. ',"max":' .. tostring(profession.max or 0) .. "}"
+    parts[#parts + 1] = '{"id":' .. tostring(profession.id or 0) .. ',"name":' .. jsonString(profession.name)
+      .. ',"skill":' .. tostring(profession.skill or 0) .. ',"max":' .. tostring(profession.max or 0)
+      .. (profession.bonus == nil and "" or ',"bonus":' .. tostring(profession.bonus)) .. "}"
   end
   parts[#parts + 1] = "],"
 

@@ -19,6 +19,22 @@ Of the 207 IDs without a hand-in, 148 have a live offer or collector condition, 
 
 The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 53,626 steps covering 1,634 distinct quests. It found zero violations of the checked rules.
 
+## December 2 contact and fishing checks
+
+The terrain check compared 2,367 distinct mapped pickup and hand-in positions across 4,769 quests with up to eight nearby quest, flight or inn locations in the same zone. Twelve positions had a one-way barrier against every tested neighbor. Of 21 quests using those positions, 14 failed to generate from a nearby town or tunnel with terrain enabled and completed with terrain disabled. All 14 now generate from those same starting positions with terrain enabled. Three level-60 warlock exchanges remained unavailable under both settings. That comparison does not establish their offer or disguise requirements.
+
+| Place | Directions used by the guide |
+| --- | --- |
+| Tower of Azora | Enter at the foot of the ramps and go upstairs to Theocritus or Kitta Firewind. The Forever spawn records place them at elevation 99 and the guards on multiple floors below them. [Theocritus](https://www.wowhead.com/forever/npc=313/theocritus) |
+| Auberdine | Approach the inn from town. The guide distinguishes the outdoor wanted poster, Laird downstairs, Wizbang upstairs and Cerellean on the raised dock. A beach-to-pier segment on the original mesh only allowed dropping into the water. [Auberdine contacts in the World of Warcraft Atlas](https://ptgmedia.pearsoncmg.com/imprint_downloads/brady/connected/wowatlas/RegionalIndices_hr.pdf#page=17) |
+| Shadow Hold | Follow the outer tunnel to the equipment room, then use the quest directions for the inner rooms. Arko’narin's escort in the original database walks to the chest and back out. The terrain showed a 95-yard drop through the ceiling on the way to the inner rooms. [Rescue From Jaedenar](https://www.wowhead.com/forever/quest=5203/rescue-from-jaedenar) · [Ulathek's room](https://www.wowhead.com/forever/npc=14523/ulathek) |
+| Mazthoril | Take the cobalt rune in the back chamber at 52.65, 55.78 to Haleh's summit. The two VMaNGOS rune objects, 176164 and 176165, cast the reciprocal teleport spells 17159 and 17160. The route keeps the separate lower and upper floors. [The Matron Protectorate](https://www.wowhead.com/forever/quest=5160/the-matron-protectorate) |
+| Blackrock Mountain | Loot Blackhand's Command from the Scarshield Quartermaster in the hallway outside Blackrock Spire. The former Stranglethorn pin was a recorded player kite. The current Classic database spawn projects to 34.94, 27.86 on the Burning Steppes map. [Quartermaster location](https://www.wowhead.com/forever/npc=9046/scarshield-quartermaster) |
+
+The local terrain scan also found 206 positions without an unambiguous sampled floor and 71 contact records without a mapped position. Those cases need other evidence to distinguish missing map coverage from a genuine obstacle. The route continues to use estimates where the walking mesh cannot identify the floor.
+
+Fishing stops now require the learned skill. *The Family and the Fishing Pole* awards its named pole at turn-in. A player without Fishing can bring or buy the tradeable Darkshore Grouper. Wizbang's two quests require Fishing 30. Nat Pagle's four catches retain their own named waters. For the Stonescale Eel writ, the guide checks the mapped ordinary fishing pools against the minimum Fishing rank for the water. The seasonal School of Tastyfish is omitted from normal routes. [Darkshore Grouper](https://www.wowhead.com/forever/item=12238/darkshore-grouper) · [Nat Pagle quest](https://www.wowhead.com/forever/quest=6607/nat-pagle-angler-extreme) · [Stonescale Eel](https://www.wowhead.com/forever/item=13422/stonescale-eel)
+
 ## Check a particular quest
 
 - Search its ID in the [route replay results](quest-route-coverage.csv). Each eligible faction has a row. Read the assessment, the individual scenarios and any reason the candidate was withheld.

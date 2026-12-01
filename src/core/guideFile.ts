@@ -17,32 +17,44 @@ const savedLootSites = new Map(savedSites.flatMap(site => site.quests.map(id => 
 function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
   let repaired: GuideStep[] | undefined;
   for (const [i, step] of steps.entries()) {
-    if (step.kind !== "collect" || !step.questId || (step.objectiveRefs?.length ?? 0) > 1) continue;
+    if (!step.questId || (step.objectiveRefs?.length ?? 0) > 1) continue;
     const site = savedLootSites.get(step.questId);
-    if (!site || typeof step.detail !== "string" || !step.detail.startsWith(`Loot from ${site.oldNpc} · Quest: `) ||
+    if (!site || step.kind !== (site.kind ?? "collect") || typeof step.detail !== "string") continue;
+    if (site.kind === "accept") {
+      const generated = `Kill ${site.oldNpc}, loot the quest starter, then use it to accept the quest`;
+      if (step.title !== site.title || (step.detail !== generated && step.detail !== "For Blackrock Spire · " + generated) ||
+        (step.npcId && step.npcId !== site.npcId) || (step.sourceItem && step.sourceItem !== site.item)) continue;
+    } else if (!step.detail.startsWith(`Loot from ${site.oldNpc} · Quest: `) ||
       (site.minItems && Number(step.title.match(/×(\d+)$/)?.[1] ?? 0) < site.minItems)) continue;
     const atOldPin = (point: Pick<GuideStep, "zone" | "x" | "y"> | undefined) =>
-      point?.zone === site.zone && point.x === site.oldX && point.y === site.oldY;
+      point?.zone === (site.oldZone ?? site.zone) && point.x === site.oldX && point.y === site.oldY;
     if (!atOldPin(step)) continue;
     const destination = { zone: site.zone, x: site.x, y: site.y, z: site.z };
     repaired ??= steps.slice();
-    repaired[i] = { ...repaired[i], ...destination, detail: step.detail.replace(`Loot from ${site.oldNpc}`, `Loot from ${site.npc}`),
+    repaired[i] = { ...repaired[i], ...destination, ...(site.zoneName && { zoneName: site.zoneName }),
+      detail: site.instruction ? step.detail + " · " + site.instruction : step.detail.replace(`Loot from ${site.oldNpc}`, `Loot from ${site.npc}`),
       ...(site.minCombatLevel && { minCombatLevel: Math.max(site.minCombatLevel, step.minCombatLevel ?? 0) }), walkPath: undefined };
     // A separate travel card can own the pin, or a flight can own just the walk after landing.
     const before = repaired[i - 1];
     if (before) {
-      const movedPin = before.kind === "travel" && atOldPin(before);
+      const movedPin = before.kind === "travel" && atOldPin(before) &&
+        (!site.oldZoneName || before.title === `Travel to ${site.oldZoneName}`);
       const movedDestination = atOldPin(before.journeyDestination);
       if (movedPin || movedDestination || (!before.journeyDestination && before.arrivalPath)) {
         repaired[i - 1] = { ...before, arrivalPath: undefined,
-          ...(movedPin && { ...destination, walkPath: undefined }),
+          ...(movedPin && { ...destination, walkPath: undefined,
+            ...(site.zoneName && { zoneName: site.zoneName, title: `Travel to ${site.originName}`,
+              ...(typeof before.detail === "string" && { detail: before.detail.replace(/^(From .+?) · about [\d.]+ min$/, "$1") }) }) }),
           ...(movedDestination && { journeyDestination: destination }) };
         if ((movedPin || movedDestination) && atOldPin(step.walkFrom)) repaired[i].walkFrom = destination;
       }
     }
     const after = repaired[i + 1];
     if (after && (!after.walkFrom || atOldPin(after.walkFrom))) {
-      repaired[i + 1] = { ...after, walkPath: undefined, walkFrom: after.walkFrom && destination };
+      const oldOrigin = site.oldZoneName && after.kind === "travel" && typeof after.detail === "string" &&
+        after.detail.replace(/ · about [\d.]+ min$/, "") === `From ${site.oldZoneName}`;
+      repaired[i + 1] = { ...after, walkPath: undefined, walkFrom: after.walkFrom && destination,
+        ...(oldOrigin && { detail: `From ${site.originName}` }) };
     }
   }
   return repaired ?? steps;

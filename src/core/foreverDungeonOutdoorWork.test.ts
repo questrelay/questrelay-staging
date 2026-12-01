@@ -41,6 +41,23 @@ it("fills Nagmara's vial in Un'Goro and returns to Blackrock Depths, respecting 
   expect(steps[2].zone).toBe(51);
 });
 
+it.each([[7029, 2], [7041, 1]])("fills the vial in the outer cave before entering orange Maraudon for quest %i", async (id, race) => {
+  const fresh = await route(id, 2100, 49, { race });
+  const fill = fresh.findIndex(s => s.questId === id && s.objectiveRefs?.some(ref => ref.index === 2));
+  const run = fresh.findIndex(s => s.kind === "dungeon");
+  expect(fill, JSON.stringify(fresh.map(s => [s.kind, s.title, s.detail]))).toBeGreaterThan(fresh.findIndex(s => s.questId === id && s.kind === "accept"));
+  expect(fresh[fill]).toMatchObject({ zone: 405, x: 33.22, y: 65.67 });
+  expect(run).toBeGreaterThan(fill);
+  expect(fresh[run]).toMatchObject({ zone: 405, x: 35.94, y: 64.58, detail: expect.stringContaining("Noxxious Scions") });
+  expect(fresh.findIndex(s => s.questId === id && s.kind === "turnin")).toBeGreaterThan(run);
+  const logged = { race, questLog: [{ questId: id, title: "Vyletongue Corruption" }] };
+  const filled = await route(id, 2100, 49, { ...logged, bagItems: { 17696: 1 } });
+  expect(filled.some(s => s.questId === id && s.objectiveRefs?.some(ref => ref.index === 2))).toBe(false);
+  expect(filled.some(s => s.questId === id && s.kind === "turnin")).toBe(true);
+  const missing = await route(id, 2100, 49, logged);
+  expect(missing.some(s => s.questId === id && s.kind === "turnin")).toBe(false);
+});
+
 it.each([[8846, 142145, 182, 250], [2771, 1732, 186, 65]])(
   "uses gathering nodes for item %i only at the required profession rank", (item, object, skill, rank) => {
     const point = catalog.objects[object].locations[0];

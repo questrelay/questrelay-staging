@@ -24,8 +24,18 @@ beforeAll(async () => {
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
-it("keeps every saved-guide replacement on a populated camp that drops a required item", () => {
+it("checks saved-guide pickups against starter sources and farming stops against populated camps", () => {
   for (const site of savedSites) {
+    if (site.kind === "accept") {
+      for (const id of site.quests) {
+        const quest = world.questById.get(id)!;
+        expect(quest.sourceItem).toBe(site.item);
+        expect(quest.start?.locations).toContainEqual(expect.objectContaining({
+          source: "npc", sourceId: site.npcId, zone: site.zone, x: site.x, y: site.y,
+        }));
+      }
+      continue;
+    }
     const match = Object.entries(world.npcs).find(([, npc]) => npc.name === site.npc && npc.locations.some(p =>
       p.zone === site.zone && p.x === site.x && p.y === site.y && (p.lootSpawns ?? 0) > 1));
     expect(match, site.npc).toBeDefined();

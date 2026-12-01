@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CharacterProfile, PlanPreferences, Standing, Zone } from "../core/types";
 import { hasClass, hasRace, factionAvailable } from "../core/data";
+import { normalizeProfessions } from "../core/professions";
 import { STANDINGS, filterExclusiveGoals, reputationPointsLabel, reputationStanding } from "../core/guide";
 import { sameCharacter, useApp } from "../state";
 import { Badge, Button, SearchInput, Tabs, Toggle } from "./ui";
@@ -99,8 +100,8 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
     const source = character.professions?.length
       ? character.professions
       : (profile && sameCharacter(profile, character) ? profile.professions : undefined) ?? [];
-    return new Map(source.map((profession) => [profession.name.trim().toLowerCase(), profession]));
-  }, [character.name, character.professions, character.realm, profile]);
+    return new Map(normalizeProfessions(source, dataset.meta.professions).map(p => [p.id, p]));
+  }, [character.name, character.professions, character.realm, dataset, profile]);
 
   const secondarySkills = new Set(["cooking", "fishing", "first aid"]);
   const primaryProfessions = dataset.meta.professions.filter((profession) => !secondarySkills.has(profession.name.toLowerCase()));
@@ -108,7 +109,8 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
 
   const professionCard = (profession: { id: number; name: string }) => {
     const selected = value.professions.includes(profession.id);
-    const current = professionProgress.get(profession.name.trim().toLowerCase());
+    const current = professionProgress.get(profession.id);
+    const modifier = current?.bonus ? ` (${current.bonus > 0 ? "+" : ""}${current.bonus})` : "";
     const percent = current && current.max > 0 ? Math.max(0, Math.min(100, (current.skill / current.max) * 100)) : 0;
     return (
       <button
@@ -117,12 +119,12 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
         className={`profession-card${selected ? " selected" : ""}`}
         onClick={() => toggleProfession(profession.id)}
         aria-pressed={selected}
-        title={current ? `${profession.name} · ${current.skill} / ${current.max}` : profession.name}
+        title={current ? `${profession.name} · ${current.skill} / ${current.max}${modifier ? ` · ${Math.max(0, current.skill + current.bonus!)} with bonuses` : ""}` : profession.name}
       >
         <span className="profession-card-head">
           <span className="profession-card-name">{profession.name}</span>
           {current ? (
-            <span className="profession-card-value">{current.skill} / {current.max}</span>
+            <span className="profession-card-value">{current.skill} / {current.max}{modifier}</span>
           ) : professionProgress.size > 0 ? (
             <span className="profession-card-value unlearned">Not learned</span>
           ) : null}

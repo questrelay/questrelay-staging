@@ -56,6 +56,7 @@ try {
         else if (p.source === "object" && world.objects[p.sourceId]?.gathering) notes.add("gathering-skill");
         else if (p.source === "vendor") notes.add("vendor");
         else if (p.source === "object") notes.add("mapped-object");
+        else if (p.source === "pickpocket") notes.add("rogue-pickpocket");
         else if (["fishing", "interact", "fight", "search"].includes(p.source) || o.itemAction) notes.add("mapped-action");
       }
       if (canShopForQuestItem(world, o.target, false)) notes.add("auction-if-accessible");

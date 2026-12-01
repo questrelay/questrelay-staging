@@ -37,6 +37,7 @@ from object_loot import variable_loot_objects, material_locations, salve_tool, a
 
 import forever_quest_requirements as reviewed
 import reviewed_events
+import reviewed_contact_approaches
 import reviewed_focus_items
 import reviewed_interactions
 import reviewed_instance_objectives
@@ -46,6 +47,7 @@ import reviewed_source_materials
 import reviewed_summoned_loot
 import reviewed_text_objectives
 import reviewed_paladin
+import reviewed_pickpockets
 import reviewed_escorts
 import forever_chain_gates
 import forever_couriers
@@ -344,6 +346,15 @@ def load_spawns(con: sqlite3.Connection) -> tuple[dict, dict]:
         x, y = float(r["x"]), float(r["y"])
         if not (0 <= x <= 100 and 0 <= y <= 100):
             continue
+        if r["entity_type"] == "npc" and r["entity_id"] == 9046:
+            if (z, x, y, r["sources"]) == (33, 54.6, 3.6, "wowhead"):
+                continue  # Players kited the Scarshield Quartermaster to Stranglethorn.
+            if (z, x, y, r["sources"]) == (10074, 49.12, 64.1, "questie"):
+                # Questie's Blackrock Mountain map has no matching client map.
+                # VMaNGOS GUID 1885 (patch 9+) gives the hallway's world XYZ,
+                # which projects here on the Burning Steppes map.
+                z, x, y = 46, 34.94, 27.86
+                heights[("npc", 9046, z, x, y)].add(278.26)
         if r["entity_type"] == "npc" and r["sources"] == "pfquest":
             # These two Purgation Isle spawns were removed in original patch 1.10.
             # Neither has a mapped Forever sighting. Keep any newer evidence.
@@ -445,13 +456,8 @@ def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], 
 def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: int | None = None) -> dict:
     key = (kind, entity_id)
     locations = spawns.get(key, [])
-    upstairs = kind == "npc" and entity_id == 3666
-    if upstairs:
-        # The outdoor mesh strands Wizbang on the upper floor of the Auberdine
-        # inn. Estimate the approach at the building XY; the stairs are indoors.
-        locations = [{k: v for k, v in p.items() if k != "z"} for p in locations]
     chosen = loc(locations, prefer_zone)
-    return {
+    ref = {
         "type": kind,
         "id": entity_id,
         "name": names.get(entity_id, f"{kind} {entity_id}"),
@@ -460,8 +466,9 @@ def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: 
         "x": chosen["x"] if chosen else None,
         "y": chosen["y"] if chosen else None,
         "locations": locations[:8],
-        **({"instruction": "Take the stairs to the upper floor of the Auberdine inn."} if upstairs else {}),
     }
+    reviewed_contact_approaches.apply_contact(ref)
+    return ref
 
 
 def calculate_loot_camps(terrain, zones, groups):
@@ -848,9 +855,13 @@ def main() -> None:
             {"id": int(r["item_id"]), "count": int(r["count"] or 1), "choice": bool(r["choice"])}
         )
 
+    with (HERE / "forever-skinning.csv").open(encoding="utf-8", newline="") as evidence:
+        skin_yields = {(int(r["item"]), int(r["npc"]), r["sources"]):
+                       float(r["mean_per_skin"]) if r["mean_per_skin"] else None for r in csv.DictReader(evidence)}
     item_sources_raw = [r for r in rows(con, "SELECT item_id, from_type, from_id, chance, sources FROM m_item_source")
                         if not is_reference_alias(r)]
     variable_objects = variable_loot_objects(item_sources_raw, object_names, item_names)
+    pocket_rates = json.loads(reviewed_pickpockets.DATA.read_text(encoding="utf-8"))
     item_sources: dict[int, list[dict]] = defaultdict(list)
     for r in item_sources_raw:
         # Questie's northern Brinescale pin contradicts observed Akiris Reed drops.
@@ -877,13 +888,22 @@ def main() -> None:
         if kind == "object" and (r["from_id"] in FISHING_MARKERS or r["from_id"] == EEL_SWARM):
             kind = "fishing"
         source = {"type": kind, "id": r["from_id"], "chance": rate}
+        skin_key = (r["item_id"], r["from_id"], r["sources"])
+        if kind == "npc" and skin_key in skin_yields:
+            level = npcs[r["from_id"]]["max_level"]
+            if level:
+                source["skinningSkill"] = max(1, (level - 10) * 10 if level < 20 else level * 5)
+                # Price repetitions per successful skin. An item per corpse
+                # observation can include players who killed but did not skin.
+                if skin_yields[skin_key] is not None:
+                    source["chance"] = skin_yields[skin_key]
         if not source["chance"]:
             if source["type"] == "npc" and "collector" in contributors:
                 # The collector records item IDs against looted corpse GUIDs.
                 source["observedLoot"] = True
             if source["type"] == "object" and source["id"] in variable_objects:
                 source["randomLoot"] = True
-        item_sources[r["item_id"]].append(source)
+        reviewed_pickpockets.apply_pickpocket_source(item_sources[r["item_id"]], r, source, pocket_rates)
 
     observed_quest_drops: dict[tuple[int, int], set[int]] = defaultdict(set)
     with (HERE / "forever-loot-observations.csv").open(encoding="utf-8", newline="") as evidence:
@@ -1046,7 +1066,7 @@ def main() -> None:
                            for npc in sorted(observed - existing))
         for src in sorted(sources, key=lambda s: (-s["chance"], not s.get("observedLoot"), not s.get("documentedLoot"))):
             kind = src["type"]
-            if kind == "npc":
+            if kind in ("npc", "pickpocket"):
                 locs = spawns.get(("npc", src["id"]), [])
                 encounter_area = npcs.get(src["id"], {}).get("zone_id")
                 if not locs and src.get("documentedLoot") and encounter_area in instance_entrances:
@@ -1623,16 +1643,19 @@ def main() -> None:
         reviewed_spell_actions.apply(q, r)
         reviewed_source_materials.apply(q, r, spawns)
         reviewed_summoned_loot.apply(q, r, spawns)
+        reviewed_contact_approaches.apply_quest(q)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
         salve_tool(q)
         reviewed_focus_items.apply(q, r)
-        quests.append(q)
-        zone = q["zone"]
-        if zone and zone in zones_raw and min_level <= qlevel <= 62:
-            zone_levels[zone].append(qlevel)
-            zone_quest_count[zone] += 1
+        for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
+            quests.append(variant)
+            zone = variant["zone"]
+            if zone and zone in zones_raw and min_level <= qlevel <= 62:
+                zone_levels[zone].append(qlevel)
+                zone_quest_count[zone] += 1
 
+    quests.sort(key=lambda q: q["id"])
     quest_by_id = {q["id"]: q for q in quests}
     reviewed_prerequisites.apply_item_exchanges(quest_by_id)
 
@@ -1821,6 +1844,7 @@ def main() -> None:
         if 22 in flight_ids:
             connect_stations(-top, 22, "walk")
 
+    reviewed_contact_approaches.add_mazthoril_runes(flight_points, connect_stations)
     flight = {"points": flight_points, "links": flight_links, "transports": transports}
 
     # Assistants can stand in the same building without offering a hearthstone bind.
@@ -2210,7 +2234,7 @@ def main() -> None:
                 object_ids.add(ref["id"])
             elif ref and ref["type"] == "item":
                 item_ids.add(ref["id"])
-                npc_ids.update(p["sourceId"] for p in ref["locations"] if p.get("source") == "npc")
+                npc_ids.update(p["sourceId"] for p in ref["locations"] if p.get("source") in ("npc", "pickpocket"))
         for o in q["objectives"]:
             if o["target"] is None:
                 continue
@@ -2223,7 +2247,7 @@ def main() -> None:
             elif o["type"] == "item":
                 item_ids.add(o["target"])
                 item_ids.update(o.get("assemblyParts", []))
-                npc_ids.update(p["sourceId"] for p in o["locations"] if p.get("sourceId") and p.get("source") in ("npc", "interact", "fight"))
+                npc_ids.update(p["sourceId"] for p in o["locations"] if p.get("sourceId") and p.get("source") in ("npc", "interact", "fight", "pickpocket"))
                 if o.get("bagContainer"):
                     item_ids.add(o["bagContainer"])
             if o.get("exchangeInput"):
@@ -2249,9 +2273,9 @@ def main() -> None:
     loot_npc_ids = set()
     for iid in item_ids:
         for source in item_sources.get(iid, []):
-            if source["type"] in ("npc", "vendor"):
+            if source["type"] in ("npc", "vendor", "pickpocket"):
                 npc_ids.add(source["id"])
-                if source["type"] == "npc":
+                if source["type"] in ("npc", "pickpocket"):
                     loot_npc_ids.add(source["id"])
             elif source["type"] in ("object", "fishing"):
                 object_ids.add(source["id"])
@@ -2359,9 +2383,9 @@ def main() -> None:
         for source in sources:
             kind, source_id = source["type"], source["id"]
             # A container item and a world object can share the same numeric ID.
-            spawn_type = {"vendor": "npc", "fishing": "object"}.get(kind, kind)
+            spawn_type = {"vendor": "npc", "fishing": "object", "pickpocket": "npc"}.get(kind, kind)
             entry = {**source, "locations": fishing_points(source, spawns.get((spawn_type, source_id), []))}
-            if kind == "npc" and source_id in loot_alternatives:
+            if kind in ("npc", "pickpocket") and source_id in loot_alternatives:
                 entry["locations"] = entry["locations"] + loot_alternatives[source_id]
             entry["locations"] = material_locations(iid, entry["locations"])
             if kind == "vendor" and (iid, source_id) in limited_stock:

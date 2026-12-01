@@ -257,3 +257,39 @@ local repaired = QuestRelay:GetGuide().steps
 assert(repaired[1].x == 14.28 and repaired[1].detail == "Loot from Scourge Soldier · Quest: Bone Fragments")
 assert(repaired[2].x == 21.95 and repaired[2].detail:find("Lord Darkscythe", 1, true))
 assert(repaired[3].x == 53.28 and repaired[3].y == 31.85 and repaired[3].minCombatLevel == 45)
+
+local function blackhand()
+  return {name="Mining",steps={
+    {id="a",kind="travel",zone=33,zoneName="Stranglethorn Vale",x=54.6,y=3.6,
+      title="Travel to Stranglethorn Vale",detail="From Searing Gorge · about 15 min",walkPath=path,arrivalPath=arrival},
+    {id="b",kind="accept",quest=7761,zone=33,zoneName="Stranglethorn Vale",x=54.6,y=3.6,
+      item=18987,npc=9046,title="Loot: Blackhand's Command",walkPath=path,
+      detail="For Blackrock Spire · Kill Scarshield Quartermaster, loot the quest starter, then use it to accept the quest"},
+    {id="c",kind="travel",zone=51,title="Travel to Searing Gorge",detail="From Stranglethorn Vale · about 15 min",walkPath=path},
+  }}
+end
+local function read(guide)
+  QuestRelayGuides.Mining = guide
+  return QuestRelay:GetGuide().steps
+end
+local moved = read(blackhand())
+assert(moved[2].zone == 46 and moved[2].zoneName == "Burning Steppes" and moved[2].x == 34.94 and moved[2].y == 27.86)
+assert(moved[2].detail:find("For Blackrock Spire",1,true) and moved[2].detail:find("right-hand hallway",1,true))
+assert(moved[1].title == "Travel to Blackrock Mountain" and moved[1].zone == 46 and moved[1].detail == "From Searing Gorge")
+assert(moved[3].detail == "From Blackrock Mountain" and not moved[1].walkPath and not moved[2].walkPath and not moved[3].walkPath)
+local oldText = blackhand()
+oldText.steps[2].npc,oldText.steps[2].item = 0,nil
+oldText.steps[1].kind,oldText.steps[1].title = "transport","Board at Booty Bay"
+local transported = read(oldText)
+assert(transported[2].zone == 46 and transported[1].zone == 33 and transported[1].walkPath and not transported[1].arrivalPath)
+assert(transported[1].title == "Board at Booty Bay")
+local custom = blackhand()
+custom.steps[2].npc = 1
+assert(read(custom)[2].zone == 33)
+custom = blackhand()
+custom.steps[2].detail = "My custom directions"
+assert(read(custom)[2].zone == 33)
+custom = blackhand()
+custom.steps[1].title, custom.steps[3].detail = "Meet my friends", "Leave when ready"
+local kept = read(custom)
+assert(kept[2].zone == 46 and kept[1].zone == 33 and kept[3].detail == "Leave when ready")

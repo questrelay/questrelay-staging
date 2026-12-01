@@ -17,4 +17,5 @@ QuestRelayLootWaypoints = {
   [2822] = {zone=357, oldNpc="Lurking Feral Scar", oldX=55.29, oldY=53.76, npc="Feral Scar Yeti", x=55.02, y=56.33, z=63},
   [7733] = {zone=357, minCombatLevel=45, oldNpc="Lurking Feral Scar", oldX=55.29, oldY=53.76, npc="Rage Scar Yeti", x=53.28, y=31.85, z=143},
   [7734] = {zone=357, minCombatLevel=45, oldNpc="Lurking Feral Scar", oldX=55.29, oldY=53.76, npc="Rage Scar Yeti", x=53.28, y=31.85, z=143},
+  [7761] = {kind="accept", item=18987, npcId=9046, title="Loot: Blackhand's Command", oldZone=33, oldZoneName="Stranglethorn Vale", oldX=54.6, oldY=3.6, oldNpc="Scarshield Quartermaster", npc="Scarshield Quartermaster", zone=46, zoneName="Burning Steppes", originName="Blackrock Mountain", x=34.94, y=27.86, z=278.26, instruction="Travel to Blackrock Mountain. Take the right-hand hallway as you face the Blackrock Spire entrance."},
 }

@@ -153,6 +153,32 @@ describe("version-one library upgrades", () => {
     }
   });
 
+  it("moves the old Blackrock Spire quest starter across zones and keeps any real transit", () => {
+    const old = { zone: 33, x: 54.6, y: 3.6 };
+    const hall = { zone: 46, x: 34.94, y: 27.86, z: 278.26 };
+    const detail = "For Blackrock Spire · Kill Scarshield Quartermaster, loot the quest starter, then use it to accept the quest";
+    const pickup = { id: "starter", title: "Loot: Blackhand's Command", kind: "accept", questId: 7761, sourceItem: 18987,
+      npcId: 9046, zoneName: "Stranglethorn Vale", ...old, detail };
+    const travel = { id: "out", kind: "travel", zone: 51, zoneName: "Searing Gorge", x: 34.8, y: 85.3,
+      title: "Travel to Searing Gorge", detail: "From Stranglethorn Vale · about 15 min", walkFrom: old, walkPath: "stale" };
+    const boat = { id: "crossing", kind: "transport", zone: 17, zoneName: "The Barrens", title: "Take the boat to Booty Bay",
+      walkPath: "to the boat", arrivalPath: "to the old camp", journeyDestination: old };
+    const approach = { id: "in", kind: "travel", ...old, zoneName: "Stranglethorn Vale", title: "Travel to Stranglethorn Vale",
+      detail: "From Duskwood · about 3 min", walkPath: "stale", journeyDestination: old };
+    const custom = { ...pickup, detail: "Meet friends here" };
+    const result = (prev: typeof boat | typeof approach) => guideFromFile(JSON.stringify({ ...guide, steps: [prev, pickup, travel, custom] })).steps;
+    const [keep, repaired, leave, untouched] = result(boat);
+    expect(keep).toMatchObject({ ...boat, journeyDestination: hall, arrivalPath: undefined });
+    expect(repaired).toMatchObject({ ...hall, zoneName: "Burning Steppes", id: pickup.id, detail: expect.stringContaining("Travel to Blackrock Mountain") });
+    expect(leave).toMatchObject({ walkFrom: hall, title: travel.title, detail: expect.stringContaining("Blackrock Mountain") });
+    expect(leave.detail).not.toMatch(/Stranglethorn|15 min/);
+    expect(leave.walkPath).toBeUndefined();
+    expect(untouched).toEqual(custom);
+    const [retargeted] = result(approach);
+    expect(retargeted).toMatchObject({ ...hall, zoneName: "Burning Steppes", title: "Travel to Blackrock Mountain",
+      journeyDestination: hall, walkPath: undefined });
+  });
+
   it("repairs old stack farms without moving short, merged or customized objectives", () => {
     const old = { id: "bones", kind: "collect", zone: 139, zoneName: "Eastern Plaguelands", x: 21.95, y: 25.76,
       questId: 9127, title: "Collect Bone Fragments ×30", detail: "Loot from Lord Darkscythe · Quest: Bone Fragments" };

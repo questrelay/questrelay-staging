@@ -29,6 +29,8 @@ FOCUS_ITEMS = {
     5802: (14644, 14645, 4004, "Use the Skeleton Key Mold and two Thorium Bars at the Fire Plume Ridge lava lake"),
     6122: (15844, 15845, 19463, "Fill the Cliffspring Falls Sampler at the cave mouth"),
     6127: (15842, 15843, 19464, "Fill the Dreadmist Peak Sampler at the summit pool"),
+    7029: (17693, 17696, 178907, "Fill the Coated Cerulean Vial at the orange crystal pool"),
+    7041: (17693, 17696, 178907, "Fill the Coated Cerulean Vial at the orange crystal pool"),
     7383: (18152, 18151, 19552, "Fill the Amethyst Phial at the Oracle Glade moonwell"),
 }
 
@@ -62,6 +64,11 @@ def apply(quest, row):
         raise ValueError(f"Recheck the supplied tool or spell focus for quest {quest['id']}")
     quest["itemOnAccept"] = tool
     objective.update(itemAction=title, actionItems=[tool], locations=points)
+    if item == 17696:
+        # The pool and orange entry trigger 3133 are on Kalimdor, outside map 349.
+        # Both factions must prepare the vial before using it on the vines inside.
+        objective.update(beforeDungeon=True, instruction="Enter the caverns from the Valley of Spears and follow the orange crystals. Fill the vial before crossing the instance portal.")
+        quest["dungeonPortal"] = {"zone": 405, "x": 35.94, "y": 64.58, "z": 75.71}
     if item == 14645:
         # The spell Forging (18711) consumes the mold and two Thorium Bars.
         objective["assemblyParts"] = [12359, 12359, tool]

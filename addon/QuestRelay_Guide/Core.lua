@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.25"
+QuestRelay.VERSION = "0.0.26"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -173,19 +173,39 @@ end
 
 -- Repair only recognizable standalone objectives, so imported guide progress and custom pins survive.
 local checkedLootGuides = setmetatable({}, {__mode = "k"})
+local function atOldLootPin(step, site)
+  return step.zone == (site.oldZone or site.zone) and step.x == site.oldX and step.y == site.oldY
+end
+
+local function correctedLootDetail(step, site)
+  if type(step.detail) ~= "string" then return end
+  if site.kind == "accept" then
+    if step.title ~= site.title or (step.npc and step.npc ~= 0 and step.npc ~= site.npcId)
+        or (step.item and step.item ~= 0 and step.item ~= site.item) then return end
+    local expected = "Kill "..site.oldNpc..", loot the quest starter, then use it to accept the quest"
+    if step.detail == expected or step.detail == "For Blackrock Spire · "..expected then
+      return step.detail.." · "..site.instruction
+    end
+    return
+  end
+  local prefix = "Loot from "..site.oldNpc.." · Quest: "
+  if step.detail:sub(1, #prefix) == prefix then
+    return "Loot from "..site.npc..step.detail:sub(#("Loot from "..site.oldNpc) + 1)
+  end
+end
+
 local function repairLootWaypoints(guide)
   if checkedLootGuides[guide] or not QuestRelayLootWaypoints then return end
   checkedLootGuides[guide] = true
   local steps = guide.steps or {}
   for i, step in ipairs(steps) do
-    local site = step.kind == "collect" and QuestRelayLootWaypoints[step.quest]
-    local prefix = site and "Loot from "..site.oldNpc.." · Quest: "
-    if site and step.zone == site.zone and step.x == site.oldX and step.y == site.oldY
+    local site = QuestRelayLootWaypoints[step.quest]
+    local detail = site and step.kind == (site.kind or "collect") and atOldLootPin(step, site) and correctedLootDetail(step, site)
+    if detail
         and (not site.minItems or (type(step.title) == "string" and (tonumber(step.title:match("×(%d+)$")) or 0) >= site.minItems))
-        and (not step.objectives or #step.objectives <= 1)
-        and type(step.detail) == "string" and step.detail:sub(1, #prefix) == prefix then
-      step.x, step.y = site.x, site.y
-      step.detail = "Loot from "..site.npc..step.detail:sub(#("Loot from "..site.oldNpc) + 1)
+        and (not step.objectives or #step.objectives <= 1) then
+      step.zone, step.zoneName, step.x, step.y = site.zone, site.zoneName or step.zoneName, site.x, site.y
+      step.detail = detail
       if site.minCombatLevel then step.minCombatLevel = math.max(step.minCombatLevel or 0, site.minCombatLevel) end
       step.walkPath = nil
       -- The preceding transit may carry the walk to the old camp. The next
@@ -193,11 +213,24 @@ local function repairLootWaypoints(guide)
       local before = steps[i - 1]
       if before then
         before.arrivalPath = nil
-        if before.kind == "travel" and before.zone == site.zone and before.x == site.oldX and before.y == site.oldY then
+        if before.kind == "travel" and atOldLootPin(before,site)
+            and (not site.oldZoneName or before.title == "Travel to "..site.oldZoneName) then
+          before.zone, before.zoneName = site.zone, site.zoneName or before.zoneName
           before.x, before.y, before.walkPath = step.x, step.y, nil
+          if site.oldZoneName then
+            before.title = "Travel to "..site.originName
+            before.detail = (before.detail or ""):match("^(From .+) · about %d+ min$") or before.detail
+          end
         end
       end
-      if steps[i + 1] then steps[i + 1].walkPath = nil end
+      local after = steps[i + 1]
+      if after then
+        after.walkPath = nil
+        if site.oldZoneName and after.kind == "travel"
+            and (after.detail or ""):match("^From (.+) · about %d+ min$") == site.oldZoneName then
+          after.detail = "From "..site.originName
+        end
+      end
     end
   end
 end

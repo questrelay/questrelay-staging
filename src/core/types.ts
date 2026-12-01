@@ -76,6 +76,8 @@ export interface Location {
   area?: number | null;
   x: number;
   y: number;
+  /** Directions from an approach waypoint to this particular source inside. */
+  instruction?: string;
   /** World elevation in yards when the source identifies the floor. */
   z?: number;
   count?: number;
@@ -133,6 +135,8 @@ export interface QuestObjective {
   instruction?: string;
   /** The quest text places this work inside this instance; there is no verified floor pin. */
   instanceArea?: number;
+  /** Exterior work required before the group's encounter inside the instance. */
+  beforeDungeon?: boolean;
   /** Quest-specific action which produces the tracked item at these verified locations. */
   itemAction?: string;
   /** Drain Soul needs a target that is still non-trivial at the player's level. */
@@ -296,6 +300,8 @@ export interface Quest {
   instantTurnIn?: boolean;
   /** Later objectives depend on earlier conversations or interactions in the log. */
   orderedObjectives?: boolean;
+  /** Entrance to the wing containing this quest's encounter. */
+  dungeonPortal?: Location;
   start: EntityRef | null;
   end: EntityRef | null;
   preAll: number[];
@@ -547,6 +553,8 @@ export interface ProfessionState {
   name: string;
   skill: number;
   max: number;
+  /** Active gear, aura and racial modifier reported at sync. Skill stays the trained rank. */
+  bonus?: number;
 }
 
 export interface ReputationState {

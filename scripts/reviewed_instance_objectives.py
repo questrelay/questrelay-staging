@@ -16,9 +16,7 @@ STEPS = {
     (5282, 1): (2017, "Use Egan's Blaster on spectral citizens, then on each freed soul in Stratholme."),
     (5384, 1): (2057, "Place the Blood of Innocents in the porch brazier and defeat Kirtonos."),
     (7029, 1): (2100, "Use the Filled Cerulean Vial on the vines and defeat the emerging Noxxious Scions."),
-    (7029, 2): (2100, "Fill the Coated Cerulean Vial at the orange crystal pool in Maraudon."),
     (7041, 1): (2100, "Use the Filled Cerulean Vial on the vines and defeat the emerging Noxxious Scions."),
-    (7041, 2): (2100, "Fill the Coated Cerulean Vial at the orange crystal pool in Maraudon."),
     (7046, 1): (2100, "Assist Celebras the Redeemed through the ritual, then speak with him."),
     (7067, 1): (2100, "Read the Pariah's Instructions and obtain the Amulet of Union in Maraudon."),
     (7509, 1): (2159, "Temper the blade in Onyxia's breath, then drive it into her corpse."),
@@ -37,8 +35,5 @@ def apply(quest):
             area, directions = STEPS[key]
             objective["instanceArea"] = area
             objective["instruction"] = directions
-            if key in ((7029, 2), (7041, 2)):
-                # Upstream linked this vial to an outdoor Desolace map point.
-                objective["locations"] = []
             if key in ((5282, 1), (8945, 1), (92753, 1)):
                 objective["type"] = "trigger"

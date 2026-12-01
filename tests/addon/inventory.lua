@@ -106,6 +106,44 @@ C_SpellBook, IsPlayerSpell = nil, nil
 assert(QuestRelay:QuestSpellKnown(20219) == nil, "an unavailable spellbook cannot establish an unlearned school")
 print("Bag snapshots and profile export passed")
 do
+  local open = false
+  GetProfessions = function() return nil, 12, nil, 15 end
+  GetProfessionInfo = function(i)
+    if i == 12 then return "Dépeçage", nil, 300, 300, nil, nil, 393, 10 end
+    return "Fishing", nil, 220, 225, nil, nil, 356
+  end
+  SKINNING = "Dépeçage"
+  GetNumSkillLines = function() return open and 4 or 1 end
+  ExpandSkillHeader = function(i) assert(i == 1); open = true end
+  CollapseSkillHeader = function(i) assert(i == 1); open = false end
+  GetSkillLineInfo = function(i)
+    if i == 1 then return "Professions", true, open end
+    if i == 2 then return "Dépeçage", false, nil, 300, 70, 10, 300 end
+    if i == 3 then return "Fishing", false, nil, 220, 70, 25, 225 end
+    return "Mining", false, nil, 150, 70, -5, 225
+  end
+  local function byID()
+    local rows = QuestRelay:Professions()
+    assert(#rows == 3 and not open, "merge both APIs and restore the skills pane")
+    local result = {}
+    for _, p in ipairs(rows) do result[p.id] = p end
+    return result, rows
+  end
+  local p, rows = byID()
+  assert(p[393].bonus == 10 and p[393].skill == 300 and p[356].bonus == 25 and p[186].bonus == -5)
+  profile.professions = rows
+  assert(QuestRelay:ProfileJSON():find('"bonus":10', 1, true))
+  GetProfessions, GetProfessionInfo = nil, nil
+  p = byID()
+  assert(p[393].bonus == 10 and p[393].name == "Dépeçage" and p[356].bonus == 25)
+  GetNumSkillLines, GetSkillLineInfo, ExpandSkillHeader, CollapseSkillHeader, SKINNING = nil, nil, nil, nil, nil
+  GetProfessions = function() return { 1 } end
+  GetProfessionInfo = function() return "Skinning", nil, 300, 300 end
+  local unknown = QuestRelay:Professions()[1]
+  assert(unknown.id == 393 and unknown.bonus == nil and unknown.skill == 300)
+  GetProfessions, GetProfessionInfo = nil, nil
+end
+do
   C_QuestLog.GetInfo = function() return { title = "Pyrewood Ambush", questID = 452 } end
   C_QuestLog.IsFailed = function(id) return id == 452 end
   profile.questLog = QuestRelay:QuestLog()

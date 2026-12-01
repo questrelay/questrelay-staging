@@ -111,6 +111,12 @@ On Windows the desktop app can find a World of Warcraft install containing
 Sync the desktop app or paste a fresh `/qr profile` export to update it. The
 character profile lists the hearthstone bind separately.
 
+Profession cards show trained skill and any active bonus reported by WoW.
+The planner uses their sum for skinning, fishing and gathering nodes. For
+example, 300 Skinning with a +10 bonus qualifies for a 310-skill Core Hound.
+Sync while your gathering gear or lure is active. Earlier addon exports
+provide the trained rank only.
+
 ## Using the addon
 
 ### Desktop (automatic)

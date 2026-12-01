@@ -1,5 +1,6 @@
 import { grayMobLevel, raceInfo, raceMaskIncludes } from "./data";
 import { ENGINEERING_SUMMONS } from "./foreverData";
+import { canGather } from "./professions";
 import type { Dataset, Dungeon, ItemSource, Location, ProfessionState, Quest, QuestObjective, ReputationState } from "./types";
 
 export type CombatMode = "solo" | "group" | "dungeon";
@@ -13,7 +14,7 @@ export function dungeonContainsArea(dungeon: Dungeon, area?: number | null): boo
 
 /** Only a documented encounter, source, or action can earn unpinned dungeon credit. */
 export function canDoUnmappedInstanceObjective(dataset: Dataset, dungeon: Dungeon, objective: QuestObjective, level: number,
-  questLevel: number, race: number, reputations?: readonly ReputationState[]): boolean {
+  questLevel: number, race: number, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[], classId?: number): boolean {
   if (objective.instanceArea != null) return dungeonContainsArea(dungeon, objective.instanceArea);
   const target = objective.target;
   if (target == null) return false;
@@ -23,8 +24,9 @@ export function canDoUnmappedInstanceObjective(dataset: Dataset, dungeon: Dungeo
   }
   if (objective.type === "object") return dungeonContainsArea(dungeon, dataset.objects[target]?.zone);
   if (objective.type !== "item" || objective.itemAction) return false;
-  return dataset.items[target]?.sources.some(s => s.type === "npc" && hasLootEvidence(s) &&
-    dungeonContainsArea(dungeon, dataset.npcs[s.id]?.zone) && canLootNpc(dataset, s.id, level, "dungeon", questLevel, race, reputations)) ?? false;
+  return dataset.items[target]?.sources.some(s => (s.type === "npc" || s.type === "pickpocket") && canSkin(s.skinningSkill, professions) && hasLootEvidence(s) &&
+    dungeonContainsArea(dungeon, dataset.npcs[s.id]?.zone) &&
+    usableItemSource(dataset, s.type, s.id, undefined, objective.amount, level, "dungeon", questLevel, race, reputations, professions, false, 1, classId)) ?? false;
 }
 
 const instanceAreas = new WeakMap<Dungeon[], Set<number>>();
@@ -130,7 +132,7 @@ export function canLootNpc(dataset: Dataset, id: number | null | undefined, leve
 
 function usableItemSource(dataset: Dataset, source: string | undefined, id: number | undefined, stock: number | undefined,
   amount: number, level: number, mode: CombatMode, questLevel: number, race: number, reputations?: readonly ReputationState[],
-  professions?: readonly ProfessionState[], scriptedEncounter = false, fishingSkill = 1): boolean {
+  professions?: readonly ProfessionState[], scriptedEncounter = false, fishingSkill = 1, classId?: number): boolean {
   if (source === "vendor") {
     const faction = raceInfo(dataset, race)?.faction[0];
     return Boolean(id != null && faction && dataset.npcs[id]?.friendly?.includes(faction)) && (stock == null || stock >= amount);
@@ -138,21 +140,27 @@ function usableItemSource(dataset: Dataset, source: string | undefined, id: numb
   if (source === "npc" || source === "fight") {
     return canLootNpc(dataset, id, level, mode, questLevel, race, reputations, scriptedEncounter);
   }
+  if (source === "pickpocket") {
+    if (classId !== 4 || level < 4 || id == null) return false;
+    const allied = dataset.npcs[id]?.friendly;
+    const faction = allied && raceInfo(dataset, race)?.faction[0];
+    return !(faction && allied.includes(faction)) && canLootNpc(dataset, id, level, mode, questLevel, race, reputations);
+  }
   if (source === "object") {
     const lock = id == null ? undefined : dataset.objects?.[id]?.gathering;
-    return !lock || !!professions?.some(p => p.id === lock[0] && p.skill >= lock[1]);
+    return !lock || canGather(professions, lock[0], lock[1]);
   }
-  if (source === "fishing") return !!professions?.some(p => p.id === 356 && p.skill >= fishingSkill);
+  if (source === "fishing") return canGather(professions, 356, fishingSkill);
   return source === "interact" || source === "search" || !source;
 }
 
 export function canAcquireItem(dataset: Dataset, itemId: number, amount: number, playerLevel: number, mode: CombatMode,
   questLevel: number, race: number, excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[],
-  professions?: readonly ProfessionState[]): boolean {
+  professions?: readonly ProfessionState[], classId?: number): boolean {
   return dataset.items[itemId]?.sources.some(s => canSkin(s.skinningSkill, professions) && (s.type === "vendor" || hasLootEvidence(s)) && s.locations?.some(point => {
     const at = encounterMode(dataset, point, mode, scope);
     return at != null && !excludedZones.includes(point.zone) && (at === "dungeon" || dataset.zoneById.has(point.zone)) &&
-      usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions, false, point.fishingSkill);
+      usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions, false, point.fishingSkill, classId);
   })) ?? false;
 }
 
@@ -161,13 +169,13 @@ export function hasLootEvidence(source: Pick<Location, "chance" | "observedLoot"
 }
 
 function canSkin(rank: number | undefined, professions?: readonly ProfessionState[]): boolean {
-  return !rank || !!professions?.some(p => p.id === 393 && p.skill >= rank);
+  return !rank || canGather(professions, 393, rank);
 }
 
 /** Compare the quest's waypoints and all recorded sources, including alternatives
  * that are farther away but have a much better yield. */
 export function eligibleItemLocations(dataset: Dataset, objective: QuestObjective, playerLevel: number, mode: CombatMode, questLevel: number, race: number,
-  excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[]): Location[] {
+  excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[], classId?: number): Location[] {
   const sources = objective.itemAction || objective.target == null ? [] : dataset.items[objective.target]?.sources ?? [];
   function eligible(point: Location, source?: ItemSource): boolean {
     if (!canSkin(point.skinningSkill ?? source?.skinningSkill, professions)) return false;
@@ -180,9 +188,17 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
     const stock = point.source === "vendor" ? (source ?? sources.find(s => s.type === "vendor" && s.id === point.sourceId))?.maxCount : undefined;
     const scriptedEncounter = point.source === "fight" || (point.source === "npc" && !!(objective.summonQuest || objective.itemAction) &&
       objective.locations.some(p => p.sourceId === point.sourceId && p.zone === point.zone && p.x === point.x && p.y === point.y));
-    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill);
+    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill, classId);
   }
-  const shortlist = objective.locations.filter(point => eligible(point)).map(point => {
+  // An older objective pin can omit a profession restriction carried by its
+  // catalog source. Apply that restriction before admitting the pin.
+  const hasSkins = sources.some(source => source.skinningSkill);
+  const shortlist = objective.locations.flatMap(point => {
+    const catalogSkin = hasSkins && point.source === "npc" && !point.skinningSkill
+      ? sources.find(s => s.type === "npc" && s.id === point.sourceId)?.skinningSkill : undefined;
+    const pin = catalogSkin ? { ...point, skinningSkill: catalogSkin } : point;
+    return eligible(pin) ? [pin] : [];
+  }).map(point => {
     if ((point.source !== "npc" && point.source !== "object") || (point.chance ?? 0) > 0) return point;
     const catalog = sources.find(s => s.type === point.source && s.id === point.sourceId);
     if (!catalog) return point;

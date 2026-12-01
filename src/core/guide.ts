@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import { dungeonForArea, questXpFactor, xpForLevel } from "./data";
 import { normalizeFlightKnowledge } from "./flightRoutes";
+import { normalizeProfessions } from "./professions";
 import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady } from "./questInventory";
 
 export const STANDINGS: { key: Standing; label: string; points: number }[] = [
@@ -441,7 +442,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
       ...(typeof q.timeLeftSeconds === "number" && Number.isFinite(q.timeLeftSeconds) && q.timeLeftSeconds >= 0
         ? { timeLeftSeconds: Math.floor(q.timeLeftSeconds) } : {}),
       ...(typeof q.readyForTurnIn === "boolean" ? { readyForTurnIn: q.readyForTurnIn } : {}), objectives: q.objectives })),
-    professions: (profile.professions ?? []).map((p) => ({ id: Number(p.id), name: String(p.name), skill: Number(p.skill || 0), max: Number(p.max || 0) })),
+    professions: normalizeProfessions(profile.professions, dataset.meta.professions),
     reputations: (profile.reputations ?? [])
       .filter((r) => r != null && (typeof r.value === "number" || (typeof r.value === "string" && /\S/.test(r.value))))
       .map((r) => ({

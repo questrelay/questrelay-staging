@@ -37,11 +37,17 @@ The original quest text identifies the Forgotten Coast elementals and the northe
 
 An audit compared all 84,711 imported creature and object sources with the Classic loot tables. Six entries had mistaken a loot group's ID for an item with the same number. Three affected shipped items. The Ring of Forlorn Spirits is still a reward for *The Legend of Stalvan*, and Limb Cleaver is still a choice for *Hurley Blackbreath* and *Lost Thunderbrew Recipe*. Their listings for Baron Bloodbane and the Cache of the Firelord have been removed, as has the listing for a Seasoned Wolf Kabob in Floating Wreckage. The filter matches the original source and rate so a separate Forever observation remains available for review. [Reference-loot audit](../scripts/loot_reference_aliases.py)
 
+The planner distinguishes 204 Pick Pocket rolls across seven quest items. For example, the Syndicate Thief's Classic tables have about an 80% chance of an emblem in its pocket and about a 0.08% chance on its corpse. A rogue can steal Foreman Silixiz's key while he is alive. The route credits no kill XP for either theft. It estimates an interaction per attempt and about ten minutes before the same living target can be picked again. The live Forever refill time and rates remain unmeasured. Characters carrying five unopened Heavy Junkboxes can use those for their recorded hand-in. [Pick Pocket spell](https://www.wowhead.com/forever/spell=921/pick-pocket) · [Foreman Silixiz quest](https://www.wowhead.com/forever/quest=2478/mission-possible-but-not-probable) · [Classic pocket refill observations](https://www.wowhead.com/classic/guide/pickpocketing-classic-wow) · [Forever junkbox hand-in](https://www.wowhead.com/forever/quest=98529/junkboxes-needed)
+
 ## Using a quest item at a location
 
-Quest Relay also cross-checks items created by using a supplied tool at a specific location. The audit matched 29 objectives to a Classic spell, including tools inside a supplied box. All 27 outdoor pins fall within the casting radius of the corresponding focus. The other two objectives describe the orange crystal pool inside Maraudon. The Classic world is a reference for Forever, and a matching pin does not establish that a player can reach that floor from every direction.
+Quest Relay also cross-checks items created by using a supplied tool at a specific location. All 29 matching objectives have a map pin within the casting radius of the corresponding Classic spell focus. This includes the orange crystal pool at 33.22, 65.67 in Desolace. Both factions fill the supplied vial in the caverns before crossing Maraudon's orange portal. A character carrying the filled vial goes straight to the vines. These checks verify the coordinates and cast radius. Access to a particular floor still depends on the available terrain and entrance data. [Vyletongue Corruption](https://www.wowhead.com/forever/quest=7029/vyletongue-corruption)
 
 Both factions now collect the two Thorium Bars for *Fire Plume Forged* before taking the Skeleton Key Mold to the lava lake. For *Seeping Corruption*, the guide opens the box once and directs each numbered vial to its own pool. A character carrying a mix of empty and filled vials sees only the remaining casts. [Fire Plume Forged](https://www.wowhead.com/forever/quest=5801/fire-plume-forged) · [First tide pool vial](https://www.wowhead.com/forever/item=10687/empty-vial-labeled-1)
+
+## Skinning quest materials
+
+The audit identified 860 source links for ten materials across 29 quests where the matching Classic table requires Skinning. The planner checks the creature's level and the character's effective skill before selecting those sources. A character without sufficient skill can still use an eligible trade or auction source for unbound materials. [Worn Dragonscale](https://www.wowhead.com/forever/item=8165/worn-dragonscale) · [Core Leather](https://www.wowhead.com/forever/item=17012/core-leather)
 
 ## Reproduce the checks
 
@@ -50,6 +56,8 @@ npm run audit:loot -- --review-csv=docs/quest-loot-review.csv
 npm run audit:loot -- --ids=600,4449
 python scripts/quest-loot-stack-sizes.py PATH_TO_VMANGOS_SQLITE
 python scripts/loot_reference_aliases.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
+python scripts/reviewed_pickpockets.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
+python scripts/quest-skinning.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE --out VERIFIED_SKINS.csv
 python scripts/audit-quest-focus.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
 npm run audit:routes -- --catalog
 npm run audit:routes -- --all-levels

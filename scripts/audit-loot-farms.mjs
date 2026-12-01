@@ -9,6 +9,7 @@ import { catalogCases } from "./catalog-route-cases.mjs";
 
 const arg = name => process.argv.find(value => value.startsWith("--" + name + "="))?.split("=").slice(1).join("=");
 const ids = arg("ids") ? new Set(arg("ids").split(",").map(Number)) : undefined;
+const specialists = process.argv.includes("--specialist-farms");
 const unitDrops = JSON.parse(await readFile(new URL("../src/core/questUnitDrops.json", import.meta.url)));
 const waitBands = new Map();
 
@@ -77,8 +78,9 @@ try {
     const npc = data.npcs[point.sourceId];
     const waypoint = npc?.locations.find(p => samePoint(p, point));
     const rare = npc?.rank >= 2 && npc.rank <= 4;
-    return { point, name: npc?.name, rare, slots: rare ? 1 : waypoint?.lootSpawns, timer: npc?.respawnSeconds,
-      yield: point.chance || undefined, single: !point.skinningSkill && (unitDrops[item]?.includes(point.sourceId) ?? false) };
+    const pocket = point.source === "pickpocket";
+    return { point, name: npc?.name, rare, slots: rare ? 1 : waypoint?.lootSpawns, timer: pocket ? 600 : npc?.respawnSeconds,
+      yield: point.chance || undefined, single: pocket || (!point.skinningSkill && (unitDrops[item]?.includes(point.sourceId) ?? false)) };
   }
   function scarce(f, farms, amount) {
     if (amount <= (f.yield ?? 0)) return false;
@@ -96,15 +98,19 @@ try {
   // alternative for a terrain walk, every fight plus time to find the next mob, and a
   // full respawn after each wave. Only flag improvements with a measured yield and
   // enough population/timer evidence on both sides, at an actual route decision.
-  function fasterCamp(origin, selected, farms, amount, level, questLevel) {
+  function castForSkinner(profile) {
+    const cap = profile.professions.find(p => p.id === 393)?.max;
+    return cap === 75 ? 2 : cap === 150 ? 2.5 : 3;
+  }
+  function fasterCamp(origin, selected, farms, amount, level, questLevel, skinSeconds) {
     const waitLowerBound = waitBand(amount, selected.yield, selected.slots, selected.single).lower * selected.timer / 60;
     let better = null;
     for (const alt of farms) {
       if (alt.point.zone !== origin.zone || !alt.slots || !alt.yield || alt.rare || samePoint(alt.point, selected.point)) continue;
       const attempts = Math.ceil(amount / alt.yield), waves = waitBand(amount, alt.yield, alt.slots, alt.single).upper;
       if (!Number.isFinite(waves) || (waves && !alt.timer)) continue;
-      const fight = 8 + Math.max(0, combatNpcLevel(data, alt.point.sourceId, questLevel) - level);
-      const work = attempts * (fight + 12) / 60 + waves * (alt.timer ?? 0) / 60;
+      const fight = alt.point.source === "pickpocket" ? 21 : 8 + Math.max(0, combatNpcLevel(data, alt.point.sourceId, questLevel) - level);
+      const work = attempts * (fight + (alt.point.skinningSkill ? skinSeconds : 0) + 12) / 60 + waves * (alt.timer ?? 0) / 60;
       if (work >= (better?.minutes ?? waitLowerBound)) continue;
       const distance = data.terrain?.distance(origin, alt.point);
       if (!Number.isFinite(distance)) continue;
@@ -147,7 +153,8 @@ try {
     summary.routesByFaction[side] = (summary.routesByFaction[side] ?? 0) + 1;
     if (!action) { count("no separate outdoor step emitted"); return; }
     const selected = farms.find(f => samePoint(f.point, action) && (starter
-      ? action.npcId === f.point.sourceId : action.detail?.includes("Loot from " + f.name) || action.detail?.includes("Skin " + f.name)));
+      ? action.npcId === f.point.sourceId : f.point.source === "pickpocket" ? action.detail?.includes("Pick Pocket on " + f.name) :
+        action.detail?.includes("Loot from " + f.name) || action.detail?.includes("Skin " + f.name)));
     if (!selected) {
       const object = catalog.items[objective.target]?.sources.find(s => {
         if (s.type !== "object" || !s.locations?.some(p => samePoint(p, action))) return false;
@@ -182,21 +189,24 @@ try {
     // This timestamp also includes travel, so completing even sooner than the
     // minimum respawn budget would reveal an omitted wait in the emitted route.
     const wait = waitBand(objective.amount, selected.yield, selected.slots, selected.single).lower * selected.timer / 60;
-    if (guide.steps[index].time + 0.51 < wait) {
+    const skinSeconds = castForSkinner(profile);
+    const skinWork = selected.point.skinningSkill ? Math.max(1, objective.amount / selected.yield) *
+      (8 + Math.max(0, combatNpcLevel(data, selected.point.sourceId, quest.level) - level) + skinSeconds) / 60 : 0;
+    if (guide.steps[index].time + 0.51 < Math.max(wait, skinWork)) {
       count("recorded wait missing from step time");
-      violations.push({ ...evidence, level, group, wait, elapsed: guide.steps[index].time });
+      violations.push({ ...evidence, level, group, wait, skinWork, elapsed: guide.steps[index].time });
       return;
     }
-    const better = fasterCamp(origin.point, selected, farms, objective.amount, level, quest.level);
+    const better = fasterCamp(origin.point, selected, farms, objective.amount, level, quest.level, skinSeconds);
     if (better) {
       count("measured faster camp overlooked");
       violations.push({ ...evidence, level, group, start: origin.point.sourceId, better });
     } else count("sparse source without a demonstrably faster measured camp");
   }
 
-  for (const scenario of cases) {
-    if (scenario.probe !== "fresh") continue;
-    const { catalog, quest, profile, race, start } = scenario;
+  for (const base of cases) {
+    if (base.probe !== "fresh") continue;
+    const { catalog, quest, start } = base;
     keys.add(quest.id);
     if (!ledger.has(quest.id)) ledger.set(quest.id, { quest: quest.id, name: quest.name, outcomes: {} });
     const pickup = questStarterObjective(quest);
@@ -208,21 +218,31 @@ try {
       if (objective.itemAction || objective.target == null) continue;
       const starter = objective === pickup;
       const key = quest.id + "/" + (starter ? "pickup" : objective.i);
+      const sources = catalog.items[objective.target]?.sources ?? [];
+      const skins = specialists && sources.some(s => s.skinningSkill) && !base.profile.professions.some(p => p.id === 393);
+      const needsRogue = specialists && base.cls !== 4 && sources.some(s => s.type === "pickpocket") && hasClass(quest, 4);
+      const rogue = needsRogue && data.meta.races.find(r => r.faction === base.side && r.classes.includes(4) && hasRace(quest, r.id));
+      if (specialists && !skins && !rogue) continue;
       // Quest-level and late-level solo characters face different eligible sources.
       // The second run also covers level-60 quests when their minimum requires it.
       for (const level of new Set([start, Math.max(quest.minLevel, Math.min(quest.maxLevel ?? 59, 59))])) {
+        const skinner = skins && level >= 5;
+        const profile = skinner ? { ...base.profile, professions: [...base.profile.professions,
+          { id: 393, skill: Math.min(300, level * 5), max: Math.min(300, Math.ceil(level * 5 / 75) * 75), name: "Skinning" }] } : base.profile;
+        const scenario = specialists ? { ...base, profile, race: rogue ? rogue.id : base.race, cls: rogue ? 4 : base.cls } : base;
         let solo;
         for (const group of [false, true]) {
-          const options = eligibleItemLocations(catalog, objective, level, group ? "group" : "solo", quest.level, race, [], undefined,
-            profile.reputations, profile.professions);
+          const options = eligibleItemLocations(catalog, objective, level, group ? "group" : "solo", quest.level, scenario.race, [], undefined,
+            profile.reputations, profile.professions, scenario.cls);
           // A group changes the combat level threshold, never removes a permitted
           // outdoor source. Reuse the solo probe when it has identical alternatives.
           if (group && solo === options.length) continue;
           solo = options.length;
-          const farms = options.filter(p => p.source === "npc").map(p => farm(p, objective.target));
+          const farms = options.filter(p => p.source === "npc" || p.source === "pickpocket").map(p => farm(p, objective.target));
           if (!farms.length) continue;
           withNpc.add(key);
           for (const origin of farms) {
+            if (specialists && !(rogue && origin.point.source === "pickpocket") && !(skinner && origin.point.skinningSkill)) continue;
             if (!scarce(origin, farms, objective.amount)) continue;
             replayed.add(key);
             await replay(scenario, objective, starter, level, group, farms, origin);
@@ -241,7 +261,7 @@ try {
     reviews: [...reviews.values()], unratedObjectPicks: [...objectReviews.values()], quests: [...ledger.values()] }, null, 2));
   if (arg("review-csv")) {
     const rows = [["quest_id", "quest", "role", "faction", "item_id", "item", "npc_id", "npc",
-      "zone_id", "zone", "x", "y", "spawn_slots", "items_per_kill", "respawn_seconds"]];
+      "zone_id", "zone", "x", "y", "spawn_slots", "items_per_attempt", "reset_seconds"]];
     for (const r of [...reviews.values()].sort((a, b) => a.quest - b.quest || a.item - b.item ||
       a.side.localeCompare(b.side) || a.source - b.source || a.zone - b.zone || a.x - b.x || a.y - b.y)) {
       rows.push([r.quest, ledger.get(r.quest).name, r.role, r.side, r.item, data.items[r.item]?.name,

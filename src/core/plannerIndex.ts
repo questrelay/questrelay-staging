@@ -120,7 +120,7 @@ export class PlannerQuestIndex {
       let locations;
       if (objective.type === "item") {
         locations = eligibleItemLocations(this.dataset, objective, level, mode, quest.level,
-          this.request.character.race, this.request.preferences.excludedZones, scope, this.request.character.reputations, this.request.character.professions);
+          this.request.character.race, this.request.preferences.excludedZones, scope, this.request.character.reputations, this.request.character.professions, this.request.character.class);
         const containers = objective.componentObjects;
         if (containers?.length) locations = locations.filter(p => p.source === "object" && p.sourceId != null && containers.includes(p.sourceId));
         if (!this.request.preferences.professions.includes(356) && locations.some(p => p.source === "fishing")) {
@@ -129,7 +129,7 @@ export class PlannerQuestIndex {
         if (!locations.length && (objective.itemAction || (itemHasKnownSources(this.dataset, objective) &&
           !(objective.target != null && canShopForQuestItem(this.dataset, objective.target, false)))) &&
           !(dungeon && canDoUnmappedInstanceObjective(this.dataset, dungeon, objective, level, quest.level, this.request.character.race,
-            this.request.character.reputations))) {
+            this.request.character.reputations, this.request.character.professions, this.request.character.class))) {
           result = null;
           break;
         }
