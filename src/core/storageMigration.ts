@@ -8,7 +8,7 @@ type Field = typeof fields[number];
 type Entry = { field: Field; raw: string; value: unknown };
 const compressedGuides = "deflate1:";
 
-function unpack(raw: string): string {
+export function unpack(raw: string): string {
   return raw.startsWith(compressedGuides)
     ? strFromU8(inflateSync(strToU8(atob(raw.slice(compressedGuides.length)), true))) : raw;
 }
@@ -120,9 +120,13 @@ function migrate(store: Storage): string | null {
   return pending ? prefix : null;
 }
 
-export function readPlannerValue(store: Storage, key: string): string | null {
+export function readPlannerRaw(store: Storage, key: string): string | null {
   const prefix = migrate(store);
-  const raw = store.getItem(key) ?? (prefix ? store.getItem(prefix + key.slice(STORAGE_PREFIX.length)) : null);
+  return store.getItem(key) ?? (prefix ? store.getItem(prefix + key.slice(STORAGE_PREFIX.length)) : null);
+}
+
+export function readPlannerValue(store: Storage, key: string): string | null {
+  const raw = readPlannerRaw(store, key);
   return raw === null ? null : unpack(raw);
 }
 

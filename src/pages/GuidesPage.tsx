@@ -33,8 +33,8 @@ export function GuidesPage() {
 
   if (!dataset) return null;
 
-  const activate = (id: string) => {
-    if (!setActiveId(id)) return;
+  const activate = async (id: string) => {
+    if (!await setActiveId(id)) return;
     notify("Active guide changed.", "success");
     if (settings.addonInstalled) syncAddon();
   };

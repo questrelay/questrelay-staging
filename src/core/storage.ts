@@ -1,4 +1,5 @@
 import type { AppSettings, CharacterProfile, Guide, GuideProgress } from "./types";
+import { makeId } from "./guide";
 import { characterLocationKey, type CharacterLocations } from "./characterLocations";
 import { isRecord, isStoredProfile, readGuideFile } from "./guideFile";
 import { clearPlannerValues, isStoredProgress, isStoredSettings, readPlannerValue, writePlannerValue, writePlannerValues, STORAGE_PREFIX } from "./storageMigration";
@@ -8,6 +9,7 @@ const KEYS = {
   guides: `${STORAGE_PREFIX}guides`,
   active: `${STORAGE_PREFIX}active`,
   progress: `${STORAGE_PREFIX}progress`,
+  libraryEpoch: `${STORAGE_PREFIX}libraryEpoch`,
   profile: `${STORAGE_PREFIX}profile`,
   characterLocations: `${STORAGE_PREFIX}characterLocations`,
   onboarding: `${STORAGE_PREFIX}onboarding`,
@@ -36,7 +38,7 @@ export function loadSettings(fallback: AppSettings): AppSettings {
 }
 
 export function saveSettings(settings: AppSettings): void {
-  write(KEYS.settings, settings);
+  writePlannerValue(localStorage, KEYS.settings, settings);
 }
 
 export function loadGuides(): Guide[] {
@@ -70,7 +72,7 @@ export function loadProfile(): CharacterProfile | null {
 }
 
 export function saveProfile(profile: CharacterProfile | null): void {
-  write(KEYS.profile, profile);
+  writePlannerValue(localStorage, KEYS.profile, profile);
 }
 
 function isCharacterLocationKey(key: string): boolean {
@@ -103,7 +105,7 @@ export function loadCharacterLocations(): CharacterLocations {
 }
 
 export function saveCharacterLocations(locations: CharacterLocations): void {
-  write(KEYS.characterLocations, locations);
+  writePlannerValue(localStorage, KEYS.characterLocations, locations);
 }
 
 export function hasSeenOnboarding(): boolean {
@@ -134,9 +136,13 @@ export function persistGuideLibrary(guides: Guide[], active: string | null, prog
   writePlannerValues(localStorage, { guides, active, progress });
 }
 
+export function loadLibraryEpoch(): string | null {
+  return read<string | null>(KEYS.libraryEpoch, null);
+}
+
 export function persistBackup(backup: Backup): void {
   const { guides, active, progress, settings, profile, characterLocations } = backup;
-  writePlannerValues(localStorage, { guides, active, progress, settings, profile, characterLocations: characterLocations ?? {} });
+  writePlannerValues(localStorage, { guides, active, progress, settings, profile, characterLocations: characterLocations ?? {}, libraryEpoch: makeId() });
 }
 
 export function exportBackup(
@@ -177,9 +183,6 @@ export function importBackup(text: string): Backup {
 }
 
 export function resetAll(): void {
-  try {
-    clearPlannerValues(localStorage);
-  } catch {
-    // Nothing to clear when storage is unavailable.
-  }
+  clearPlannerValues(localStorage);
+  localStorage.removeItem(KEYS.libraryEpoch);
 }

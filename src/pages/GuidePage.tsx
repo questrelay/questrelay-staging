@@ -144,7 +144,7 @@ export function GuidePage({ id }: { id: string }) {
         actions={
           <>
             {reached < guide.summary.targetLevel && <Badge tone="red">Reached level {reached}</Badge>}
-            {!active && <Button variant="secondary" onClick={() => { if (setActiveId(guide.id)) notify("Now following this guide.", "success"); }} icon={<Play size={16} />}>Follow this guide</Button>}
+            {!active && <Button variant="secondary" onClick={async () => { if (await setActiveId(guide.id)) notify("Now following this guide.", "success"); }} icon={<Play size={16} />}>Follow this guide</Button>}
             <Button variant="secondary" onClick={() => navigate(`regenerate/${guide.id}`)} icon={<RefreshCw size={16} />}>Regenerate</Button>
             <Button variant="secondary" onClick={() => exportGuideFile(guide)} icon={<Download size={16} />}>Export</Button>
             <Button variant="secondary" onClick={copyAddon} icon={<Clipboard size={16} />}>Copy addon string</Button>
@@ -230,7 +230,7 @@ export function GuidePage({ id }: { id: string }) {
                   <Button variant="ghost" size="sm" onClick={() => addGuide(cloneGuide(guide))} icon={<Copy size={14} />}>Clone</Button>
                   <Button variant="ghost" size="sm" onClick={async () => {
                     if (!await confirmAction(`Delete “${guide.name}”?`)) return;
-                    if (removeGuide(guide.id)) navigate("guides");
+                    if (await removeGuide(guide.id)) navigate("guides");
                   }} icon={<Trash2 size={14} />} aria-label="Delete guide" />
                 </div>
               </div>

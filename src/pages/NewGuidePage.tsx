@@ -55,7 +55,10 @@ function withSyncedProfile(previous: CharacterProfile, profile: CharacterProfile
 
 export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const { dataset, profile, characterLocation, activeGuide, guides, addGuide, replaceGuide, syncProfile, navigate } = useApp();
-  const source = regenerateId ? guides.find((guide) => guide.id === regenerateId) : activeGuide;
+  // Keep the route this wizard started with. A regenerated route in another tab
+  // must be reviewed before this candidate can replace it.
+  const [original] = useState(() => regenerateId ? guides.find(guide => guide.id === regenerateId) : null);
+  const source = regenerateId ? original : activeGuide;
   const profileMatchesSource = Boolean(source && profile && guideForProfile(guides, profile, source.id)?.id === source.id);
   const regenerating = Boolean(regenerateId);
   const [step, setStep] = useState<Step>(() => (regenerateId ? "journey" : "character"));
@@ -119,13 +122,13 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   }, [profile, source, profileMatchesSource]);
 
   const onDone = useCallback(
-    (guide: Guide): string | null => {
-      if (regenerating && source) {
-        return replaceGuide(source.id, guide, character)?.id ?? null;
+    async (guide: Guide): Promise<string | null> => {
+      if (regenerating) {
+        return original ? (await replaceGuide(original, guide, character))?.id ?? null : null;
       }
-      return addGuide(guide) ? guide.id : null;
+      return await addGuide(guide) ? guide.id : null;
     },
-    [addGuide, character, regenerating, replaceGuide, source],
+    [addGuide, character, original, regenerating, replaceGuide],
   );
 
   const requestPreview = useMemo<PlanRequest>(

@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { firefox } from "playwright";
+import { preview } from "vite";
+
+let server, browser;
+before(async () => {
+  server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+  browser = await firefox.launch();
+});
+after(async () => { await browser?.close(); await server?.close(); });
+
+const guide = {
+  id: "shared", format: "questrelay", version: 1, edition: "forever", name: "Shared guide",
+  createdAt: "2026-01-01T00:00:00Z",
+  character: { name: "Warrior", source: "manual", race: 6, class: 1, level: 46, xp: 0, questsDone: [], questLog: [], professions: [] },
+  preferences: { targetLevel: 47, excludedZones: [], preferredZones: [], professions: [], dungeons: [], reputationGoals: [] },
+  steps: ["Visit Kargath", "Return to Booty Bay"].map((title, index) => ({
+    id: String(index), kind: "accept", zone: 33, zoneName: "Stranglethorn Vale", title,
+  })),
+  summary: { startLevel: 46, targetLevel: 47, reachedLevel: 46, totalXp: 0, questCount: 1, stepCount: 2,
+    estimatedMinutes: 15, zones: [], dungeons: 0, classQuests: 0, professions: [], reputations: [], levelCurve: [],
+    xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } },
+};
+
+async function twoTabs(t, { withoutWebLocks = false } = {}) {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  if (withoutWebLocks) await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+  const first = await context.newPage();
+  await first.goto(server.resolvedUrls.local[0]);
+  await first.evaluate(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), guide);
+  await first.reload();
+  const second = await context.newPage();
+  await Promise.all([first, second].map(async page => {
+    await page.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+    await page.getByRole("tab", { name: /^Steps/ }).click();
+  }));
+  return [first, second];
+}
+
+for (const withoutWebLocks of [false, true]) {
+  test(`two tabs retain simultaneous completions and additions using ${withoutWebLocks ? "IndexedDB" : "Web Locks"}`, async t => {
+    const [a, b] = await twoTabs(t, { withoutWebLocks });
+    if (!withoutWebLocks) {
+      // Hold the origin lock until both clicks have actually arrived; each was
+      // made while both tabs still showed the original uncompleted steps.
+      await a.evaluate(() => new Promise(ready => {
+        void navigator.locks.request("questrelay.v1.library", () => new Promise(release => {
+          window.releaseLibraryLock = release;
+          ready();
+        }));
+      }));
+    } else {
+      // Keep an older-webview transaction active while both tabs queue behind it.
+      await a.evaluate(() => new Promise(ready => {
+        const open = indexedDB.open("questrelay.v1.library");
+        open.onsuccess = () => {
+          const tx = open.result.transaction("lock", "readwrite");
+          const store = tx.objectStore("lock");
+          let held = true;
+          window.releaseLibraryLock = () => { held = false; };
+          const wait = () => { if (held) store.get(0).onsuccess = wait; };
+          store.get(0).onsuccess = () => { ready(); wait(); };
+          tx.oncomplete = () => open.result.close();
+        };
+      }));
+    }
+    await Promise.all([a, b].map((page, i) =>
+      page.getByRole("button", { name: `Mark ${guide.steps[i].title} done`, exact: true }).click()));
+    if (!withoutWebLocks) {
+      await a.waitForFunction(async () =>
+        (await navigator.locks.query()).pending.filter(lock => lock.name === "questrelay.v1.library").length >= 2);
+    }
+    await a.evaluate(() => window.releaseLibraryLock());
+    for (const page of [a, b]) await page.getByText("2 done", { exact: true }).waitFor({ timeout: 6000 });
+    await Promise.all([a, b].map(page => page.getByRole("button", { name: "Clone", exact: true }).click()));
+    for (const page of [a, b]) {
+      await page.goto(server.resolvedUrls.local[0] + "#/guides");
+      await page.locator("article.guide-card").nth(2).waitFor();
+      assert.equal(await page.locator("article.guide-card").count(), 3);
+    }
+  });
+}
+
+test("a tab with delayed storage events cannot recreate progress for a deleted guide", async t => {
+  const [a, b] = await twoTabs(t);
+  // Model a suspended tab then a click already dispatched against its old route.
+  await b.evaluate(() => window.addEventListener("storage", e => e.stopImmediatePropagation(), true));
+  a.once("dialog", d => d.accept());
+  await a.getByRole("button", { name: "Delete guide" }).click();
+  await a.getByText("No guides yet", { exact: true }).waitFor();
+  await b.getByRole("button", { name: "Mark Visit Kargath done" }).click();
+  await b.getByRole("heading", { name: "Guide not found" }).waitFor({ timeout: 6000 });
+  assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress"))), {});
+});
+
+test("restoring a backup protects its progress against pending edits to the same guide ID", async t => {
+  const [a, b] = await twoTabs(t);
+  await b.evaluate(() => window.addEventListener("storage", event => event.stopImmediatePropagation(), true));
+  const restored = { ...guide, name: "Restored guide" };
+  const other = { ...guide, id: "other", name: "Second guide", character: { ...guide.character, name: "Other warrior" } };
+  const backup = {
+    format: "questrelay.backup", version: 1, exportedAt: guide.createdAt, guides: [restored, other], active: guide.id,
+    progress: { shared: { guideId: guide.id, completed: ["1"], currentStepId: "0", level: 46, xp: 0,
+      updatedAt: guide.createdAt, source: "manual" } },
+    settings: { wowDir: "", addonInstalled: false, addonVersion: null, onboardingDone: false, theme: "slate", compactSidebar: false },
+    profile: other.character,
+  };
+  await a.goto(server.resolvedUrls.local[0] + "#/settings");
+  await a.getByRole("tab", { name: "Data & backups" }).click();
+  const chooser = a.waitForEvent("filechooser");
+  await a.getByRole("button", { name: "Restore backup" }).click();
+  await (await chooser).setFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await a.getByText("Backup restored.", { exact: true }).waitFor();
+  await b.getByRole("button", { name: "Mark Visit Kargath done" }).click();
+  await b.getByRole("heading", { name: "Restored guide" }).waitFor();
+  await b.getByText("1 done", { exact: true }).waitFor();
+  assert.equal(await b.evaluate(() => document.documentElement.dataset.theme), "slate");
+  assert.equal(await a.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.active"))), guide.id);
+  assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress")).shared.completed), ["1"]);
+  await b.getByRole("button", { name: "Mark Visit Kargath done" }).click();
+  await b.getByText("2 done", { exact: true }).waitFor();
+  await a.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  await a.getByRole("tab", { name: /^Steps/ }).click();
+  await a.getByText("2 done", { exact: true }).waitFor();
+});
+
+test("a backup exported from a stale tab includes the other tab's latest completion", async t => {
+  const [a, b] = await twoTabs(t);
+  await a.goto(server.resolvedUrls.local[0] + "#/settings");
+  await a.getByRole("tab", { name: "Data & backups" }).click();
+  await a.evaluate(() => window.addEventListener("storage", event => event.stopImmediatePropagation(), true));
+  await b.getByRole("button", { name: "Mark Visit Kargath done" }).click();
+  await b.getByText("1 done", { exact: true }).waitFor();
+  const downloaded = a.waitForEvent("download");
+  await a.getByRole("button", { name: "Export backup" }).click();
+  const file = await downloaded;
+  const backup = JSON.parse(await readFile(await file.path(), "utf8"));
+  assert.deepEqual(backup.progress.shared.completed, ["0"]);
+  assert.equal(backup.guides[0].id, guide.id);
+});

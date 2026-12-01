@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createProgress, defaultPreferences, defaultSettings, emptyCharacter } from "./guide";
 import * as storage from "./storage";
+import { changeLibrary } from "./libraryTransactions";
 import type { Guide } from "./types";
 
 function guide(id: string, count: number): Guide {
@@ -68,4 +69,59 @@ it("merges an older JSON guide into an existing compressed library after a reloa
   browser.open();
   expect(storage.loadGuides()).toEqual([large, old]);
   expect(browser.entries.has("priorplanner.v1.guides")).toBe(false);
+});
+
+function installOrderedLocks() {
+  let queue: Promise<unknown> = Promise.resolve();
+  vi.stubGlobal("navigator", { locks: { request<T>(_name: string, task: () => T) {
+    const result = queue.then(task);
+    queue = result.catch(() => undefined);
+    return result;
+  } } });
+}
+
+it("commits queued progress against stored values and leaves compressed guide bytes untouched", async () => {
+  const browser = browserStorage();
+  installOrderedLocks();
+  const large = guide("large", 2_000);
+  storage.persistGuideLibrary([large], large.id, { large: createProgress(large) });
+  const key = storage.storageKeys().guides, packed = browser.entries.get(key);
+  expect(packed).toMatch(/^deflate1:/);
+  browser.block(key);
+  const mark = (id: string) => changeLibrary(null, current => ({
+    ...current, progress: { ...current.progress, large: { ...current.progress.large,
+      completed: [...current.progress.large.completed, id] } },
+  }));
+  await Promise.all([mark("step-0"), mark("step-1")]);
+  expect(storage.loadProgressMap().large.completed).toEqual(["step-0", "step-1"]);
+  expect(browser.entries.get(key)).toBe(packed);
+});
+
+it("leaves an unreadable stored guide intact when a pending mutation reads the library", async () => {
+  const browser = browserStorage();
+  installOrderedLocks();
+  browser.entries.set(storage.storageKeys().guides, "truncated");
+  const edit = vi.fn(() => ({ guides: [], active: null, progress: {} }));
+  await expect(changeLibrary(null, edit)).rejects.toThrow();
+  expect(edit).not.toHaveBeenCalled();
+  expect(browser.entries.get(storage.storageKeys().guides)).toBe("truncated");
+});
+
+it("recovers after a rejected multi-field write before applying the next tab's edit", async () => {
+  const browser = browserStorage();
+  installOrderedLocks();
+  const first = guide("first", 4), second = guide("second", 3);
+  storage.persistGuideLibrary([first], first.id, { first: createProgress(first) });
+  browser.block(storage.storageKeys().active);
+  const saving = changeLibrary(null, current => ({
+    ...current, guides: [second, ...current.guides], active: second.id,
+  }));
+  const progress = changeLibrary(null, current => ({ ...current, progress: {
+    first: { ...current.progress.first, completed: ["step-1"] },
+  } }));
+  await expect(saving).rejects.toThrow();
+  expect((await progress).accepted).toBe(true);
+  expect(storage.loadGuides()).toEqual([first]);
+  expect(storage.loadActiveGuideId()).toBe(first.id);
+  expect(storage.loadProgressMap().first.completed).toEqual(["step-1"]);
 });

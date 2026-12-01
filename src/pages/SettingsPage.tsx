@@ -14,7 +14,9 @@ import {
   pickWowFolder,
   saveTextFile,
 } from "../core/desktop";
-import { exportBackup, importBackup, resetAll } from "../core/storage";
+import { defaultSettings } from "../core/guide";
+import { readLibrary, withLibraryLock } from "../core/libraryTransactions";
+import { exportBackup, importBackup, loadCharacterLocations, loadProfile, loadSettings, resetAll } from "../core/storage";
 import { Badge, Button, Card, Field, PageHeader, SectionTitle, Tabs, TextInput, Toggle } from "../components/ui";
 import type { AppSettings } from "../core/types";
 import { CheckCircle2, Download, FolderOpen, HardDrive, Info, Moon, RefreshCw, RotateCcw, Save, Shield, Sun, Upload } from "lucide-react";
@@ -26,8 +28,7 @@ const downloadableNotice = projectNotice.replace(
 
 export function SettingsPage() {
   const {
-    dataset, settings, setSettings, addon, addonBusy, refreshAddon, syncAddon, guides, activeId, progressMap,
-    profile, restoreBackup, savedCharacterLocations,
+    dataset, settings, setSettings, addon, addonBusy, refreshAddon, syncAddon, guides, restoreBackup,
     notify, navigate,
   } = useApp();
   const [busy, setBusy] = useState(false);
@@ -67,8 +68,15 @@ export function SettingsPage() {
   };
 
   const backup = async () => {
-    const text = exportBackup(settings, guides, activeId, progressMap, profile, savedCharacterLocations);
-    await saveTextFile("questrelay-backup.json", text, [{ name: "Quest Relay backup", extensions: ["json"] }]);
+    try {
+      const text = await withLibraryLock(() => {
+        const { guides, active, progress } = readLibrary();
+        return exportBackup(loadSettings(defaultSettings()), guides, active, progress, loadProfile(), loadCharacterLocations());
+      });
+      await saveTextFile("questrelay-backup.json", text, [{ name: "Quest Relay backup", extensions: ["json"] }]);
+    } catch (error) {
+      notify(`Could not export the backup. ${String(error)}`, "error");
+    }
   };
 
   const restore = async () => {
@@ -76,7 +84,7 @@ export function SettingsPage() {
     if (!text) return;
     try {
       const data = importBackup(text);
-      if (restoreBackup(data)) notify("Backup restored.", "success");
+      if (await restoreBackup(data)) notify("Backup restored.", "success");
     } catch (error) {
       notify(String(error), "error");
     }
@@ -84,7 +92,12 @@ export function SettingsPage() {
 
   const clear = async () => {
     if (!await confirmAction("Delete all guides, progress, profiles, saved character locations and settings from this app? This cannot be undone.")) return;
-    resetAll();
+    try {
+      await withLibraryLock(resetAll);
+    } catch {
+      notify("Could not clear local data.", "error");
+      return;
+    }
     window.location.hash = desktop ? "#/setup" : "#/dashboard";
     window.location.reload();
   };

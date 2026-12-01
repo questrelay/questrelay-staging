@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { addonStatus as fetchAddonStatus, installAddon as writeAddon, isDesktop, readProfile, saveTextFile, pickTextFile } from "./core/desktop";
 import { loadDataset } from "./core/data";
 import { applyProfile, createProgress, defaultSettings, progressFraction } from "./core/guide";
+import { changeLibrary, readLibrary, withLibraryLock, type GuideLibrary } from "./core/libraryTransactions";
 import { questItemRequirements } from "./core/questItems";
 import { GUIDE_ADDON_VERSION, parseProfile } from "./core/addon";
 import { characterLocationKey, lastCharacterLocation, recordCharacterLocation, sameCharacterIdentity, type CharacterLocations } from "./core/characterLocations";
@@ -10,15 +11,13 @@ import {
   loadActiveGuideId,
   loadCharacterLocations,
   loadGuides,
+  loadLibraryEpoch,
   loadProfile,
   loadProgressMap,
   loadSettings,
-  saveActiveGuideId,
   saveCharacterLocations,
   persistBackup,
-  persistGuideLibrary,
   saveProfile,
-  saveProgressMap,
   saveSettings,
   storageKeys,
   type Backup,
@@ -50,9 +49,9 @@ interface AppContextValue {
   settings: AppSettings;
   setSettings: (next: AppSettings) => void;
   guides: Guide[];
-  restoreBackup: (backup: Backup) => boolean;
+  restoreBackup: (backup: Backup) => Promise<boolean>;
   activeId: string | null;
-  setActiveId: (id: string | null) => boolean;
+  setActiveId: (id: string | null) => Promise<boolean>;
   activeGuide: Guide | null;
   progressMap: Record<string, GuideProgress>;
   activeProgress: GuideProgress | null;
@@ -73,9 +72,9 @@ interface AppContextValue {
   toasts: Toast[];
   notify: (message: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
-  addGuide: (guide: Guide) => boolean;
-  removeGuide: (id: string) => boolean;
-  replaceGuide: (id: string, next: Guide, character: CharacterProfile) => Guide | null;
+  addGuide: (guide: Guide) => Promise<boolean>;
+  removeGuide: (id: string) => Promise<boolean>;
+  replaceGuide: (original: Guide, next: Guide, character: CharacterProfile) => Promise<Guide | null>;
   exportGuideFile: (guide: Guide) => Promise<void>;
   importGuideFile: () => Promise<Guide | null>;
 }
@@ -84,10 +83,10 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettingsState] = useState<AppSettings>(() => loadSettings(defaultSettings()));
+  const [libraryEpoch, setLibraryEpoch] = useState(loadLibraryEpoch);
   const [guides, setGuidesState] = useState<Guide[]>(() => loadGuides());
   const [activeId, setActiveIdState] = useState<string | null>(() => loadActiveGuideId());
   const [progressMap, setProgressMapState] = useState<Record<string, GuideProgress>>(() => loadProgressMap());
-  const currentProgress = useRef(progressMap);
   const [profile, setProfileState] = useState<CharacterProfile | null>(() => loadProfile());
   const [savedCharacterLocations, setCharacterLocationsState] = useState(loadCharacterLocations);
   const [dataset, setDataset] = useState<Dataset | null>(null);
@@ -107,29 +106,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lastProfile = useRef<{ dir: string; raw: string; parsed: CharacterProfile } | null>(null);
   const profileRequest = useRef(0);
   const explicitProfileRead = useRef(false);
-  const lastCharacterKey = useRef<string>("");
-
-  const setSavedCharacterLocations = useCallback((locations: CharacterLocations) => {
-    saveCharacterLocations(locations);
-    setCharacterLocationsState(locations);
-  }, []);
-
-  useEffect(() => {
-    if (!dataset || !profile) return;
-    const saved = loadCharacterLocations();
-    const next = recordCharacterLocation(saved, profile, dataset);
-    if (saved !== next) setSavedCharacterLocations(next);
-  }, [dataset, profile, setSavedCharacterLocations]);
-
-  useEffect(() => {
-    const refreshLocations = (event: StorageEvent) => {
-      if (event.key === null || event.key === storageKeys().characterLocations) {
-        setCharacterLocationsState(loadCharacterLocations());
-      }
-    };
-    window.addEventListener("storage", refreshLocations);
-    return () => window.removeEventListener("storage", refreshLocations);
-  }, []);
+  const lastCharacterKey = useRef(activeId && profile ? characterLocationKey(profile.name, profile.realm) ?? "" : "");
 
   // Older guides can supply a location even if the character hasn't synced since the upgrade.
   const knownLocations = useMemo(() => dataset
@@ -227,76 +204,155 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [notify]);
 
+  // Restore replaces the whole snapshot, including settings and character data.
+  // Queue these writes under the same lock, and discard an edit from before a restore.
+  const saveField = useCallback((write: () => void, recover: () => void, label: string) => {
+    void withLibraryLock(() => {
+      if (loadLibraryEpoch() === libraryEpoch) write();
+      else recover();
+    }).catch(() => {
+      recover();
+      notify(`Could not save ${label}. Local storage may be full or unavailable.`, "error");
+    });
+  }, [libraryEpoch, notify]);
+
   const setSettings = useCallback((next: AppSettings) => {
+    const changes = Object.fromEntries(Object.entries(next).filter(([key, value]) => settings[key as keyof AppSettings] !== value));
     setSettingsState(next);
-    saveSettings(next);
-  }, []);
+    saveField(() => {
+      const merged = { ...loadSettings(defaultSettings()), ...changes };
+      saveSettings(merged);
+      setSettingsState(displayed => displayed === next ? merged : displayed);
+    }, () => setSettingsState(loadSettings(defaultSettings())), "settings");
+  }, [saveField, settings]);
 
-  const setActiveId = useCallback((id: string | null) => {
-    try {
-      saveActiveGuideId(id);
-      setActiveIdState(id);
-      return true;
-    } catch {
-      notify("Could not save the active guide. Local storage may be full or unavailable.", "error");
-      return false;
-    }
-  }, [notify]);
+  useEffect(() => {
+    if (!dataset || !profile) return;
+    saveField(() => {
+      const saved = loadCharacterLocations();
+      const next = recordCharacterLocation(saved, profile, dataset);
+      if (next !== saved) {
+        saveCharacterLocations(next);
+        setCharacterLocationsState(next);
+      }
+    }, () => setCharacterLocationsState(loadCharacterLocations()), "the character location");
+  }, [dataset, profile, saveField]);
 
-  const applyLibrary = useCallback((next: Guide[], active: string | null, progress: Record<string, GuideProgress>) => {
-    currentProgress.current = progress;
-    setGuidesState(next);
+  const applyLibrary = useCallback(({ guides, active, progress }: GuideLibrary) => {
+    setGuidesState(guides);
     setActiveIdState(active);
     setProgressMapState(progress);
   }, []);
 
-  const saveLibrary = useCallback((next: Guide[], active: string | null, progress: Record<string, GuideProgress>) => {
-    try {
-      persistGuideLibrary(next, active, progress);
-      applyLibrary(next, active, progress);
-      return true;
-    } catch {
-      notify("Could not save the guide library. Local storage may be full or unavailable.", "error");
-      return false;
-    }
-  }, [applyLibrary, notify]);
+  const applyStoredBackupFields = useCallback(() => {
+    const restored = loadProfile();
+    // A backup stores the player's explicit active guide, which can belong to
+    // a different character than the last synced profile.
+    lastCharacterKey.current = restored ? characterLocationKey(restored.name, restored.realm) ?? "" : "";
+    setProfileState(restored);
+    setSettingsState(loadSettings(defaultSettings()));
+    setCharacterLocationsState(loadCharacterLocations());
+  }, []);
 
-  const restoreBackup = useCallback((backup: Backup) => {
+  useEffect(() => {
+    const keys = storageKeys();
+    let cancelled = false;
+    let timer: number | undefined;
+    const fields = new Set<string | null>();
+    const refresh = (key: string | null) => {
+      fields.add(key);
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        const changes = new Set(fields);
+        fields.clear();
+        const changed = (field: string) => changes.has(null) || changes.has(field);
+        void withLibraryLock(() => {
+          if (cancelled) return;
+          if (changed(keys.guides) || changed(keys.active) || changed(keys.progress) || changed(keys.libraryEpoch)) {
+            applyLibrary(readLibrary());
+            setLibraryEpoch(loadLibraryEpoch());
+          }
+          if (changes.has(keys.libraryEpoch) || loadLibraryEpoch() !== libraryEpoch) applyStoredBackupFields();
+          else {
+            if (changed(keys.settings)) setSettingsState(loadSettings(defaultSettings()));
+            if (changed(keys.profile)) setProfileState(loadProfile());
+            if (changed(keys.characterLocations)) setCharacterLocationsState(loadCharacterLocations());
+          }
+        }).catch(() => { /* A failed read must preserve the currently displayed library. */ });
+      }, 0);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) return;
+      // A quota-limited migration may still be using its original namespace.
+      const field = event.key?.match(/^[a-z][a-z0-9-]*\.v1\.(guides|active|progress|settings|profile|characterLocations|libraryEpoch)$/)?.[1];
+      if (event.key === null || field) refresh(field ? keys[field as keyof typeof keys] : null);
+    };
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) refresh(null); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onPageShow);
+    // Close the gap between the initial render and subscription.
+    refresh(null);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [applyLibrary, applyStoredBackupFields, libraryEpoch]);
+
+  const saveLibrary = useCallback(async (edit: (current: GuideLibrary) => GuideLibrary | null, errorMessage: string) => {
     try {
-      persistBackup(backup);
-      applyLibrary(backup.guides, backup.active, backup.progress);
-      setSettingsState(backup.settings);
-      setProfileState(backup.profile);
-      setCharacterLocationsState(backup.characterLocations ?? {});
+      const { library, epoch, accepted } = await changeLibrary(libraryEpoch, edit);
+      if (epoch !== libraryEpoch) applyStoredBackupFields();
+      setLibraryEpoch(epoch);
+      applyLibrary(library);
+      if (accepted) return library;
+      notify("This guide changed in another tab. Its latest version is now shown.", "info");
+    } catch {
+      notify(errorMessage, "error");
+    }
+    return null;
+  }, [applyLibrary, applyStoredBackupFields, libraryEpoch, notify]);
+
+  const setActiveId = useCallback(async (id: string | null) =>
+    Boolean(await saveLibrary(current => id === null || current.guides.some(g => g.id === id)
+      ? { ...current, active: id } : null, "Could not save the active guide. Local storage may be full or unavailable.")),
+  [saveLibrary]);
+
+  const restoreBackup = useCallback(async (backup: Backup) => {
+    try {
+      await withLibraryLock(() => {
+        persistBackup(backup);
+        setLibraryEpoch(loadLibraryEpoch());
+        applyLibrary(backup);
+        applyStoredBackupFields();
+      });
       return true;
     } catch {
       notify("Could not restore the backup. Local storage may be full or unavailable.", "error");
       return false;
     }
-  }, [applyLibrary, notify]);
+  }, [applyLibrary, applyStoredBackupFields, notify]);
 
   const updateProgress = useCallback(
     (guideId: string, updater: (progress: GuideProgress) => GuideProgress) => {
-      const current = currentProgress.current;
-      const guide = guides.find((g) => g.id === guideId);
-      const existing = current[guideId] ?? (guide ? createProgress(guide, profile) : null);
-      if (!existing) return;
-      const next = { ...current, [guideId]: updater(existing) };
-      try {
-        saveProgressMap(next);
-        currentProgress.current = next;
-        setProgressMapState(next);
-      } catch {
-        notify("Could not save guide progress. Local storage may be full or unavailable.", "error");
-      }
+      const shown = guides.find(g => g.id === guideId);
+      if (!shown) return;
+      void saveLibrary(current => {
+        const guide = current.guides.find(g => g.id === guideId);
+        if (!guide || guide.routeRevision !== shown.routeRevision) return null;
+        const existing = current.progress[guideId] ?? createProgress(guide, profile);
+        return { ...current, progress: { ...current.progress, [guideId]: updater(existing) } };
+      }, "Could not save guide progress. Local storage may be full or unavailable.");
     },
-    [guides, notify, profile],
+    [guides, profile, saveLibrary],
   );
 
   const setProfile = useCallback(
     (next: CharacterProfile | null, options?: { apply?: boolean }) => {
       setProfileState(next);
-      saveProfile(next);
+      saveField(() => saveProfile(next), () => setProfileState(loadProfile()), "the character profile");
       if (next && options?.apply !== false && dataset) {
         const guide = guideForProfile(guides, next, activeId);
         if (guide) {
@@ -304,7 +360,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [activeId, dataset, guides, updateProgress],
+    [activeId, dataset, guides, saveField, updateProgress],
   );
 
   const activeGuide = useMemo(() => guides.find((g) => g.id === activeId) ?? null, [guides, activeId]);
@@ -343,13 +399,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   [dataset, settings.wowDir]);
 
   const syncAddon = useCallback(async () => {
-    if (!guides.length) {
-      notify("Create a guide first.", "error");
-      return;
-    }
     setAddonBusy(true);
     try {
-      const result = await writeLibrary(guides, activeId, progressMap);
+      const current = await withLibraryLock(() => readLibrary());
+      if (!current.guides.length) {
+        notify("Create a guide first.", "error");
+        return;
+      }
+      const result = await writeLibrary(current.guides, current.active, current.progress);
       if (result.installed) {
         setSettings({ ...settings, addonInstalled: true, addonVersion: GUIDE_ADDON_VERSION });
         notify("Guides written to the game's addon folder.", "success");
@@ -362,7 +419,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setAddonBusy(false);
     }
-  }, [activeId, guides, notify, progressMap, refreshAddon, setSettings, settings, writeLibrary]);
+  }, [notify, refreshAddon, setSettings, settings, writeLibrary]);
 
   useEffect(() => () => {
     profileRequest.current++;
@@ -444,45 +501,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, [activeId, dataset, guides, progressMap, settings.addonInstalled, writeLibrary]);
 
-  const addGuide = useCallback(
-    (guide: Guide) => {
-      const next = [guide, ...guides];
-      const progress = createProgress(guide, profile);
-      const nextProgress = { ...currentProgress.current, [guide.id]: progress };
-      if (!saveLibrary(next, guide.id, nextProgress)) return false;
-      if (isDesktop() && settings.addonInstalled) {
-        writeLibrary(next, guide.id, nextProgress).catch(() => undefined);
+  const saveGuide = useCallback(async (candidate: Guide, imported = false) => {
+    const library = await saveLibrary(current => {
+      if (current.guides.some(g => g.id === candidate.id)) return null;
+      let guide = candidate;
+      if (imported) {
+        // The addon indexes guides by name, including two imports of the same file.
+        const used = new Set(current.guides.map(g => g.name.trim().toLowerCase()));
+        const base = guide.name.trim() || "Imported guide";
+        let name = base;
+        for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base} (${i})`;
+        guide = { ...guide, name };
       }
-      return true;
-    },
-    [guides, profile, saveLibrary, settings.addonInstalled, writeLibrary],
-  );
+      return { guides: [guide, ...current.guides], active: guide.id,
+        progress: { ...current.progress, [guide.id]: createProgress(guide, profile) } };
+    }, "Could not save the guide library. Local storage may be full or unavailable.");
+    if (!library) return null;
+    if (isDesktop() && settings.addonInstalled)
+      writeLibrary(library.guides, library.active, library.progress).catch(() => undefined);
+    return library.guides[0];
+  }, [profile, saveLibrary, settings.addonInstalled, writeLibrary]);
 
-  const removeGuide = useCallback(
-    (id: string) => {
-      const next = guides.filter((g) => g.id !== id);
-      const nextProgress = { ...currentProgress.current };
-      delete nextProgress[id];
-      return saveLibrary(next, activeId === id ? next[0]?.id ?? null : activeId, nextProgress);
-    },
-    [activeId, guides, saveLibrary],
-  );
+  const addGuide = useCallback(async (guide: Guide) => Boolean(await saveGuide(guide)), [saveGuide]);
 
-  const replaceGuide = useCallback(
-    (id: string, next: Guide, character: CharacterProfile): Guide | null => {
-      const original = guides.find((guide) => guide.id === id);
-      if (!original) return null;
-      const updated: Guide = { ...next, id, routeRevision: next.id, name: original.name, createdAt: original.createdAt };
-      const nextGuides = guides.map((guide) => (guide.id === id ? updated : guide));
-      const nextProgress = { ...currentProgress.current, [id]: createProgress(updated, character) };
-      if (!saveLibrary(nextGuides, activeId, nextProgress)) return null;
-      if (isDesktop() && settings.addonInstalled) {
-        writeLibrary(nextGuides, activeId, nextProgress).catch(() => undefined);
-      }
-      return updated;
-    },
-    [activeId, guides, saveLibrary, settings.addonInstalled, writeLibrary],
-  );
+  const removeGuide = useCallback(async (id: string) => {
+    const shown = guides.find(g => g.id === id);
+    return Boolean(await saveLibrary(current => {
+      const stored = current.guides.find(g => g.id === id);
+      if (!stored || !shown || stored.routeRevision !== shown.routeRevision) return null;
+      const remaining = current.guides.filter(g => g.id !== id);
+      const progress = { ...current.progress };
+      delete progress[id];
+      return { guides: remaining, active: current.active === id ? remaining[0]?.id ?? null : current.active, progress };
+    }, "Could not save the guide library. Local storage may be full or unavailable."));
+  }, [guides, saveLibrary]);
+
+  const replaceGuide = useCallback(async (original: Guide, next: Guide, character: CharacterProfile) => {
+    const { id } = original;
+    const library = await saveLibrary(current => {
+      const stored = current.guides.find(g => g.id === id);
+      if (!stored || stored.routeRevision !== original.routeRevision) return null;
+      const updated: Guide = { ...next, id, routeRevision: next.id, name: stored.name, createdAt: stored.createdAt };
+      return { ...current, guides: current.guides.map(g => g.id === id ? updated : g),
+        progress: { ...current.progress, [id]: createProgress(updated, character) } };
+    }, "Could not save the guide library. Local storage may be full or unavailable.");
+    if (!library) return null;
+    if (isDesktop() && settings.addonInstalled)
+      writeLibrary(library.guides, library.active, library.progress).catch(() => undefined);
+    return library.guides.find(g => g.id === id) ?? null;
+  }, [saveLibrary, settings.addonInstalled, writeLibrary]);
 
   const exportGuideFile = useCallback(
     async (guide: Guide) => {
@@ -503,25 +570,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const { guideFromFile } = await import("./core/addon");
       const guide = guideFromFile(text);
-      // The addon stores guides by name; keep imported guides distinct so a
-      // second import cannot overwrite the guide that is already in progress.
-      const used = new Set(guides.map((entry) => entry.name.trim().toLowerCase()));
-      let name = guide.name.trim() || "Imported guide";
-      if (used.has(name.toLowerCase())) {
-        const base = name;
-        let index = 2;
-        while (used.has(`${base} (${index})`.toLowerCase())) index += 1;
-        name = `${base} (${index})`;
-      }
-      const imported = name === guide.name ? guide : { ...guide, name };
-      if (!addGuide(imported)) return null;
+      const imported = await saveGuide(guide, true);
+      if (!imported) return null;
       notify(`Imported ${imported.name}.`, "success");
       return imported;
     } catch (error) {
       notify(String(error), "error");
       return null;
     }
-  }, [addGuide, guides, notify]);
+  }, [notify, saveGuide]);
 
   const value: AppContextValue = {
     dataset,

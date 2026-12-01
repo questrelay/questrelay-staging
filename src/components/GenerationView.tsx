@@ -23,7 +23,7 @@ export function GenerationView({
   dataset: Dataset;
   request: PlanRequest;
   savedGuide?: Guide;
-  onDone: (guide: Guide) => string | null;
+  onDone: (guide: Guide) => Promise<string | null>;
   onCancel: () => void;
   useLabel?: string;
   workers?: number;
@@ -47,6 +47,7 @@ export function GenerationView({
   const { setNavigationGuard, navigate, exportGuideFile } = useApp();
   const leaving = useRef(false);
   const confirming = useRef(false);
+  const saving = useRef(false);
   const bestRef = useRef<Guide | null>(null);
   const searchingRef = useRef(true);
   // The search can report many improvements per second. Buffer them and move
@@ -82,7 +83,7 @@ export function GenerationView({
 
   const confirmDiscard = useCallback(async (message: string) => {
     if (leaving.current) return true;
-    if (confirming.current) return false;
+    if (confirming.current || saving.current) return false;
     confirming.current = true;
     try {
       return await confirmAction(message);
@@ -208,13 +209,19 @@ export function GenerationView({
     };
   }, [budgetMs, dataset, flushLive, request, workerLimit]);
 
-  const useThis = () => {
-    if (leaving.current || confirming.current) return;
+  const useThis = async () => {
+    if (leaving.current || confirming.current || saving.current) return;
     flushLive();
     // Applying a regeneration must save the candidate whose changes are visible.
     const route = savedGuide ? best : pending.current.best ?? best;
     if (!route) return;
-    const id = onDone(route);
+    saving.current = true;
+    let id: string | null;
+    try {
+      id = await onDone(route);
+    } finally {
+      saving.current = false;
+    }
     if (!id) {
       setUnsavedRoute(route);
       return;
