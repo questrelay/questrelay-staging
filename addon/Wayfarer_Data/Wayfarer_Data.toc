@@ -1,0 +1,10 @@
+## Interface: 11508, 11509, 16001, 20505, 20506
+## Title: Wayfarer Data
+## Notes: Guide data written by the Wayfarer app.
+## Author: Wayfarer
+## Category: Quests
+## Version: 0.0.1
+## X-Category: Quests
+## LoadOnDemand: 0
+
+Guides.lua

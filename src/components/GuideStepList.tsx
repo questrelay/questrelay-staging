@@ -1,0 +1,157 @@
+import { useMemo, useState } from "react";
+import type { Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
+import { Badge, SearchInput } from "./ui";
+import {
+  Check,
+  Compass,
+  DoorOpen,
+  Flame,
+  Footprints,
+  Hammer,
+  MessageSquare,
+  Pickaxe,
+  Plane,
+  ScrollText,
+  Ship,
+  Skull,
+  Sparkles,
+  Star,
+  Target,
+} from "lucide-react";
+
+const KIND_META: Record<StepKind, { icon: React.ReactNode; label: string; tone: string }> = {
+  travel: { icon: <Footprints size={15} />, label: "Travel", tone: "blue" },
+  fly: { icon: <Plane size={15} />, label: "Flight", tone: "blue" },
+  transport: { icon: <Ship size={15} />, label: "Boat / zeppelin", tone: "blue" },
+  hearth: { icon: <Flame size={15} />, label: "Hearthstone", tone: "gold" },
+  accept: { icon: <ScrollText size={15} />, label: "Accept", tone: "gold" },
+  kill: { icon: <Skull size={15} />, label: "Kill", tone: "red" },
+  collect: { icon: <Pickaxe size={15} />, label: "Collect", tone: "green" },
+  use: { icon: <Target size={15} />, label: "Use", tone: "purple" },
+  explore: { icon: <Compass size={15} />, label: "Explore", tone: "blue" },
+  talk: { icon: <MessageSquare size={15} />, label: "Talk", tone: "green" },
+  turnin: { icon: <Check size={15} />, label: "Turn in", tone: "gold" },
+  dungeon: { icon: <DoorOpen size={15} />, label: "Dungeon", tone: "purple" },
+  train: { icon: <Hammer size={15} />, label: "Train", tone: "blue" },
+  profession: { icon: <Hammer size={15} />, label: "Profession", tone: "green" },
+  reputation: { icon: <Star size={15} />, label: "Reputation", tone: "gold" },
+  note: { icon: <Sparkles size={15} />, label: "Note", tone: "gold" },
+};
+
+type Filter = "all" | "quests" | "travel" | "extras";
+
+export function GuideStepList({
+  guide,
+  progress,
+  onToggle,
+  onSelect,
+  compact = false,
+}: {
+  guide: Guide;
+  progress: GuideProgress;
+  onToggle: (stepId: string, done: boolean) => void;
+  onSelect?: (step: GuideStep) => void;
+  compact?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const done = useMemo(() => new Set(progress.completed), [progress.completed]);
+  const current = guide.steps.find((s) => s.id === progress.currentStepId);
+
+  const steps = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return guide.steps.filter((step) => {
+      if (filter === "quests" && !step.questId) return false;
+      if (filter === "travel" && step.kind !== "travel" && step.kind !== "fly" && step.kind !== "transport" && step.kind !== "hearth") return false;
+      if (filter === "extras" && !["dungeon", "profession", "train", "reputation", "note"].includes(step.kind)) return false;
+      if (!q) return true;
+      return `${step.title} ${step.detail ?? ""} ${step.zoneName}`.toLowerCase().includes(q);
+    });
+  }, [filter, guide.steps, query]);
+
+  let lastZone = 0;
+  return (
+    <div className={`step-list${compact ? " compact" : ""}`}>
+      <div className="step-list-tools">
+        <SearchInput value={query} onChange={setQuery} placeholder="Find a step or quest…" />
+        <div className="filter-row" role="group" aria-label="Step filter">
+          {([
+            ["all", "All"],
+            ["quests", "Quests"],
+            ["travel", "Travel"],
+            ["extras", "Extras"],
+          ] as [Filter, string][]).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={filter === id} className={filter === id ? "active" : ""} onClick={() => setFilter(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {current && filter === "all" && !query && (
+        <button
+          className="current-step-banner"
+          onClick={() => onSelect?.(current)}
+          type="button"
+        >
+          <span className="current-pulse" />
+          <span>
+            <small>Current step</small>
+            <strong>{current.title}</strong>
+          </span>
+          <span className="current-zone">{current.zoneName}</span>
+        </button>
+      )}
+      <div className="step-scroll" role="region" aria-label="Route steps" tabIndex={0}>
+        {steps.map((step) => {
+          const meta = KIND_META[step.kind] ?? KIND_META.note;
+          const isDone = done.has(step.id);
+          const isCurrent = step.id === current?.id;
+          const showZone = step.zone !== lastZone && step.zoneName;
+          lastZone = step.zone;
+          return (
+            <div key={step.id}>
+              {showZone && (
+                <div className="zone-divider">
+                  <span>{step.zoneName}</span>
+                  {step.level != null && <small>level {step.level}</small>}
+                </div>
+              )}
+              <div className={`step-row${isDone ? " done" : ""}${isCurrent ? " current" : ""}${step.optional ? " optional" : ""}`} onClick={() => onSelect?.(step)}>
+                <button
+                  type="button"
+                  className={`step-check${isDone ? " checked" : ""}`}
+                  aria-label={isDone ? `Mark ${step.title} not done` : `Mark ${step.title} done`}
+                  aria-pressed={isDone}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggle(step.id, !isDone);
+                  }}
+                >
+                  {isDone && <Check size={13} />}
+                </button>
+                <span className={`step-kind ${meta.tone}`} title={meta.label}>{meta.icon}</span>
+                <div className="step-body">
+                  <div className="step-title-row">
+                    <strong>{onSelect ? <button type="button" className="step-title-button" aria-current={isCurrent ? "step" : undefined}
+                      onClick={(event) => { event.stopPropagation(); onSelect(step); }}>{step.title}</button> : step.title}</strong>
+                    {step.optional && <Badge tone="neutral">optional</Badge>}
+                  </div>
+                  {step.detail && <span className="step-detail">{step.detail}</span>}
+                </div>
+                <div className="step-meta">
+                  {step.xp ? <span className="xp-chip">{step.xp.toLocaleString()} XP</span> : null}
+                  {step.level != null && <span className="muted small">lvl {step.level}</span>}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {steps.length === 0 && <p className="muted small empty-inline">No steps match this filter.</p>}
+      </div>
+    </div>
+  );
+}
+
+export function stepIcon(kind: StepKind) {
+  return KIND_META[kind]?.icon;
+}

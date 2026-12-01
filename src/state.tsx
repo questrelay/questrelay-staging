@@ -1,0 +1,485 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { addonStatus as fetchAddonStatus, installAddon as writeAddon, isDesktop, readProfile, saveTextFile, pickTextFile } from "./core/desktop";
+import { loadDataset } from "./core/data";
+import { applyProfile, createProgress, defaultSettings, progressFraction } from "./core/guide";
+import { questItemRequirements } from "./core/questItems";
+import { GUIDE_ADDON_VERSION, parseProfile } from "./core/addon";
+
+import {
+  loadActiveGuideId,
+  loadGuides,
+  loadProfile,
+  loadProgressMap,
+  loadSettings,
+  saveActiveGuideId,
+  saveGuides,
+  saveProfile,
+  saveProgressMap,
+  saveSettings,
+} from "./core/storage";
+import type { AddonStatus, AppSettings, CharacterProfile, Dataset, Guide, GuideProgress } from "./core/types";
+
+export type Route =
+  | { page: "setup" }
+  | { page: "dashboard" }
+  | { page: "new" }
+  | { page: "regenerate"; id: string }
+  | { page: "guides" }
+  | { page: "guide"; id: string }
+  | { page: "reputation" }
+  | { page: "addon" }
+  | { page: "settings" };
+
+interface Toast {
+  id: number;
+  message: string;
+  tone: "info" | "success" | "error";
+}
+
+interface AppContextValue {
+  dataset: Dataset | null;
+  dataLoading: boolean;
+  dataProgress: number;
+  dataError: string | null;
+  settings: AppSettings;
+  setSettings: (next: AppSettings) => void;
+  guides: Guide[];
+  setGuides: (next: Guide[]) => void;
+  activeId: string | null;
+  setActiveId: (id: string | null) => void;
+  activeGuide: Guide | null;
+  progressMap: Record<string, GuideProgress>;
+  activeProgress: GuideProgress | null;
+  updateProgress: (guideId: string, updater: (progress: GuideProgress) => GuideProgress) => void;
+  setProgressMap: (next: Record<string, GuideProgress>) => void;
+  profile: CharacterProfile | null;
+  setProfile: (profile: CharacterProfile | null, options?: { apply?: boolean }) => void;
+  addon: AddonStatus | null;
+  addonBusy: boolean;
+  refreshAddon: () => Promise<void>;
+  syncAddon: () => Promise<void>;
+  syncProfile: (options?: { silent?: boolean }) => Promise<CharacterProfile | null>;
+  route: Route;
+  navigate: (path: string) => void;
+  /** Asked before leaving a page with unsaved work. Return false to stay. */
+  setNavigationGuard: (guard: (() => boolean) | null) => void;
+  toasts: Toast[];
+  notify: (message: string, tone?: Toast["tone"]) => void;
+  dismissToast: (id: number) => void;
+  addGuide: (guide: Guide) => void;
+  removeGuide: (id: string) => void;
+  replaceGuide: (id: string, next: Guide, character: CharacterProfile) => Guide | null;
+  exportGuideFile: (guide: Guide) => Promise<void>;
+  importGuideFile: () => Promise<Guide | null>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [settings, setSettingsState] = useState<AppSettings>(() => loadSettings(defaultSettings()));
+  const [guides, setGuidesState] = useState<Guide[]>(() => loadGuides());
+  const [activeId, setActiveIdState] = useState<string | null>(() => loadActiveGuideId());
+  const [progressMap, setProgressMapState] = useState<Record<string, GuideProgress>>(() => loadProgressMap());
+  const [profile, setProfileState] = useState<CharacterProfile | null>(() => loadProfile());
+  const [dataset, setDataset] = useState<Dataset | null>(null);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [dataProgress, setDataProgress] = useState(0);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [addon, setAddon] = useState<AddonStatus | null>(null);
+  const [addonBusy, setAddonBusy] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [route, setRoute] = useState<Route>(() => parseRoute());
+  const navigationGuard = useRef<(() => boolean) | null>(null);
+  const lastHash = useRef(typeof window === "undefined" ? "" : window.location.hash);
+  const toastId = useRef(0);
+  const lastProfile = useRef<string>("");
+  const lastCharacterKey = useRef<string>("");
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((list) => list.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback((message: string, tone: Toast["tone"] = "info") => {
+    const id = ++toastId.current;
+    setToasts((list) => [...list, { id, message, tone }]);
+    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 4200);
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      if (navigationGuard.current && !navigationGuard.current()) {
+        // A browser back/forward or a direct hash edit was refused: put the URL back.
+        window.history.replaceState(null, "", lastHash.current || "#/dashboard");
+        return;
+      }
+      lastHash.current = window.location.hash;
+      setRoute(parseRoute());
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const setNavigationGuard = useCallback((guard: (() => boolean) | null) => {
+    navigationGuard.current = guard;
+  }, []);
+
+  const navigate = useCallback((path: string) => {
+    if (navigationGuard.current && !navigationGuard.current()) return;
+    const target = path.startsWith("#") ? path : `#/${path.replace(/^\/+/, "")}`;
+    if (window.location.hash === target) setRoute(parseRoute(target));
+    else window.location.hash = target;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDataLoading(true);
+    loadDataset((fraction) => {
+      if (!cancelled) setDataProgress(fraction);
+    })
+      .then((data) => {
+        if (!cancelled) {
+          setDataset(data);
+          setDataLoading(false);
+          setDataProgress(1);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setDataError(String(error));
+          setDataLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const setSettings = useCallback((next: AppSettings) => {
+    setSettingsState(next);
+    saveSettings(next);
+  }, []);
+
+  const setGuides = useCallback((next: Guide[]) => {
+    setGuidesState(next);
+    saveGuides(next);
+  }, []);
+
+  const setActiveId = useCallback((id: string | null) => {
+    setActiveIdState(id);
+    saveActiveGuideId(id);
+  }, []);
+
+  const setProgressMap = useCallback((next: Record<string, GuideProgress>) => {
+    setProgressMapState(next);
+    saveProgressMap(next);
+  }, []);
+
+  const updateProgress = useCallback(
+    (guideId: string, updater: (progress: GuideProgress) => GuideProgress) => {
+      setProgressMapState((current) => {
+        const guide = guides.find((g) => g.id === guideId);
+        const existing = current[guideId] ?? (guide ? createProgress(guide, profile) : null);
+        if (!existing) return current;
+        const next = { ...current, [guideId]: updater(existing) };
+        saveProgressMap(next);
+        return next;
+      });
+    },
+    [guides, profile],
+  );
+
+  const setProfile = useCallback(
+    (next: CharacterProfile | null, options?: { apply?: boolean }) => {
+      setProfileState(next);
+      saveProfile(next);
+      if (next && options?.apply !== false && activeId && dataset) {
+        const guide = guides.find((g) => g.id === activeId);
+        if (guide) {
+          updateProgress(activeId, (p) => applyProfile(dataset, guide, p, next));
+        }
+      }
+    },
+    [activeId, dataset, guides, updateProgress],
+  );
+
+  const activeGuide = useMemo(() => guides.find((g) => g.id === activeId) ?? null, [guides, activeId]);
+  const activeProgress = useMemo(() => {
+    if (!activeGuide) return null;
+    return progressMap[activeGuide.id] ?? createProgress(activeGuide, profile);
+  }, [activeGuide, progressMap, profile]);
+
+  // When the synced character changes, follow that character's guide. A manual guide
+  // choice is left alone until the next profile sync.
+  useEffect(() => {
+    if (!profile) return;
+    const key = characterKey(profile);
+    if (key === lastCharacterKey.current) return;
+    lastCharacterKey.current = key;
+    const match = guides.find((g) => sameCharacter(g.character, profile));
+    if (match) setActiveId(match.id);
+  }, [guides, profile, setActiveId]);
+
+  const refreshAddon = useCallback(async () => {
+    if (!isDesktop()) {
+      setAddon(await fetchAddonStatus());
+      return;
+    }
+    setAddonBusy(true);
+    try {
+      const status = await fetchAddonStatus(settings.wowDir || undefined);
+      setAddon(status);
+    } finally {
+      setAddonBusy(false);
+    }
+  }, [settings.wowDir]);
+
+  const syncAddon = useCallback(async () => {
+    if (!guides.length) {
+      notify("Create a guide first.", "error");
+      return;
+    }
+    setAddonBusy(true);
+    try {
+      const result = await writeAddon(guides, activeId, progressMap, settings.wowDir || undefined, dataset ? questItemRequirements(dataset) : undefined);
+      if (result.installed) {
+        setSettings({ ...settings, addonInstalled: true, addonVersion: GUIDE_ADDON_VERSION });
+        notify("Guides written to the game's addon folder.", "success");
+      } else {
+        notify(result.message, "info");
+      }
+      await refreshAddon();
+    } catch (error) {
+      notify(String(error), "error");
+    } finally {
+      setAddonBusy(false);
+    }
+  }, [activeId, dataset, guides, notify, progressMap, refreshAddon, setSettings, settings]);
+
+  const syncProfile = useCallback(async (options?: { silent?: boolean }): Promise<CharacterProfile | null> => {
+    if (!isDesktop()) {
+      if (!options?.silent) notify("In the browser, paste the profile from /way profile in the Addon page.", "info");
+      return null;
+    }
+    try {
+      const raw = await readProfile(settings.wowDir || undefined);
+      if (!raw) {
+        if (!options?.silent) {
+          notify(
+            "No addon profile found yet. Log in with the addon installed, then type /reload (or log out) once so WoW writes the profile file.",
+            "info",
+          );
+        }
+        return null;
+      }
+      if (raw === lastProfile.current && profile) {
+        if (!options?.silent) {
+          notify(`Profile is already up to date: ${profile.name} · level ${profile.level}.`, "info");
+        }
+        return profile;
+      }
+      if (!dataset) return null;
+      lastProfile.current = raw;
+      const parsed = parseProfile(raw, dataset);
+      setProfile(parsed, { apply: true });
+      notify(`Synced ${parsed.name} · level ${parsed.level}.`, "success");
+      return parsed;
+    } catch (error) {
+      if (!options?.silent) notify(String(error), "error");
+      return null;
+    }
+  }, [dataset, notify, profile, setProfile, settings.wowDir]);
+
+  useEffect(() => {
+    if (!isDesktop()) {
+      fetchAddonStatus().then(setAddon).catch(() => undefined);
+      return;
+    }
+    if (!settings.wowDir) return;
+    const id = window.setTimeout(() => {
+      refreshAddon();
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [refreshAddon, settings.wowDir]);
+
+  useEffect(() => {
+    if (!isDesktop() || !settings.wowDir) return;
+    let cancelled = false;
+    const run = async () => {
+      if (cancelled) return;
+      await syncProfile({ silent: true });
+    };
+    const first = window.setTimeout(run, 1200);
+    const interval = window.setInterval(run, 45_000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(first);
+      window.clearInterval(interval);
+    };
+  }, [settings.wowDir, syncProfile]);
+
+  useEffect(() => {
+    if (!isDesktop() || !settings.addonInstalled || !dataset || !guides.length) return;
+    const id = window.setTimeout(() => {
+      writeAddon(guides, activeId, progressMap, settings.wowDir || undefined, dataset ? questItemRequirements(dataset) : undefined).catch((error) => console.warn("Could not sync addon", error));
+    }, 900);
+    return () => window.clearTimeout(id);
+  }, [activeId, dataset, guides, progressMap, settings.addonInstalled, settings.wowDir]);
+
+  const addGuide = useCallback(
+    (guide: Guide) => {
+      const next = [guide, ...guides];
+      setGuides(next);
+      setActiveId(guide.id);
+      const progress = createProgress(guide, profile);
+      const nextProgress = { ...progressMap, [guide.id]: progress };
+      setProgressMap(nextProgress);
+      if (isDesktop() && settings.addonInstalled) {
+        writeAddon(next, guide.id, nextProgress, settings.wowDir || undefined, dataset ? questItemRequirements(dataset) : undefined).catch(() => undefined);
+      }
+    },
+    [dataset, guides, profile, progressMap, setActiveId, setGuides, setProgressMap, settings.addonInstalled],
+  );
+
+  const removeGuide = useCallback(
+    (id: string) => {
+      const next = guides.filter((g) => g.id !== id);
+      setGuides(next);
+      const nextProgress = { ...progressMap };
+      delete nextProgress[id];
+      setProgressMap(nextProgress);
+      if (activeId === id) setActiveId(next[0]?.id ?? null);
+    },
+    [activeId, guides, progressMap, setActiveId, setGuides, setProgressMap],
+  );
+
+  const replaceGuide = useCallback(
+    (id: string, next: Guide, character: CharacterProfile): Guide | null => {
+      const original = guides.find((guide) => guide.id === id);
+      if (!original) return null;
+      const updated: Guide = { ...next, id, name: original.name, createdAt: original.createdAt };
+      const nextGuides = guides.map((guide) => (guide.id === id ? updated : guide));
+      setGuides(nextGuides);
+      const nextProgress = { ...progressMap, [id]: createProgress(updated, character) };
+      setProgressMap(nextProgress);
+      if (isDesktop() && settings.addonInstalled) {
+        writeAddon(nextGuides, activeId, nextProgress, settings.wowDir || undefined, dataset ? questItemRequirements(dataset) : undefined).catch(() => undefined);
+      }
+      return updated;
+    },
+    [activeId, dataset, guides, progressMap, setGuides, setProgressMap, settings],
+  );
+
+  const exportGuideFile = useCallback(
+    async (guide: Guide) => {
+      const { guideToFile } = await import("./core/addon");
+      const ok = await saveTextFile(`${safeName(guide.name)}.wayfarer.json`, guideToFile(guide), [{ name: "Wayfarer guide", extensions: ["json"] }]);
+      if (ok) notify("Guide exported.", "success");
+    },
+    [notify],
+  );
+
+  const importGuideFile = useCallback(async (): Promise<Guide | null> => {
+    const text = await pickTextFile([{ name: "Wayfarer guide", extensions: ["json"] }]);
+    if (!text) return null;
+    try {
+      const { guideFromFile } = await import("./core/addon");
+      const guide = guideFromFile(text);
+      // The addon stores guides by name; keep imported guides distinct so a
+      // second import cannot overwrite the guide that is already in progress.
+      const used = new Set(guides.map((entry) => entry.name.trim().toLowerCase()));
+      let name = guide.name.trim() || "Imported guide";
+      if (used.has(name.toLowerCase())) {
+        const base = name;
+        let index = 2;
+        while (used.has(`${base} (${index})`.toLowerCase())) index += 1;
+        name = `${base} (${index})`;
+      }
+      const imported = name === guide.name ? guide : { ...guide, name };
+      addGuide(imported);
+      notify(`Imported ${imported.name}.`, "success");
+      return imported;
+    } catch (error) {
+      notify(String(error), "error");
+      return null;
+    }
+  }, [addGuide, guides, notify]);
+
+  const value: AppContextValue = {
+    dataset,
+    dataLoading,
+    dataProgress,
+    dataError,
+    settings,
+    setSettings,
+    guides,
+    setGuides,
+    activeId,
+    setActiveId,
+    activeGuide,
+    progressMap,
+    activeProgress,
+    updateProgress,
+    setProgressMap,
+    profile,
+    setProfile,
+    addon,
+    addonBusy,
+    refreshAddon,
+    syncAddon,
+    syncProfile,
+    route,
+    navigate,
+    setNavigationGuard,
+    toasts,
+    notify,
+    dismissToast,
+    addGuide,
+    removeGuide,
+    replaceGuide,
+    exportGuideFile,
+    importGuideFile,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const value = useContext(AppContext);
+  if (!value) throw new Error("useApp must be used inside AppProvider");
+  return value;
+}
+
+export function useActiveProgress(): number {
+  const { activeGuide, activeProgress } = useApp();
+  return activeGuide && activeProgress ? progressFraction(activeGuide, activeProgress) : 0;
+}
+
+function parseRoute(hash = typeof window === "undefined" ? "" : window.location.hash): Route {
+  const path = hash.replace(/^#\/?/, "").replace(/\/$/, "");
+  if (!path || path === "dashboard") return { page: "dashboard" };
+  if (path === "setup") return { page: "setup" };
+  if (path === "new") return { page: "new" };
+  if (path === "guides") return { page: "guides" };
+  if (path.startsWith("guide/")) return { page: "guide", id: decodeURIComponent(path.slice(6)) };
+  if (path.startsWith("regenerate/")) return { page: "regenerate", id: decodeURIComponent(path.slice(11)) };
+  if (path === "reputation") return { page: "reputation" };
+  if (path === "addon") return { page: "addon" };
+  if (path === "settings") return { page: "settings" };
+  return { page: "dashboard" };
+}
+
+function safeName(name: string): string {
+  return name.replace(/[^\w -]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "guide";
+}
+
+function characterKey(character: CharacterProfile): string {
+  return `${character.name.trim().toLowerCase()}-${(character.realm ?? "").trim().toLowerCase()}`;
+}
+
+export function sameCharacter(a: CharacterProfile, b: CharacterProfile): boolean {
+  if (a.name.trim().toLowerCase() !== b.name.trim().toLowerCase()) return false;
+  const realmA = (a.realm ?? "").trim().toLowerCase();
+  const realmB = (b.realm ?? "").trim().toLowerCase();
+  return !realmA || !realmB || realmA === realmB;
+}

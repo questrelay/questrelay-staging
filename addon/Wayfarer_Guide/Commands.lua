@@ -1,0 +1,666 @@
+-- Wayfarer guide addon: slash commands and guide import/export.
+
+local function clean(value)
+  if value == nil then return "" end
+  value = tostring(value)
+  value = value:gsub("[~\r\n]+", " ")
+  return value
+end
+
+-- LibDeflate registers itself with LibStub. Keep the global fallback for safety.
+local function getDeflate()
+  local lib = LibStub and LibStub("LibDeflate", true)
+  return lib or LibDeflate
+end
+
+-- Split on "~" and keep empty fields: a step may have no quest name or detail.
+local function splitFields(line)
+  local fields = {}
+  local start = 1
+  while true do
+    local position = line:find("~", start, true)
+    if not position then
+      fields[#fields + 1] = line:sub(start)
+      return fields
+    end
+    fields[#fields + 1] = line:sub(start, position - 1)
+    start = position + 1
+  end
+end
+
+-- Long single lines are slow in an EditBox; the importer ignores the breaks.
+local function wrap(text, width)
+  local lines = {}
+  for index = 1, #text, width do
+    lines[#lines + 1] = text:sub(index, index + width - 1)
+  end
+  return table.concat(lines, "\n")
+end
+
+function WFR:EncodeGuideText(guide)
+  local lines = {
+    table.concat({ "WAY1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60) }, "~"),
+  }
+  for _, step in ipairs(guide.steps or {}) do
+    local refs = {}
+    for _, ref in ipairs(step.objectives or {}) do
+      local name = ref.name and ref.name:gsub("([%%,:~\r\n])", function(c) return string.format("%%%02x", c:byte()) end)
+      refs[#refs + 1] = tostring(ref.quest) .. ":" .. tostring(ref.index) .. (name and name ~= "" and ":" .. name or "")
+    end
+    lines[#lines + 1] = table.concat({
+      clean(step.id),
+      clean(step.kind),
+      tostring(step.zone or 0),
+      clean(step.zoneName),
+      clean(step.x),
+      clean(step.y),
+      tostring(step.quest or 0),
+      clean(step.questName),
+      clean(step.title),
+      clean(step.detail),
+      tostring(step.xp or 0),
+      step.optional and "1" or "0",
+      tostring(step.flightTo or 0),
+      tostring(step.npc or 0),
+      clean(step.npcName),
+      tostring(step.item or 0),
+      table.concat(refs, ","),
+    }, "~")
+  end
+  return table.concat(lines, "\n")
+end
+
+function WFR:EncodeGuide()
+  local guide = self:GetGuide()
+  if not guide then return nil end
+  local text = self:EncodeGuideText(guide)
+  local deflate = getDeflate()
+  if deflate and deflate.CompressDeflate and deflate.EncodeForPrint then
+    local ok, packed = pcall(deflate.CompressDeflate, deflate, text, { level = 1 })
+    if ok and packed then
+      return wrap("WAYZ1:" .. deflate:EncodeForPrint(packed), 200)
+    end
+  end
+  return text
+end
+
+function WFR:ImportGuideString(text)
+  if not text or text == "" then
+    self:Print("Paste a guide string first.")
+    return false
+  end
+  text = tostring(text)
+  local prefix = text:sub(1, 6)
+  if prefix == "WAYZ1:" then
+    local deflate = getDeflate()
+    if not (deflate and deflate.DecodeForPrint and deflate.DecompressDeflate) then
+      self:Print("The guide decompressor is missing. Reinstall the addon.")
+      return false
+    end
+    local ok, decoded = pcall(function()
+      local packed = deflate:DecodeForPrint((text:sub(7):gsub("%s+", "")))
+      return packed and deflate:DecompressDeflate(packed)
+    end)
+    if not ok or type(decoded) ~= "string" then
+      self:Print("That guide string is damaged or incomplete.")
+      return false
+    end
+    text = decoded
+  elseif #text > 200000 then
+    self:Print("This is a very large uncompressed guide. Importing may take a moment; Write to game is faster for full guides.")
+  end
+  local lines = {}
+  for line in tostring(text):gmatch("[^\r\n]+") do lines[#lines + 1] = line end
+  if #lines == 0 then return false end
+  local header = splitFields(lines[1])
+  if header[1] ~= "WAY1" then
+    self:Print("That is not a Wayfarer guide string.")
+    return false
+  end
+  local name = header[2] or "Imported guide"
+  local guide = {
+    name = name,
+    startLevel = tonumber(header[3]) or 1,
+    targetLevel = tonumber(header[4]) or 60,
+    steps = {},
+  }
+  for index = 2, #lines do
+    local fields = splitFields(lines[index])
+    if #fields >= 10 then
+      local refs = {}
+      for pair in (fields[17] or ""):gmatch("[^,]+") do
+        local quest, objective, name = pair:match("^(%d+):(%d+):(.*)$")
+        if not quest then quest, objective = pair:match("^(%d+):(%d+)$") end
+        if quest and tonumber(quest) > 0 and tonumber(objective) > 0 then
+          name = name and name:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+          refs[#refs + 1] = { quest = tonumber(quest), index = tonumber(objective), name = name }
+        end
+      end
+      guide.steps[#guide.steps + 1] = {
+        id = fields[1],
+        kind = fields[2],
+        zone = tonumber(fields[3]) or 0,
+        zoneName = fields[4],
+        x = tonumber(fields[5]),
+        y = tonumber(fields[6]),
+        quest = tonumber(fields[7]) or 0,
+        questName = fields[8],
+        title = fields[9],
+        detail = fields[10],
+        xp = tonumber(fields[11]) or 0,
+        optional = fields[12] == "1",
+        flightTo = tonumber(fields[13]) or 0,
+        npc = tonumber(fields[14]) or 0,
+        npcName = fields[15] or "",
+        item = tonumber(fields[16]) or 0,
+        objectives = #refs > 0 and refs or nil,
+      }
+    end
+  end
+  if #guide.steps == 0 then
+    self:Print("The guide string has no steps.")
+    return false
+  end
+  WayfarerDB.imported[name] = guide
+  WayfarerDB.active = name
+  WayfarerDB.progress[guide.id or name] = { done = {}, current = nil, started = time() }
+  self:RefreshAll()
+  self:Print(string.format("Imported |cffffffff%s|r (%d steps).", name, #guide.steps))
+  return true
+end
+
+function WFR:PrintGuideList()
+  local keys = self:GuideKeys()
+  if #keys == 0 then
+    self:Print("No guides. Use /way import or write one from the app.")
+    return
+  end
+  local active = self:GuideName()
+  self:Print("Guides:")
+  for _, name in ipairs(keys) do
+    local guide = WayfarerDB.imported[name] or (WayfarerGuides and WayfarerGuides[name])
+    local character = guide and guide.character and guide.character.name
+    local marker = name == active and "|cffe3bc64* |r" or "  "
+    self:Print(marker .. name .. (character and (" |cff9aa4b2(" .. character .. ")|r") or ""))
+  end
+end
+
+function WFR:UseGuide(name)
+  if not name or name == "" then
+    self:Print("Usage: /way use <guide name>")
+    return
+  end
+  local keys = self:GuideKeys()
+  local found = nil
+  for _, key in ipairs(keys) do
+    if key == name then found = key break end
+  end
+  if not found then
+    local lower = name:lower()
+    for _, key in ipairs(keys) do
+      if key:lower():find(lower, 1, true) then found = key break end
+    end
+  end
+  if not found then
+    self:Print("No guide named " .. name .. ".")
+    return
+  end
+  WayfarerDB.active = found
+  local characterKey = self:CharacterKey()
+  if characterKey then WayfarerDB.activeByCharacter[characterKey] = found end
+  self:RefreshAll()
+  self:Print("Following |cffffffff" .. found .. "|r.")
+end
+
+function WFR:PrintTextChunks(text)
+  if not text or text == "" then
+    self:Print("Nothing to print.")
+    return
+  end
+  local chunk = 220
+  for index = 1, #text, chunk do
+    DEFAULT_CHAT_FRAME:AddMessage("|cff9dc2ff" .. text:sub(index, index + chunk - 1) .. "|r")
+  end
+end
+
+function WFR:CreateTextWindow()
+  if self.TextWindow then return end
+  local frame = CreateFrame("Frame", "WayfarerTextWindow", UIParent)
+  self.TextWindow = frame
+  frame:SetSize(620, 390)
+  frame:SetPoint("CENTER")
+  frame:SetFrameStrata("DIALOG")
+  frame:SetMovable(true)
+  frame:EnableMouse(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  if BackdropTemplateMixin then Mixin(frame, BackdropTemplateMixin) end
+  if frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true,
+      tileSize = 16,
+      edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    frame:SetBackdropColor(0.025, 0.04, 0.075, 0.98)
+    frame:SetBackdropBorderColor(0.55, 0.42, 0.18, 1)
+  end
+
+  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", 14, -10)
+  title:SetText("Wayfarer")
+  frame.title = title
+
+  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -4, -4)
+  close:SetScript("OnClick", function() frame:Hide() end)
+
+  local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+  hint:SetPoint("TOPRIGHT", -14, -2)
+  hint:SetJustifyH("LEFT")
+  hint:SetTextColor(0.7, 0.76, 0.86)
+  frame.hint = hint
+
+  local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 14, -62)
+  scroll:SetPoint("BOTTOMRIGHT", -36, 54)
+  local edit = CreateFrame("EditBox", nil, scroll)
+  edit:SetMultiLine(true)
+  edit:SetAutoFocus(false)
+  edit:SetFontObject(ChatFontNormal)
+  edit:SetWidth(540)
+  edit:SetHeight(1600)
+  edit:SetMaxLetters(0)
+  if edit.SetTextInsets then edit:SetTextInsets(6, 6, 6, 6) end
+  edit:SetScript("OnEscapePressed", function() frame:Hide() end)
+  scroll:SetScrollChild(edit)
+  frame.edit = edit
+
+  local selectAll = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  selectAll:SetSize(150, 24)
+  selectAll:SetPoint("BOTTOMLEFT", 14, 12)
+  selectAll:SetText("Select all (Ctrl+C)")
+  selectAll:SetScript("OnClick", function()
+    edit:SetFocus()
+    edit:HighlightText()
+    frame.status:SetText("Text selected. Press Ctrl+C, then paste it into Wayfarer.")
+  end)
+
+  local print = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  print:SetSize(96, 24)
+  print:SetPoint("LEFT", selectAll, "RIGHT", 6, 0)
+  print:SetText("Print to chat")
+  print:SetScript("OnClick", function() WFR:PrintTextChunks(edit:GetText()) end)
+
+  local refresh = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  refresh:SetSize(78, 24)
+  refresh:SetPoint("LEFT", print, "RIGHT", 6, 0)
+  refresh:SetText("Refresh")
+  refresh:SetScript("OnClick", function()
+    if frame.refresh then
+      local text = frame.refresh()
+      edit:SetText(text or "")
+      edit:SetFocus()
+      edit:HighlightText()
+      frame.status:SetText("Refreshed and selected. Press Ctrl+C.")
+    end
+  end)
+  frame.refreshButton = refresh
+
+  local closeButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  closeButton:SetSize(64, 24)
+  closeButton:SetPoint("BOTTOMRIGHT", -14, 12)
+  closeButton:SetText("Close")
+  closeButton:SetScript("OnClick", function() frame:Hide() end)
+
+  local status = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  status:SetPoint("BOTTOMLEFT", selectAll, "TOPLEFT", 0, 7)
+  status:SetTextColor(0.6, 0.85, 0.7)
+  frame.status = status
+
+  frame:SetScript("OnShow", function()
+    edit:SetFocus()
+    edit:HighlightText()
+  end)
+  frame:Hide()
+end
+
+function WFR:ShowTextWindow(title, text, hint, refresh)
+  self:CreateTextWindow()
+  local frame = self.TextWindow
+  frame.title:SetText(title or "Wayfarer")
+  frame.hint:SetText(hint or "")
+  frame.edit:SetText(text or "")
+  frame.refresh = refresh
+  if refresh then
+    frame.refreshButton:Show()
+  else
+    frame.refreshButton:Hide()
+  end
+  frame.status:SetText("Text is selected. Press Ctrl+C, then paste it into Wayfarer.")
+  frame:Show()
+  frame.edit:SetFocus()
+  frame.edit:HighlightText()
+end
+
+function WFR:ShowProfileWindow()
+  local text = self:ProfileJSON()
+  if not text or text == "" then
+    self:Print("Could not build the profile yet. Log in completely and try again.")
+    return
+  end
+  self:ShowTextWindow(
+    "Character profile",
+    text,
+    "Paste this into Wayfarer → Addon → Character profile. The app reads the JSON directly.",
+    function() return WFR:ProfileJSON() end
+  )
+end
+
+function WFR:ShowExportWindow()
+  local text = self:EncodeGuide()
+  if not text then
+    self:Print("No guide loaded. Write a guide from the app first.")
+    return
+  end
+  self:ShowTextWindow(
+    "Guide export",
+    text,
+    "Copy this string and use /way import on another character.",
+    function() return WFR:EncodeGuide() end
+  )
+end
+
+function WFR:CreateImportFrame()
+  if self.ImportFrame then return end
+  local frame = CreateFrame("Frame", "WayfarerImportFrame", UIParent)
+  self.ImportFrame = frame
+  frame:SetSize(560, 340)
+  frame:SetPoint("CENTER")
+  frame:SetFrameStrata("DIALOG")
+  frame:SetMovable(true)
+  frame:EnableMouse(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  if BackdropTemplateMixin then Mixin(frame, BackdropTemplateMixin) end
+  if frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true,
+      tileSize = 16,
+      edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    frame:SetBackdropColor(0.025, 0.04, 0.075, 0.98)
+    frame:SetBackdropBorderColor(0.55, 0.42, 0.18, 1)
+  end
+
+  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", 14, -10)
+  title:SetText("Import a Wayfarer guide")
+
+  local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  hint:SetPoint("TOPLEFT", 14, -26)
+  hint:SetPoint("TOPRIGHT", -14, -26)
+  hint:SetJustifyH("LEFT")
+  hint:SetTextColor(0.6, 0.66, 0.76)
+  hint:SetText("Paste the string from the app and press Import. Large guides are compressed, so this is quick. Write to game is still the fastest for the full guide.")
+
+  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -4, -4)
+  close:SetScript("OnClick", function() frame:Hide() end)
+
+  local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 14, -62)
+  scroll:SetPoint("BOTTOMRIGHT", -36, 54)
+  local edit = CreateFrame("EditBox", nil, scroll)
+  edit:SetMultiLine(true)
+  edit:SetAutoFocus(true)
+  if ChatFontNormal then edit:SetFontObject(ChatFontNormal) else edit:SetFontObject(GameFontNormal) end
+  edit:SetWidth(500)
+  -- Tall enough to hold a whole compressed guide; the scroll frame clips and
+  -- scrolls it instead of letting the text spill over the buttons.
+  edit:SetHeight(4000)
+  edit:SetMaxLetters(0)
+  if edit.SetTextInsets then edit:SetTextInsets(6, 6, 6, 6) end
+  edit:SetScript("OnEscapePressed", function() frame:Hide() end)
+  scroll:SetScrollChild(edit)
+  frame.edit = edit
+  frame.scroll = scroll
+
+  local import = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  import:SetSize(100, 24)
+  import:SetPoint("BOTTOMRIGHT", -14, 12)
+  import:SetText("Import")
+  import:SetScript("OnClick", function()
+    if WFR:ImportGuideString(edit:GetText()) then
+      edit:SetText("")
+      if frame.scroll and frame.scroll.SetVerticalScroll then frame.scroll:SetVerticalScroll(0) end
+      frame:Hide()
+    end
+  end)
+
+  local cancel = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  cancel:SetSize(100, 24)
+  cancel:SetPoint("RIGHT", import, "LEFT", -8, 0)
+  cancel:SetText("Cancel")
+  cancel:SetScript("OnClick", function() frame:Hide() end)
+
+  frame:Hide()
+end
+
+function WFR:ShowImport()
+  self:CreateImportFrame()
+  self.ImportFrame:Show()
+  if self.ImportFrame.scroll and self.ImportFrame.scroll.SetVerticalScroll then
+    self.ImportFrame.scroll:SetVerticalScroll(0)
+  end
+  self.ImportFrame.edit:SetFocus()
+end
+
+function WFR:PrintHelp()
+  self:Print("|cffe3bc64/way|r show or hide the guide")
+  self:Print("|cffe3bc64/way next|r / |cffe3bc64prev|r move between steps")
+  self:Print("|cffe3bc64/way done|r mark the current step done")
+  self:Print("|cffe3bc64/way min|r minimal window")
+  self:Print("|cffe3bc64/way list|r / |cffe3bc64use <name>|r choose a guide")
+  self:Print("|cffe3bc64/way import|r paste a guide string")
+  self:Print("|cffe3bc64/way export|r open the guide export window")
+  self:Print("|cffe3bc64/way profile|r open the character profile export window")
+  self:Print("|cffe3bc64/way export chat|r / |cffe3bc64profile chat|r print to chat instead")
+  self:Print("|cffe3bc64/way compass|r show or hide the compass")
+  self:Print("|cffe3bc64/way settings|r open the addon settings window")
+  self:Print("|cffe3bc64/way tracker|r hide or show Blizzard's quest tracker")
+  self:Print("|cffe3bc64/way pins|r show or hide the numbered pins on the world map")
+  self:Print("|cffe3bc64/way route|r show or hide the coloured route line on the world map")
+  self:Print("|cffe3bc64/way fly|r take the guide's flight automatically at the flight master")
+  self:Print("|cffe3bc64/way auto|r accept, turn in and pick rewards automatically")
+  self:Print("|cffe3bc64/way upgrade|r prefer gear upgrades over vendor value")
+  self:Print("|cffe3bc64/way spec|r cycle the gear profile for this class")
+  self:Print("|cffe3bc64/way gear|r print the score of the item under the mouse")
+  self:Print("|cffe3bc64/way weights|r import or choose Pawn gear weights")
+  self:Print("|cffe3bc64/way rep|r print the reputation the addon can read")
+  self:Print("|cffe3bc64/way debug|r print what the compass reads (position, bearing)")
+  self:Print("|cffe3bc64/way minimap|r reset the minimap button position")
+  self:Print("|cffe3bc64/way way|r set a waypoint to the current step")
+  self:Print("|cffe3bc64/way markers|r show or hide markers over guide NPCs")
+  self:Print("|cffe3bc64/way nameplates|r turn friendly NPC nameplates on or off")
+  self:Print("|cffe3bc64/way junk|r sell grey items automatically at vendors")
+  self:Print("|cffe3bc64/way reset|r reset this guide's progress")
+end
+
+SLASH_WAYFARER1 = "/way"
+SLASH_WAYFARER2 = "/wayfarer"
+SLASH_WAYFARER3 = "/wfr"
+SlashCmdList["WAYFARER"] = function(message)
+  local command, rest = message:match("^(%S*)%s*(.-)$")
+  command = (command or ""):lower()
+  if command == "" or command == "toggle" then
+    WFR:ToggleUI()
+  elseif command == "show" then
+    WFR:ShowUI()
+  elseif command == "hide" then
+    WFR:HideUI()
+  elseif command == "next" then
+    WFR:Next()
+  elseif command == "prev" or command == "previous" then
+    WFR:Prev()
+  elseif command == "done" then
+    WFR:MarkDone()
+  elseif command == "min" or command == "minimal" then
+    WFR:SetMinimal(not WayfarerDB.settings.minimal)
+  elseif command == "list" then
+    WFR:PrintGuideList()
+  elseif command == "use" then
+    WFR:UseGuide(rest)
+  elseif command == "import" then
+    if rest and rest ~= "" then
+      WFR:ImportGuideString(rest)
+    else
+      WFR:ShowImport()
+    end
+  elseif command == "export" then
+    if rest == "chat" then
+      local text = WFR:EncodeGuide()
+      if not text then
+        WFR:Print("No guide loaded.")
+        return
+      end
+      WFR:Print("Guide string follows. Copy all of it.")
+      WFR:PrintTextChunks(text)
+    else
+      WFR:ShowExportWindow()
+    end
+  elseif command == "profile" then
+    if rest == "chat" then
+      WFR:PrintProfile()
+    else
+      WFR:ShowProfileWindow()
+    end
+  elseif command == "skills" then
+    WFR:PrintSkillsDebug()
+  elseif command == "compass" then
+    WFR:ToggleCompass()
+  elseif command == "settings" or command == "config" or command == "options" then
+    WFR:ShowSettings()
+  elseif command == "tracker" then
+    WFR:ToggleBlizzardTracker()
+  elseif command == "pins" then
+    WayfarerDB.settings.mapPins = not WayfarerDB.settings.mapPins
+    WFR.lastWaypoint = nil
+    WFR:RefreshAll()
+    WFR:Print(WayfarerDB.settings.mapPins and "Map pins on." or "Map pins off.")
+  elseif command == "route" then
+    WayfarerDB.settings.mapRoute = not (WayfarerDB.settings.mapRoute ~= false)
+    WFR:RefreshMapPins()
+    WFR:Print(WayfarerDB.settings.mapRoute ~= false and "Route line on the world map on." or "Route line on the world map off.")
+  elseif command == "fly" or command == "autofly" then
+    WayfarerDB.settings.autoFly = not (WayfarerDB.settings.autoFly ~= false)
+    WFR:Print(WayfarerDB.settings.autoFly ~= false and "Automatic flight on." or "Automatic flight off.")
+  elseif command == "auto" then
+    local on = not (WayfarerDB.settings.autoAccept ~= false
+      and WayfarerDB.settings.autoTurnIn ~= false
+      and WayfarerDB.settings.autoReward ~= false)
+    WayfarerDB.settings.autoAccept = on
+    WayfarerDB.settings.autoTurnIn = on
+    WayfarerDB.settings.autoReward = on
+    WFR:Print(on and "Quest automation on." or "Quest automation off.")
+  elseif command == "upgrade" then
+    WayfarerDB.settings.autoUpgrade = not (WayfarerDB.settings.autoUpgrade ~= false)
+    WFR:Print(WayfarerDB.settings.autoUpgrade ~= false and "Gear upgrades preferred." or "Vendor value preferred.")
+  elseif command == "spec" then
+    local specs = WFR.ClassSpecs and WFR:ClassSpecs() or {}
+    if #specs <= 1 then
+      WFR:Print("No spec profiles for this class.")
+      return
+    end
+    local nextSpec = WFR:NextSpec()
+    if nextSpec then
+      WFR:RefreshRewardMarks()
+      WFR:Print("Gear spec: " .. nextSpec.label)
+    end
+  elseif command == "weights" or command == "pawn" then
+    local sub, args = rest:match("^(%S*)%s*(.-)$")
+    local lower = (sub or ""):lower()
+    if lower == "" or lower == "show" or lower == "import" then
+      WFR:ShowWeights()
+    elseif lower == "builtin" or lower == "clear" or lower == "reset" then
+      WFR:ClearWeightScale()
+    elseif lower == "list" then
+      WFR:PrintWeightScales()
+    elseif lower == "use" then
+      WFR:UseWeightScale(args)
+    elseif rest:find("[Pp]awn:") or rest:sub(1, 1) == "(" then
+      WFR:ImportPawnScale(rest)
+    else
+      WFR:UseWeightScale(rest)
+    end
+  elseif command == "gear" then
+    local _, link = GameTooltip and GameTooltip:GetItem()
+    if not link then
+      WFR:Print("Hover an item first.")
+      return
+    end
+    local name, _, _, itemLevel, _, _, _, _, equipLoc = GetItemInfo(link)
+    local score = WFR.ItemScore and WFR:ItemScore(link)
+    local gain, share = WFR.ItemUpgrade and WFR:ItemUpgrade(link)
+    WFR:Print(string.format("%s: %s, ilvl %s, score %s, gain %s (%s)",
+      tostring(name), tostring(equipLoc), tostring(itemLevel), tostring(score), tostring(gain),
+      share and string.format("%.0f%%", share * 100) or "no share"))
+  elseif command == "rep" or command == "reputation" then
+    local reputations = WFR:Reputations()
+    WFR:Print(string.format("Reputation: %d factions read.", #reputations))
+    for index = 1, math.min(6, #reputations) do
+      local reputation = reputations[index]
+      WFR:Print(string.format("%s: standing %d, %d/%d", reputation.name, reputation.standing, reputation.value, reputation.max))
+    end
+  elseif command == "debug" then
+    WFR:PrintDebug()
+  elseif command == "minimap" then
+    WFR:ResetMinimapButton()
+  elseif command == "way" or command == "waypoint" then
+    local step = WFR:CurrentStep()
+    if step then
+      WFR.lastWaypoint = nil
+      if WFR:SetWaypoint(step) then
+        WFR:Print("Waypoint set: " .. (step.title or "current step"))
+      else
+        WFR:Print("Waypoint unavailable for this step.")
+      end
+    else
+      WFR:Print("No current step.")
+    end
+  elseif command == "reset" then
+    WFR:ResetProgress()
+  elseif command == "markers" then
+    local on = WayfarerDB.settings.npcMarkers == false
+    WayfarerDB.settings.npcMarkers = on
+    WFR:RefreshNpcMarkers()
+    WFR:Print("Guide NPC markers " .. (on and "on" or "off") .. ".")
+    if on and GetCVar and GetCVar("nameplateShowFriends") ~= "1" then
+      WFR:Print("Friendly NPC nameplates are off; markers still show on your target. Type /way nameplates to turn them on.")
+    end
+  elseif command == "nameplates" then
+    local turnOn = not (GetCVar and GetCVar("nameplateShowFriends") == "1")
+    if SetCVar then
+      pcall(SetCVar, "nameplateShowFriends", turnOn and "1" or "0")
+      pcall(SetCVar, "nameplateShowFriendlyNPCs", turnOn and "1" or "0")
+    end
+    WFR:RefreshNpcMarkers()
+    WFR:Print("Friendly NPC nameplates " .. (turnOn and "on" or "off") .. ".")
+  elseif command == "junk" then
+    local on = WayfarerDB.settings.autoSellJunk == false
+    WayfarerDB.settings.autoSellJunk = on
+    WFR:Print("Auto-sell junk " .. (on and "on" or "off") .. ".")
+  elseif command == "help" then
+    WFR:PrintHelp()
+  else
+    WFR:Print("Unknown command. Try /way help.")
+  end
+end
