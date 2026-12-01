@@ -91,6 +91,7 @@ QuestRelay.Ticker:RunScript("OnUpdate", 1)
 assert(not QuestRelay:IsDone("flight"), "standing at the boarding point must leave the flight pending")
 
 -- A guide stuck on the old version must recover after an addon reload at the inn.
+QuestRelayDB.progress["Booty Bay route"] = nil
 assert(QuestRelay:ImportGuideString(guide))
 place, x, y = "", nil, nil
 fire("PLAYER_ENTERING_WORLD")
@@ -100,6 +101,7 @@ QuestRelay.Ticker:RunScript("OnUpdate", 1)
 assert(QuestRelay:IsDone("return") and QuestRelay:CurrentStep().id == "bind",
   "once position is available the existing hearth step should recover without another cast")
 
+QuestRelayDB.progress["Booty Bay route"] = nil
 assert(QuestRelay:ImportGuideString(guide))
 region, place, x, y = "Badlands", "Booty Bay", nil, nil
 fire("ZONE_CHANGED_NEW_AREA")

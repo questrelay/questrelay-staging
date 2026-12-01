@@ -141,7 +141,8 @@ end
 
 function QuestRelay:EncodeGuideText(guide)
   local lines = {
-    table.concat({ "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60) }, "~"),
+    table.concat({ "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60),
+      tostring(#(guide.steps or {})) }, "~"),
   }
   for _, step in ipairs(guide.steps or {}) do
     local refs = {}
@@ -206,6 +207,12 @@ function QuestRelay:EncodeGuide()
   return text
 end
 
+local function selectGuide(relay, name)
+  QuestRelayDB.active = name
+  local characterKey = relay:CharacterKey()
+  if characterKey then QuestRelayDB.activeByCharacter[characterKey] = name end
+end
+
 function QuestRelay:ImportGuideString(text)
   if not text or text == "" then
     self:Print("Paste a guide string first.")
@@ -240,6 +247,10 @@ function QuestRelay:ImportGuideString(text)
     self:Print("That is not a Quest Relay guide string.")
     return false
   end
+  if header[5] and (not header[5]:match("^%d+$") or tonumber(header[5]) ~= #lines - 1) then
+    self:Print("The guide string is incomplete. Copy and paste the whole guide again.")
+    return false
+  end
   local name = header[2] or "Imported guide"
   local guide = {
     name = name,
@@ -247,9 +258,17 @@ function QuestRelay:ImportGuideString(text)
     targetLevel = tonumber(header[4]) or 60,
     steps = {},
   }
+  local seen = {}
   for index = 2, #lines do
     local fields = splitFields(lines[index])
-    if #fields >= 10 then
+    if #fields < 10 or fields[1] == "" or fields[2] == "" then
+      self:Print("The guide contains an incomplete step.")
+      return false
+    elseif seen[fields[1]] then
+      self:Print("The guide contains duplicate step IDs.")
+      return false
+    else
+      seen[fields[1]] = true
       local refs = {}
       local item, target, quantity = (fields[20] or ""):match("^(%d+):(%d+):?(%d*)$")
       item, target, quantity = tonumber(item), tonumber(target), tonumber(quantity)
@@ -310,9 +329,25 @@ function QuestRelay:ImportGuideString(text)
     self:Print("The guide string has no steps.")
     return false
   end
-  QuestRelayDB.imported[name] = guide
-  QuestRelayDB.active = name
-  QuestRelayDB.progress[guide.id or name] = { done = {}, current = nil, started = time() }
+  local previous = QuestRelayDB.imported[name]
+  -- Saved guides can gain walking geometry or corrected loot pins after import.
+  -- Keep a fingerprint of the original clipboard text across those upgrades.
+  local lib = getDeflate()
+  local signature
+  if lib and lib.Adler32 then
+    local payload = table.concat(lines, "\n")
+    signature = #payload .. "/" .. lib:Adler32(payload)
+  end
+  local same = previous and ((signature and signature == previous.importSignature) or
+      self:EncodeGuideText(previous) == self:EncodeGuideText(guide))
+  if same then
+    previous.importSignature = signature
+  else
+    guide.importSignature = signature
+    QuestRelayDB.imported[name] = guide
+    QuestRelayDB.progress[guide.id or name] = { done = {}, current = nil, started = time() }
+  end
+  selectGuide(self, name)
   self:RefreshAll()
   self:Print(string.format("Imported |cffffffff%s|r (%d steps).", name, #guide.steps))
   return true
@@ -354,9 +389,12 @@ function QuestRelay:UseGuide(name)
     self:Print("No guide named " .. name .. ".")
     return
   end
-  QuestRelayDB.active = found
-  local characterKey = self:CharacterKey()
-  if characterKey then QuestRelayDB.activeByCharacter[characterKey] = found end
+  local guide = QuestRelayDB.imported[found] or (QuestRelayGuides and QuestRelayGuides[found])
+  if not self:GuideMatchesPlayer(guide) then
+    self:Print("This guide belongs to another character.")
+    return
+  end
+  selectGuide(self, found)
   self:RefreshAll()
   self:Print("Following |cffffffff" .. found .. "|r.")
 end

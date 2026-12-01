@@ -4040,10 +4040,10 @@ describe("guide strings", () => {
     const mixed = [{ npcId: 674, npcName: "Miner", count: 5 }];
     const targets = [7245, -750, 0].map(points => ({ faction: 21, name, points }));
     guide.steps = [
-      { ...base, reputationTarget: targets[0], killTargets: mixed },
-      { ...base, reputationTarget: targets[1], killTarget: 10 },
-      { ...base, reputationTarget: targets[2] },
-      { ...base, killTarget: 4 },
+      { ...base, id: "mixed", reputationTarget: targets[0], killTargets: mixed },
+      { ...base, id: "single", reputationTarget: targets[1], killTarget: 10 },
+      { ...base, id: "quota-free", reputationTarget: targets[2] },
+      { ...base, id: "no-standing", killTarget: 4 },
     ];
     const rows = decodeGuide(encodeGuide(guide)).steps;
     expect(rows.map(s => s.reputationTarget)).toEqual([...targets, undefined]);

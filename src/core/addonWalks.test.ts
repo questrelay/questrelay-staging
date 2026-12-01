@@ -14,6 +14,15 @@ const guide = (steps: GuideStep[]): Guide => ({
   summary: { startLevel: 1, targetLevel: 60 }, steps,
 } as Guide);
 
+it("detects an interrupted clipboard copy before treating the remaining steps as a guide", () => {
+  const text = encodeGuideText(guide([step("a"), step("b")]));
+  const [header, first] = text.split("\n");
+  expect(() => decodeGuide([header, first].join("\n"))).toThrow(/incomplete/i);
+  expect(() => decodeGuide([header, first, "broken"].join("\n"))).toThrow(/incomplete/i);
+  expect(() => decodeGuide([header, first, first].join("\n"))).toThrow(/duplicate/i);
+  expect(decodeGuide("QR1~Old~1~60\r\n" + first).steps.map(s => s.id)).toEqual(["a"]);
+});
+
 it("round-trips independent approach and arrival terrain trails through both addon exports", () => {
   const walkPath = "1414:0,100000;10000,40000;30000,40000";
   const arrivalPath = "1415:65000,40000;65000,80000";

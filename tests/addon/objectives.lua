@@ -128,6 +128,7 @@ QuestRelay.Print = function() end
 QuestRelay:InitDB()
 local row = "s1~collect~3~Badlands~20~10~1~Quest~Collect~For Quest~0~0~0~0~~0"
 local header = "QR1~Objective test~1~60\n"
+local countedHeader = "QR1~Objective test~1~60~1\n"
 assert(QuestRelay:ImportGuideString(header .. row .. "~1:2,2:1:Fang%2c 100%25"))
 local imported = QuestRelayDB.imported["Objective test"]
 assert(imported.steps[1].objectives[2].quest == 2)
@@ -158,7 +159,7 @@ assert(QuestRelay:ImportGuideString(header .. camp))
 imported = QuestRelayDB.imported["Objective test"]
 local mobs = imported.steps[1].killTargets
 assert(mobs and #mobs == 2 and mobs[1].npc == 4723 and mobs[2].name == "Miner, 100%" and mobs[2].count == 5)
-assert(QuestRelay:EncodeGuideText(imported) == header .. camp)
+assert(QuestRelay:EncodeGuideText(imported) == countedHeader .. camp)
 assert(not imported.steps[1].reputationTarget and not imported.steps[1].killGroups)
 for _, points in ipairs({7245, -750, 0}) do
   local tracked = camp .. "~21:" .. points .. ":Booty Bay%3a 100%25%2c A%7eB"
@@ -166,14 +167,14 @@ for _, points in ipairs({7245, -750, 0}) do
   imported = QuestRelayDB.imported["Objective test"]
   local rep = imported.steps[1].reputationTarget
   assert(rep and rep.faction == 21 and rep.points == points and rep.name == "Booty Bay: 100%, A~B")
-  assert(QuestRelay:EncodeGuideText(imported) == header .. tracked)
+  assert(QuestRelay:EncodeGuideText(imported) == countedHeader .. tracked)
 end
 for _, invalid in ipairs({"21::Booty Bay", "0:10:Booty Bay", "21:42000.5:Booty Bay", "21:43000:Booty Bay"}) do
   assert(QuestRelay:ImportGuideString(header .. camp .. "~" .. invalid))
   imported = QuestRelayDB.imported["Objective test"]
   assert(not imported.steps[1].reputationTarget and #imported.steps[1].killTargets == 2)
 end
-local trackedCamp = header .. camp .. "~21:7245:Booty Bay%3a 100%25"
+local trackedCamp = countedHeader .. camp .. "~21:7245:Booty Bay%3a 100%25"
 local groupedCamp = trackedCamp .. "~12:4723:4724,2.5:674:675"
 assert(QuestRelay:ImportGuideString(groupedCamp))
 imported = QuestRelayDB.imported["Objective test"]

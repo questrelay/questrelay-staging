@@ -44,6 +44,7 @@ assert(QuestRelay:ImportGuideString("WAYZ1:" .. archived))
 assert(QuestRelay:EncodeGuideText(QuestRelayDB.imported.Old):match("^QR1~"))
 assert(not QuestRelay:ImportGuideString(prefix:gsub("^WAY1", "OTHER1")))
 local header, row = plain:match("([^\n]+)\n([^\n]+)")
+header = header:gsub("~%d+$", "~1") -- Each malformed-field fixture contains only its first step.
 row = row:sub(1, #row - #path)
 for _, bad in ipairs({ "1416:0,0;1,1", "1415:1,2", "1415:1,2;", "1415:1,2;;3,4", "1415:1,2;3,-4",
     "1415:1,2;100001,0", "1415:1e2,2;1,4", "1415:" .. string.rep("0,0;", 2048) .. "0,0" }) do

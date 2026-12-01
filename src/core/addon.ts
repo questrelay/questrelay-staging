@@ -169,7 +169,7 @@ function decodeKillGroups(field: string | undefined): GuideStep["killGroups"] {
 
 /** Compact, line-oriented text the addon can parse without a JSON library. */
 export function encodeGuideText(guide: Guide): string {
-  const header = ["QR1", clean(guide.name), String(guide.summary.startLevel), String(guide.summary.targetLevel)].join("~");
+  const header = ["QR1", clean(guide.name), guide.summary.startLevel, guide.summary.targetLevel, guide.steps.length].join("~");
   const lines = guide.steps.map((step) => {
     const rep = checkedReputationTarget(step.reputationTarget);
     const fields = [
@@ -224,13 +224,22 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
       throw new Error("This guide string is damaged or incomplete.");
     }
   }
-  const lines = value.trim().split(/\r?\n/);
+  const lines = value.trim().split(/\r?\n/).filter(Boolean);
   const header = lines.shift()?.split("~") ?? [];
   if (header[0] !== "QR1" && header[0] !== "WAY1") throw new Error("Paste a guide string exported from Quest Relay.");
+  if (header[4] != null && (!/^\d+$/.test(header[4]) || Number(header[4]) !== lines.length)) {
+    throw new Error("The guide string is incomplete. Copy and paste the whole guide again.");
+  }
+  const seen = new Set<string>();
   const steps = lines
-    .filter(Boolean)
     .map((line, index) => {
       const fields = line.split("~");
+      if (fields.length < 10 || (header[4] != null && (!fields[0] || !fields[1]))) {
+        throw new Error("The guide contains an incomplete step.");
+      }
+      const stepId = fields[0] || `s${index + 1}`;
+      if (seen.has(stepId)) throw new Error("The guide contains duplicate step IDs.");
+      seen.add(stepId);
       const refs = (fields[16] ?? "").split(",").flatMap(pair => {
         const match = /^(\d+):(\d+)(?::(.*))?$/.exec(pair);
         if (!match) return [];
@@ -239,7 +248,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
         const name = match[3] && unescapeFieldName(match[3]);
         return questId > 0 && index > 0 && Number.isSafeInteger(questId) && Number.isSafeInteger(index) ? [{ questId, index, name }] : [];
       });
-      const [id, kind, zone, zoneName, x, y, questId, questName, title, detail, xp, optional, flightTo, npcId, npcName, sourceItem] = fields;
+      const [, kind, zone, zoneName, x, y, questId, questName, title, detail, xp, optional, flightTo, npcId, npcName, sourceItem] = fields;
       const [item, bagTarget, quantity] = (fields[19] ?? "").split(":").map(Number);
       const killTarget = Number(fields[20]);
       const killTargets = (fields[21] ?? "").split(",").flatMap(pair => {
@@ -251,7 +260,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
       });
       const rep = /^(\d+):(-?\d+):(.+)$/.exec(fields[22] ?? "");
       return {
-        id: id || `s${index + 1}`,
+        id: stepId,
         kind: (kind || "note") as GuideStep["kind"],
         zone: Number(zone) || 0,
         zoneName: zoneName || "Azeroth",
