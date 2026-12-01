@@ -27,7 +27,7 @@ const downloadableNotice = projectNotice.replace(
 export function SettingsPage() {
   const {
     dataset, settings, setSettings, addon, addonBusy, refreshAddon, syncAddon, guides, activeId, progressMap,
-    profile, setProfile, setGuides, setActiveId, setProgressMap, savedCharacterLocations, setSavedCharacterLocations,
+    profile, restoreBackup, savedCharacterLocations,
     notify, navigate,
   } = useApp();
   const [busy, setBusy] = useState(false);
@@ -76,13 +76,7 @@ export function SettingsPage() {
     if (!text) return;
     try {
       const data = importBackup(text);
-      setSettings(data.settings);
-      setGuides(data.guides);
-      setActiveId(data.active);
-      setProgressMap(data.progress);
-      setSavedCharacterLocations(data.characterLocations ?? {});
-      setProfile(data.profile ?? null, { apply: false });
-      notify("Backup restored.", "success");
+      if (restoreBackup(data)) notify("Backup restored.", "success");
     } catch (error) {
       notify(String(error), "error");
     }

@@ -119,16 +119,13 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   }, [profile, source, profileMatchesSource]);
 
   const onDone = useCallback(
-    (guide: Guide) => {
+    (guide: Guide): string | null => {
       if (regenerating && source) {
-        const updated = replaceGuide(source.id, guide, character);
-        navigate(updated ? `guide/${updated.id}` : "guides");
-        return;
+        return replaceGuide(source.id, guide, character)?.id ?? null;
       }
-      addGuide(guide);
-      navigate(`guide/${guide.id}`);
+      return addGuide(guide) ? guide.id : null;
     },
-    [addGuide, character, navigate, regenerating, replaceGuide, source],
+    [addGuide, character, regenerating, replaceGuide, source],
   );
 
   const requestPreview = useMemo<PlanRequest>(

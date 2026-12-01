@@ -1,7 +1,7 @@
 import type { AppSettings, CharacterProfile, Guide, GuideProgress } from "./types";
 import { characterLocationKey, type CharacterLocations } from "./characterLocations";
 import { isRecord, isStoredProfile, readGuideFile } from "./guideFile";
-import { clearPlannerValues, isStoredProgress, isStoredSettings, readPlannerValue, writePlannerValue, STORAGE_PREFIX } from "./storageMigration";
+import { clearPlannerValues, isStoredProgress, isStoredSettings, readPlannerValue, writePlannerValue, writePlannerValues, STORAGE_PREFIX } from "./storageMigration";
 
 const KEYS = {
   settings: `${STORAGE_PREFIX}settings`,
@@ -46,7 +46,7 @@ export function loadGuides(): Guide[] {
 }
 
 export function saveGuides(guides: Guide[]): void {
-  write(KEYS.guides, guides);
+  writePlannerValue(localStorage, KEYS.guides, guides);
 }
 
 export function loadActiveGuideId(): string | null {
@@ -54,7 +54,7 @@ export function loadActiveGuideId(): string | null {
 }
 
 export function saveActiveGuideId(id: string | null): void {
-  write(KEYS.active, id);
+  writePlannerValue(localStorage, KEYS.active, id);
 }
 
 export function loadProgressMap(): Record<string, GuideProgress> {
@@ -62,7 +62,7 @@ export function loadProgressMap(): Record<string, GuideProgress> {
 }
 
 export function saveProgressMap(progress: Record<string, GuideProgress>): void {
-  write(KEYS.progress, progress);
+  writePlannerValue(localStorage, KEYS.progress, progress);
 }
 
 export function loadProfile(): CharacterProfile | null {
@@ -128,6 +128,15 @@ export interface Backup {
   progress: Record<string, GuideProgress>;
   profile: CharacterProfile | null;
   characterLocations?: CharacterLocations;
+}
+
+export function persistGuideLibrary(guides: Guide[], active: string | null, progress: Record<string, GuideProgress>): void {
+  writePlannerValues(localStorage, { guides, active, progress });
+}
+
+export function persistBackup(backup: Backup): void {
+  const { guides, active, progress, settings, profile, characterLocations } = backup;
+  writePlannerValues(localStorage, { guides, active, progress, settings, profile, characterLocations: characterLocations ?? {} });
 }
 
 export function exportBackup(

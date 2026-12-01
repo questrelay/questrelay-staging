@@ -1,10 +1,27 @@
 import { isRecord, isStoredProfile, readGuideFile } from "./guideFile";
 import type { AppSettings, Guide } from "./types";
+import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 
 export const STORAGE_PREFIX = "questrelay.v1.";
 const fields = ["guides", "progress", "active", "profile", "characterLocations", "onboarding", "settings"] as const;
 type Field = typeof fields[number];
 type Entry = { field: Field; raw: string; value: unknown };
+const compressedGuides = "deflate1:";
+
+function unpack(raw: string): string {
+  return raw.startsWith(compressedGuides)
+    ? strFromU8(inflateSync(strToU8(atob(raw.slice(compressedGuides.length)), true))) : raw;
+}
+
+function storeValue(store: Storage, key: string, json: string): string {
+  // Keep small libraries readable by existing clients. Large libraries leave space for progress.
+  if (key === STORAGE_PREFIX + "guides" && json.length >= 32_768) {
+    const compressed = compressedGuides + btoa(strFromU8(deflateSync(strToU8(json), { level: 1 }), true));
+    if (compressed.length < json.length) json = compressed;
+  }
+  store.setItem(key, json);
+  return json;
+}
 
 export function isStoredSettings(value: unknown): value is AppSettings {
   return isRecord(value) && typeof value.wowDir === "string"
@@ -39,7 +56,7 @@ function snapshot(store: Storage, prefix: string): Entry[] | null {
     for (const field of fields) {
       const raw = store.getItem(prefix + field);
       if (raw === null) continue;
-      const value: unknown = JSON.parse(raw);
+      const value: unknown = JSON.parse(unpack(raw));
       if (!validValue(field, value, prefix.split(".")[0])) return null;
       entries.push({ field, raw, value });
     }
@@ -80,7 +97,7 @@ function migrate(store: Storage): string | null {
       let value = entry.value;
       if (entry.field === "guides") value = (value as Guide[]).map(guide => ({ ...guide, format: "questrelay" }));
       if (target !== null) {
-        const current: unknown = JSON.parse(target);
+        const current: unknown = JSON.parse(unpack(target));
         if (!validValue(entry.field, current, "questrelay")) { pending = true; continue; }
         if (entry.field === "guides") {
           const guides = current as Guide[], existing = new Set(guides.map(g => g.id));
@@ -89,10 +106,11 @@ function migrate(store: Storage): string | null {
           value = { ...(value as object), ...(current as object) };
         } else value = current;
       }
-      const encoded = JSON.stringify(value);
-      if (target !== encoded) {
+      const json = JSON.stringify(value);
+      let encoded = target;
+      if (target === null || unpack(target) !== json) {
         if (store.getItem(key) !== target) { pending = true; continue; }
-        store.setItem(key, encoded);
+        encoded = storeValue(store, key, json);
       }
       if (store.getItem(key) !== encoded || store.getItem(oldKey) !== entry.raw) { pending = true; continue; }
       if (entry !== anchor || !pending) store.removeItem(oldKey);
@@ -104,13 +122,14 @@ function migrate(store: Storage): string | null {
 
 export function readPlannerValue(store: Storage, key: string): string | null {
   const prefix = migrate(store);
-  return store.getItem(key) ?? (prefix ? store.getItem(prefix + key.slice(STORAGE_PREFIX.length)) : null);
+  const raw = store.getItem(key) ?? (prefix ? store.getItem(prefix + key.slice(STORAGE_PREFIX.length)) : null);
+  return raw === null ? null : unpack(raw);
 }
 
 export function writePlannerValue(store: Storage, key: string, value: unknown): void {
   const prefix = migrate(store);
   try {
-    store.setItem(key, JSON.stringify(value));
+    storeValue(store, key, JSON.stringify(value));
   } catch (error) {
     // When the complete library fits only once, keep it editable in its original slot.
     if (!prefix || store.getItem(key) !== null) throw error;
@@ -118,6 +137,34 @@ export function writePlannerValue(store: Storage, key: string, value: unknown): 
     if (store.getItem(oldKey) === null) throw error;
     const original = field === "guides" ? (value as Guide[]).map(g => ({ ...g, format: prefix.split(".")[0] })) : value;
     store.setItem(oldKey, JSON.stringify(original));
+  }
+}
+
+/** A guide, its active selection and progress must survive the same write.
+ * Restore previous raw entries if a later write exceeds the browser quota. */
+export function writePlannerValues(store: Storage, values: Record<string, unknown>): void {
+  const prefix = migrate(store);
+  const changes: { key: string; previous: string | null; written: string | null }[] = [];
+  try {
+    for (const [field, value] of Object.entries(values)) {
+      const key = STORAGE_PREFIX + field;
+      const oldKey = prefix ? prefix + field : null;
+      const previous = store.getItem(key), legacy = oldKey && store.getItem(oldKey);
+      writePlannerValue(store, key, value);
+      const written = store.getItem(key);
+      if (written !== previous) changes.push({ key, previous, written });
+      if (oldKey) {
+        const oldWritten = store.getItem(oldKey);
+        if (oldWritten !== legacy) changes.push({ key: oldKey, previous: legacy, written: oldWritten });
+      }
+    }
+  } catch (error) {
+    for (const { key, previous, written } of changes.reverse()) {
+      if (store.getItem(key) !== written) continue;
+      if (previous === null) store.removeItem(key);
+      else store.setItem(key, previous);
+    }
+    throw error;
   }
 }
 

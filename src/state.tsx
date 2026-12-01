@@ -15,11 +15,13 @@ import {
   loadSettings,
   saveActiveGuideId,
   saveCharacterLocations,
-  saveGuides,
+  persistBackup,
+  persistGuideLibrary,
   saveProfile,
   saveProgressMap,
   saveSettings,
   storageKeys,
+  type Backup,
 } from "./core/storage";
 import type { AddonStatus, AppSettings, CharacterProfile, Dataset, Guide, GuideProgress } from "./core/types";
 
@@ -48,19 +50,17 @@ interface AppContextValue {
   settings: AppSettings;
   setSettings: (next: AppSettings) => void;
   guides: Guide[];
-  setGuides: (next: Guide[]) => void;
+  restoreBackup: (backup: Backup) => boolean;
   activeId: string | null;
-  setActiveId: (id: string | null) => void;
+  setActiveId: (id: string | null) => boolean;
   activeGuide: Guide | null;
   progressMap: Record<string, GuideProgress>;
   activeProgress: GuideProgress | null;
   updateProgress: (guideId: string, updater: (progress: GuideProgress) => GuideProgress) => void;
-  setProgressMap: (next: Record<string, GuideProgress>) => void;
   profile: CharacterProfile | null;
   setProfile: (profile: CharacterProfile | null, options?: { apply?: boolean }) => void;
   characterLocation: (character: CharacterProfile) => string | undefined;
   savedCharacterLocations: CharacterLocations;
-  setSavedCharacterLocations: (locations: CharacterLocations) => void;
   addon: AddonStatus | null;
   addonBusy: boolean;
   refreshAddon: () => Promise<void>;
@@ -73,8 +73,8 @@ interface AppContextValue {
   toasts: Toast[];
   notify: (message: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
-  addGuide: (guide: Guide) => void;
-  removeGuide: (id: string) => void;
+  addGuide: (guide: Guide) => boolean;
+  removeGuide: (id: string) => boolean;
   replaceGuide: (id: string, next: Guide, character: CharacterProfile) => Guide | null;
   exportGuideFile: (guide: Guide) => Promise<void>;
   importGuideFile: () => Promise<Guide | null>;
@@ -87,6 +87,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [guides, setGuidesState] = useState<Guide[]>(() => loadGuides());
   const [activeId, setActiveIdState] = useState<string | null>(() => loadActiveGuideId());
   const [progressMap, setProgressMapState] = useState<Record<string, GuideProgress>>(() => loadProgressMap());
+  const currentProgress = useRef(progressMap);
   const [profile, setProfileState] = useState<CharacterProfile | null>(() => loadProfile());
   const [savedCharacterLocations, setCharacterLocationsState] = useState(loadCharacterLocations);
   const [dataset, setDataset] = useState<Dataset | null>(null);
@@ -229,33 +230,65 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveSettings(next);
   }, []);
 
-  const setGuides = useCallback((next: Guide[]) => {
-    setGuidesState(next);
-    saveGuides(next);
-  }, []);
-
   const setActiveId = useCallback((id: string | null) => {
-    setActiveIdState(id);
-    saveActiveGuideId(id);
+    try {
+      saveActiveGuideId(id);
+      setActiveIdState(id);
+      return true;
+    } catch {
+      notify("Could not save the active guide. Local storage may be full or unavailable.", "error");
+      return false;
+    }
+  }, [notify]);
+
+  const applyLibrary = useCallback((next: Guide[], active: string | null, progress: Record<string, GuideProgress>) => {
+    currentProgress.current = progress;
+    setGuidesState(next);
+    setActiveIdState(active);
+    setProgressMapState(progress);
   }, []);
 
-  const setProgressMap = useCallback((next: Record<string, GuideProgress>) => {
-    setProgressMapState(next);
-    saveProgressMap(next);
-  }, []);
+  const saveLibrary = useCallback((next: Guide[], active: string | null, progress: Record<string, GuideProgress>) => {
+    try {
+      persistGuideLibrary(next, active, progress);
+      applyLibrary(next, active, progress);
+      return true;
+    } catch {
+      notify("Could not save the guide library. Local storage may be full or unavailable.", "error");
+      return false;
+    }
+  }, [applyLibrary, notify]);
+
+  const restoreBackup = useCallback((backup: Backup) => {
+    try {
+      persistBackup(backup);
+      applyLibrary(backup.guides, backup.active, backup.progress);
+      setSettingsState(backup.settings);
+      setProfileState(backup.profile);
+      setCharacterLocationsState(backup.characterLocations ?? {});
+      return true;
+    } catch {
+      notify("Could not restore the backup. Local storage may be full or unavailable.", "error");
+      return false;
+    }
+  }, [applyLibrary, notify]);
 
   const updateProgress = useCallback(
     (guideId: string, updater: (progress: GuideProgress) => GuideProgress) => {
-      setProgressMapState((current) => {
-        const guide = guides.find((g) => g.id === guideId);
-        const existing = current[guideId] ?? (guide ? createProgress(guide, profile) : null);
-        if (!existing) return current;
-        const next = { ...current, [guideId]: updater(existing) };
+      const current = currentProgress.current;
+      const guide = guides.find((g) => g.id === guideId);
+      const existing = current[guideId] ?? (guide ? createProgress(guide, profile) : null);
+      if (!existing) return;
+      const next = { ...current, [guideId]: updater(existing) };
+      try {
         saveProgressMap(next);
-        return next;
-      });
+        currentProgress.current = next;
+        setProgressMapState(next);
+      } catch {
+        notify("Could not save guide progress. Local storage may be full or unavailable.", "error");
+      }
     },
-    [guides, profile],
+    [guides, notify, profile],
   );
 
   const setProfile = useCallback(
@@ -402,28 +435,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const addGuide = useCallback(
     (guide: Guide) => {
       const next = [guide, ...guides];
-      setGuides(next);
-      setActiveId(guide.id);
       const progress = createProgress(guide, profile);
-      const nextProgress = { ...progressMap, [guide.id]: progress };
-      setProgressMap(nextProgress);
+      const nextProgress = { ...currentProgress.current, [guide.id]: progress };
+      if (!saveLibrary(next, guide.id, nextProgress)) return false;
       if (isDesktop() && settings.addonInstalled) {
         writeLibrary(next, guide.id, nextProgress).catch(() => undefined);
       }
+      return true;
     },
-    [guides, profile, progressMap, setActiveId, setGuides, setProgressMap, settings.addonInstalled, writeLibrary],
+    [guides, profile, saveLibrary, settings.addonInstalled, writeLibrary],
   );
 
   const removeGuide = useCallback(
     (id: string) => {
       const next = guides.filter((g) => g.id !== id);
-      setGuides(next);
-      const nextProgress = { ...progressMap };
+      const nextProgress = { ...currentProgress.current };
       delete nextProgress[id];
-      setProgressMap(nextProgress);
-      if (activeId === id) setActiveId(next[0]?.id ?? null);
+      return saveLibrary(next, activeId === id ? next[0]?.id ?? null : activeId, nextProgress);
     },
-    [activeId, guides, progressMap, setActiveId, setGuides, setProgressMap],
+    [activeId, guides, saveLibrary],
   );
 
   const replaceGuide = useCallback(
@@ -432,22 +462,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!original) return null;
       const updated: Guide = { ...next, id, routeRevision: next.id, name: original.name, createdAt: original.createdAt };
       const nextGuides = guides.map((guide) => (guide.id === id ? updated : guide));
-      setGuides(nextGuides);
-      const nextProgress = { ...progressMap, [id]: createProgress(updated, character) };
-      setProgressMap(nextProgress);
+      const nextProgress = { ...currentProgress.current, [id]: createProgress(updated, character) };
+      if (!saveLibrary(nextGuides, activeId, nextProgress)) return null;
       if (isDesktop() && settings.addonInstalled) {
         writeLibrary(nextGuides, activeId, nextProgress).catch(() => undefined);
       }
       return updated;
     },
-    [activeId, guides, progressMap, setGuides, setProgressMap, settings.addonInstalled, writeLibrary],
+    [activeId, guides, saveLibrary, settings.addonInstalled, writeLibrary],
   );
 
   const exportGuideFile = useCallback(
     async (guide: Guide) => {
-      const { GUIDE_FILE_SUFFIX, guideToFile } = await import("./core/addon");
-      const ok = await saveTextFile(`${safeName(guide.name)}${GUIDE_FILE_SUFFIX}`, guideToFile(guide), [{ name: "Quest Relay guide", extensions: ["json"] }]);
-      if (ok) notify("Guide exported.", "success");
+      try {
+        const { GUIDE_FILE_SUFFIX, guideToFile } = await import("./core/addon");
+        const ok = await saveTextFile(`${safeName(guide.name)}${GUIDE_FILE_SUFFIX}`, guideToFile(guide), [{ name: "Quest Relay guide", extensions: ["json"] }]);
+        if (ok) notify("Guide exported.", "success");
+      } catch (error) {
+        notify(`Could not export the guide. ${String(error)}`, "error");
+      }
     },
     [notify],
   );
@@ -469,7 +502,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         name = `${base} (${index})`;
       }
       const imported = name === guide.name ? guide : { ...guide, name };
-      addGuide(imported);
+      if (!addGuide(imported)) return null;
       notify(`Imported ${imported.name}.`, "success");
       return imported;
     } catch (error) {
@@ -486,19 +519,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     settings,
     setSettings,
     guides,
-    setGuides,
+    restoreBackup,
     activeId,
     setActiveId,
     activeGuide,
     progressMap,
     activeProgress,
     updateProgress,
-    setProgressMap,
     profile,
     setProfile,
     characterLocation,
     savedCharacterLocations,
-    setSavedCharacterLocations,
     addon,
     addonBusy,
     refreshAddon,

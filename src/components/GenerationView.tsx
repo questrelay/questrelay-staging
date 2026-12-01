@@ -23,7 +23,7 @@ export function GenerationView({
   dataset: Dataset;
   request: PlanRequest;
   savedGuide?: Guide;
-  onDone: (guide: Guide) => void;
+  onDone: (guide: Guide) => string | null;
   onCancel: () => void;
   useLabel?: string;
   workers?: number;
@@ -34,6 +34,7 @@ export function GenerationView({
   const [runs, setRuns] = useState(0);
   const [searching, setSearching] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unsavedRoute, setUnsavedRoute] = useState<Guide | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [lastImprovement, setLastImprovement] = useState(0);
   const [workers, setWorkers] = useState(0);
@@ -43,7 +44,7 @@ export function GenerationView({
   const startedAt = useRef(Date.now());
   const pausedAt = useRef(0);
   const pausedTotal = useRef(0);
-  const { setNavigationGuard } = useApp();
+  const { setNavigationGuard, navigate, exportGuideFile } = useApp();
   const leaving = useRef(false);
   const confirming = useRef(false);
   const bestRef = useRef<Guide | null>(null);
@@ -213,10 +214,15 @@ export function GenerationView({
     // Applying a regeneration must save the candidate whose changes are visible.
     const route = savedGuide ? best : pending.current.best ?? best;
     if (!route) return;
+    const id = onDone(route);
+    if (!id) {
+      setUnsavedRoute(route);
+      return;
+    }
     leaving.current = true;
     setNavigationGuard(null);
     controller.current?.abort();
-    onDone(route);
+    navigate(`guide/${id}`);
   };
 
   const stopSearching = () => controller.current?.abort();
@@ -329,6 +335,9 @@ export function GenerationView({
             <Button variant="primary" onClick={useThis} icon={<CheckCircle2 size={16} />}>
               {useLabel}
             </Button>
+          )}
+          {unsavedRoute && (
+            <Button variant="secondary" onClick={() => exportGuideFile(unsavedRoute)}>Export unsaved route</Button>
           )}
           {searching && control && (
             <Button variant="ghost" onClick={togglePause} icon={paused ? <Play size={16} /> : <Pause size={16} />}>
