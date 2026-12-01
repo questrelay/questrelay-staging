@@ -458,7 +458,7 @@ export function crlf(text: string): string {
 /** Parse the SavedVariables JSON string the addon writes, or a pasted profile JSON. */
 export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
   let value = text.trim();
-  const match = value.match(/^\s*[A-Za-z_]\w*ProfileJSON\s*=\s*"((?:\\[\s\S]|[^"\\\r\n])*)"\s*$/m);
+  const match = value.match(/^\s*[A-Za-z_]\w*ProfileJSON\s*=\s*"((?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*)"\s*$/m);
   if (match) value = unescapeLua(match[1]);
   value = value.replace(/^(?:QRPROFILE|WAYPROFILE):/, "");
   const parsed = JSON.parse(value) as Omit<Partial<CharacterProfile>, "questsDone"> & { questsDone?: (number | string)[] };

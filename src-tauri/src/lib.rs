@@ -138,12 +138,7 @@ fn read_profile(wow_dir: Option<String>) -> Result<Option<String>, String> {
     let Some((_root, client)) = resolve_client(wow_dir) else {
         return Ok(None);
     };
-    let Some(path) = addon::find_profile(&client) else {
-        return Ok(None);
-    };
-    fs::read_to_string(&path)
-        .map(Some)
-        .map_err(|e| format!("Could not read {}: {e}", path.display()))
+    Ok(addon::read_latest_profile(&client)?.map(|(_, text)| text))
 }
 
 #[tauri::command]

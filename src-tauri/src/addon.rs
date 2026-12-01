@@ -1,7 +1,7 @@
 use semver::Version;
 use std::cmp::Ordering;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 pub const ADDON_NAME: &str = "QuestRelay_Guide";
@@ -300,16 +300,25 @@ pub fn write_data_addon(addons: &Path, lua: &str) -> Result<PathBuf, String> {
 /// `QuestRelay_Guide.lua`. The file lives either per account or per character, so
 /// look for any `QuestRelay*.lua` under `SavedVariables` and keep the one that
 /// carries a profile.
-fn is_profile_file(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
-    if !name.starts_with("QuestRelay") || !name.ends_with(".lua") {
-        return false;
+fn profile_assignment(path: &Path) -> io::Result<Option<String>> {
+    let mut input = BufReader::new(fs::File::open(path)?);
+    let mut line = String::new();
+    while input.read_line(&mut line)? != 0 {
+        let value = line.trim_start().strip_prefix("QuestRelayProfileJSON")
+            .and_then(|rest| rest.trim_start().strip_prefix('='));
+        if value.is_some_and(|value| value.trim_start().starts_with('"')) {
+            // A Lua string can continue over an escaped physical newline.
+            while line.trim_end_matches(['\r', '\n']).ends_with('\\') {
+                if input.read_line(&mut line)? == 0 { break; }
+            }
+            if !line.trim_end().ends_with('"') {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "incomplete saved character profile"));
+            }
+            return Ok(Some(line.trim().to_owned()));
+        }
+        line.clear();
     }
-    fs::read_to_string(path)
-        .map(|text| text.contains("QuestRelayProfileJSON"))
-        .unwrap_or(false)
+    Ok(None)
 }
 
 fn collect_profiles(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, std::time::SystemTime)>) {
@@ -326,7 +335,8 @@ fn collect_profiles(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, std::time:
         };
         if kind.is_dir() {
             collect_profiles(&path, depth + 1, out);
-        } else if is_profile_file(&path) {
+        } else if kind.is_file() && dir.ends_with("SavedVariables") &&
+            path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("QuestRelay") && name.ends_with(".lua")) {
             if let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) {
                 out.push((path, modified));
             }
@@ -334,12 +344,24 @@ fn collect_profiles(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, std::time:
     }
 }
 
-pub fn find_profile(client: &Path) -> Option<PathBuf> {
+pub fn read_latest_profile(client: &Path) -> Result<Option<(PathBuf, String)>, String> {
     let accounts = client.join("WTF").join("Account");
     let mut found = Vec::new();
     collect_profiles(&accounts, 0, &mut found);
-    found.sort_by(|a, b| b.1.cmp(&a.1));
-    found.into_iter().next().map(|(path, _)| path)
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    for (path, _) in found {
+        match profile_assignment(&path) {
+            Ok(Some(text)) => return Ok(Some((path, text))),
+            Ok(None) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
+        }
+    }
+    Ok(None)
+}
+
+pub fn find_profile(client: &Path) -> Option<PathBuf> {
+    read_latest_profile(client).ok().flatten().map(|(path, _)| path)
 }
 
 #[cfg(test)]
@@ -514,5 +536,29 @@ mod tests {
         fs::create_dir_all(client.join("WTF").join("Account").join("123#1")).unwrap();
         assert!(find_profile(&client).is_none());
         let _ = fs::remove_dir_all(&client);
+    }
+
+    #[test]
+    fn only_transfers_the_profile_assignment_to_the_planner() {
+        let client = tempfile::tempdir().unwrap();
+        fs::create_dir_all(client.path().join("Interface/AddOns")).unwrap();
+        let saved = client.path().join("WTF/Account/123/SavedVariables");
+        fs::create_dir_all(&saved).unwrap();
+        let assignment = "QuestRelayProfileJSON = \"{\\\"name\\\":\\\"Hero\\\"}\"";
+        let body = format!("QuestRelayDB = {{\n  [\"guide\"] = \"{}\",\n}}\n{}\r\nQuestRelayProgress = {{}}\n",
+            "guide step ".repeat(50_000), assignment);
+        fs::write(saved.join("QuestRelay_Guide.lua"), body).unwrap();
+        assert_eq!(crate::read_profile(Some(client.path().display().to_string())).unwrap().as_deref(), Some(assignment));
+    }
+
+    #[test]
+    fn ignores_mentions_of_the_variable_and_files_outside_savedvariables() {
+        let client = tempfile::tempdir().unwrap();
+        let account = client.path().join("WTF/Account/123");
+        let saved = account.join("SavedVariables");
+        fs::create_dir_all(&saved).unwrap();
+        fs::write(saved.join("QuestRelay_Data.lua"), "-- QuestRelayProfileJSON is recorded by the addon\n").unwrap();
+        fs::write(account.join("QuestRelay_Copy.lua"), "QuestRelayProfileJSON = \"{}\"\n").unwrap();
+        assert!(find_profile(client.path()).is_none());
     }
 }

@@ -21,6 +21,7 @@ it("reads the same quest text from a WoW SavedVariables file and a pasted profil
   const saved = "QuestRelayProfileJSON = " + JSON.stringify(json);
   expect(parseProfile(saved, world)).toEqual(parseProfile(json, world));
   expect(parseProfile(saved.replace("é", "\\195\\169"), world).questLog[0].objectives?.[0].text).toBe(text);
+  expect(parseProfile(saved.replace("{", "{\\\r\n"), world)).toEqual(parseProfile(json, world));
 });
 
 async function route(ids: number[], character: CharacterProfile) {
