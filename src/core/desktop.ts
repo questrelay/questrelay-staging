@@ -149,17 +149,18 @@ export function downloadText(filename: string, text: string, mime = "text/plain"
 }
 
 function pickTextFileWeb(filters?: { name: string; extensions: string[] }[]): Promise<string | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
     if (filters?.[0]?.extensions?.length) input.accept = filters[0].extensions.map((e) => `.${e}`).join(",");
+    input.oncancel = () => resolve(null);
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) {
         resolve(null);
         return;
       }
-      file.text().then(resolve).catch(() => resolve(null));
+      file.text().then(resolve, reject);
     };
     input.click();
   });

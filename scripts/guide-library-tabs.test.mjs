@@ -24,6 +24,25 @@ const guide = {
     xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } },
 };
 
+async function selectJsonFile(page, button, name, contents) {
+  // Headless Firefox cancels an intercepted native chooser before Playwright
+  // can supply a file. Let setInputFiles dispatch the browser's change event.
+  await page.evaluate(() => {
+    const nativeClick = HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click = function () {
+      if (this.type !== "file") return nativeClick.call(this);
+      HTMLInputElement.prototype.click = nativeClick;
+      this.hidden = true;
+      this.dataset.testPicker = "";
+      document.body.append(this);
+    };
+  });
+  await button.click();
+  const input = page.locator("input[data-test-picker]");
+  await input.setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(contents) });
+  await input.evaluate(el => el.remove());
+}
+
 async function twoTabs(t, { withoutWebLocks = false } = {}) {
   const context = await browser.newContext();
   t.after(() => context.close());
@@ -115,9 +134,7 @@ test("restoring a backup protects its progress against pending edits to the same
   };
   await a.goto(server.resolvedUrls.local[0] + "#/settings");
   await a.getByRole("tab", { name: "Data & backups" }).click();
-  const chooser = a.waitForEvent("filechooser");
-  await a.getByRole("button", { name: "Restore backup" }).click();
-  await (await chooser).setFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await selectJsonFile(a, a.getByRole("button", { name: "Restore backup" }), "backup.json", JSON.stringify(backup));
   await a.getByText("Backup restored.", { exact: true }).waitFor();
   await b.getByRole("button", { name: "Mark Visit Kargath done" }).click();
   await b.getByRole("heading", { name: "Restored guide" }).waitFor();
@@ -145,4 +162,18 @@ test("a backup exported from a stale tab includes the other tab's latest complet
   const backup = JSON.parse(await readFile(await file.path(), "utf8"));
   assert.deepEqual(backup.progress.shared.completed, ["0"]);
   assert.equal(backup.guides[0].id, guide.id);
+});
+
+test("empty guide and backup files report the selected file and preserve the library", async t => {
+  const [page] = await twoTabs(t);
+  for (const [location, action, error] of [
+    ["guides", "Import", "The guide file is empty."],
+    ["settings", "Restore backup", "The backup file is empty."],
+  ]) {
+    await page.goto(server.resolvedUrls.local[0] + "#/" + location);
+    if (location === "settings") await page.getByRole("tab", { name: "Data & backups" }).click();
+    await selectJsonFile(page, page.getByRole("button", { name: action, exact: true }), "empty.json", "");
+    await page.getByText(error, { exact: false }).waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))[0].id), guide.id);
+  }
 });

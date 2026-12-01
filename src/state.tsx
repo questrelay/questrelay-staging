@@ -565,9 +565,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const importGuideFile = useCallback(async (): Promise<Guide | null> => {
-    const text = await pickTextFile([{ name: "Quest Relay guide", extensions: ["json"] }]);
-    if (!text) return null;
     try {
+      const text = await pickTextFile([{ name: "Quest Relay guide", extensions: ["json"] }]);
+      if (text === null) return null;
+      if (!text.trim()) throw new Error("The guide file is empty.");
       const { guideFromFile } = await import("./core/addon");
       const guide = guideFromFile(text);
       const imported = await saveGuide(guide, true);

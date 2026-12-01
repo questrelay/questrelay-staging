@@ -80,9 +80,10 @@ export function SettingsPage() {
   };
 
   const restore = async () => {
-    const text = await pickTextFile([{ name: "Quest Relay backup", extensions: ["json"] }]);
-    if (!text) return;
     try {
+      const text = await pickTextFile([{ name: "Quest Relay backup", extensions: ["json"] }]);
+      if (text === null) return;
+      if (!text.trim()) throw new Error("The backup file is empty.");
       const data = importBackup(text);
       if (await restoreBackup(data)) notify("Backup restored.", "success");
     } catch (error) {
