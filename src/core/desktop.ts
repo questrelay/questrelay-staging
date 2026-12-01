@@ -107,11 +107,7 @@ export function downloadAddonZip(): void {
 
 export async function readProfile(wowDir?: string): Promise<string | null> {
   if (!isDesktop()) return null;
-  try {
-    return await invoke<string | null>("read_profile", { wowDir: wowDir ?? null });
-  } catch {
-    return null;
-  }
+  return invoke<string | null>("read_profile", { wowDir: wowDir ?? null });
 }
 
 export async function openPath(path: string): Promise<void> {

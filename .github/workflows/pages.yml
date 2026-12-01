@@ -37,10 +37,11 @@ jobs:
       - name: Replay mixed routes for all playable race and class combinations
         run: npm run audit:routes -- --all-levels
       - run: npm run build
-      - name: Test map navigation in the built planner
+      - name: Test map navigation and character sync in the built planner
         run: |
           npx playwright install --with-deps firefox
           node scripts/guide-map-focus.test.mjs
+          node scripts/profile-sync.test.mjs
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

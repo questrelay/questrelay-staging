@@ -434,7 +434,7 @@ export function crlf(text: string): string {
 /** Parse the SavedVariables JSON string the addon writes, or a pasted profile JSON. */
 export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
   let value = text.trim();
-  const match = value.match(/^\s*[A-Za-z_]\w*ProfileJSON\s*=\s*"((?:\\.|[^"\\])*)"\s*$/m);
+  const match = value.match(/^\s*[A-Za-z_]\w*ProfileJSON\s*=\s*"((?:\\[\s\S]|[^"\\\r\n])*)"\s*$/m);
   if (match) value = unescapeLua(match[1]);
   value = value.replace(/^(?:QRPROFILE|WAYPROFILE):/, "");
   const parsed = JSON.parse(value) as Omit<Partial<CharacterProfile>, "questsDone"> & { questsDone?: (number | string)[] };
@@ -463,11 +463,17 @@ export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
 }
 
 function unescapeLua(text: string): string {
-  return text
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t")
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, "\\");
+  const escapes: Record<string, string> = {
+    a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "\r": "\n", "\r\n": "\n",
+  };
+  // WoW serializes Lua strings as bytes. Consecutive decimal escapes can encode one UTF-8 character.
+  return text.replace(/\\(?:\d{1,3}(?:\\\d{1,3})*|\r\n|[\s\S])/g, token => {
+    const escaped = token.slice(1);
+    if (!/^\d/.test(escaped)) return escapes[escaped] ?? escaped;
+    const bytes = escaped.split("\\").map(Number);
+    if (bytes.some(byte => byte > 255)) throw new Error("Invalid byte in the saved addon profile.");
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bytes));
+  });
 }
 
 export const GUIDE_FILE_SUFFIX = ".questrelay.json";

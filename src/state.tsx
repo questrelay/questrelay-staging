@@ -104,7 +104,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lastHash = useRef(typeof window === "undefined" ? "" : window.location.hash);
   const historyIndex = useRef(0);
   const toastId = useRef(0);
-  const lastProfile = useRef<string>("");
+  const lastProfile = useRef<{ dir: string; raw: string; parsed: CharacterProfile } | null>(null);
+  const profileRequest = useRef(0);
+  const explicitProfileRead = useRef(false);
   const lastCharacterKey = useRef<string>("");
 
   const setSavedCharacterLocations = useCallback((locations: CharacterLocations) => {
@@ -362,13 +364,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [activeId, guides, notify, progressMap, refreshAddon, setSettings, settings, writeLibrary]);
 
+  useEffect(() => () => {
+    profileRequest.current++;
+    explicitProfileRead.current = false;
+  }, [settings.wowDir]);
+
   const syncProfile = useCallback(async (options?: { silent?: boolean }): Promise<CharacterProfile | null> => {
     if (!isDesktop()) {
       if (!options?.silent) notify("In the browser, paste the profile from /qr profile in the Addon page.", "info");
       return null;
     }
+    if (!dataset || (options?.silent && explicitProfileRead.current)) return null;
+    const request = ++profileRequest.current;
+    explicitProfileRead.current = !options?.silent;
     try {
       const raw = await readProfile(settings.wowDir || undefined);
+      if (request !== profileRequest.current) return null;
       if (!raw) {
         if (!options?.silent) {
           notify(
@@ -378,21 +389,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         return null;
       }
-      if (raw === lastProfile.current && profile) {
-        if (!options?.silent) {
-          notify(`Profile is already up to date: ${profile.name} · level ${profile.level}.`, "info");
-        }
-        return profile;
+      const cached = lastProfile.current;
+      const unchanged = cached?.dir === settings.wowDir && cached.raw === raw;
+      if (unchanged && (options?.silent || profile === cached.parsed)) {
+        if (!options?.silent) notify(`Profile is already up to date: ${cached.parsed.name} · level ${cached.parsed.level}.`, "info");
+        return cached.parsed;
       }
-      if (!dataset) return null;
-      lastProfile.current = raw;
-      const parsed = parseProfile(raw, dataset);
+      const parsed = unchanged ? cached.parsed : parseProfile(raw, dataset);
+      lastProfile.current = { dir: settings.wowDir, raw, parsed };
       setProfile(parsed, { apply: true });
       notify(`Synced ${parsed.name} · level ${parsed.level}.`, "success");
       return parsed;
     } catch (error) {
-      if (!options?.silent) notify(String(error), "error");
+      if (request === profileRequest.current && !options?.silent) notify(String(error), "error");
       return null;
+    } finally {
+      if (request === profileRequest.current) explicitProfileRead.current = false;
     }
   }, [dataset, notify, profile, setProfile, settings.wowDir]);
 

@@ -13,6 +13,16 @@ beforeAll(async () => {
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
+it("reads the same quest text from a WoW SavedVariables file and a pasted profile", () => {
+  const text = 'First line\nTab\t"quoted" with a literal \\new and café';
+  const json = JSON.stringify({ race: 6, class: 1, level: 47, questLog: [
+    { questId: 600, title: "Venture Company Mining", objectives: [{ text, done: false }] },
+  ] });
+  const saved = "QuestRelayProfileJSON = " + JSON.stringify(json);
+  expect(parseProfile(saved, world)).toEqual(parseProfile(json, world));
+  expect(parseProfile(saved.replace("é", "\\195\\169"), world).questLog[0].objectives?.[0].text).toBe(text);
+});
+
 async function route(ids: number[], character: CharacterProfile) {
   const quests = ids.map(id => world.questById.get(id)!);
   const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])),
