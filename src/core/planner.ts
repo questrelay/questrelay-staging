@@ -4138,7 +4138,7 @@ function canBatchQuest(state: PlannerState, quest: Quest): boolean {
   const objectives = questWork(state, quest);
   return objectives != null && objectives.length > 0 && canPickUpQuest(state, quest) && quest.timeLimit == null &&
     !quest.minRepGate && !quest.maxRepGate && !quest.repObjectives?.length && !state.repSources.has(quest.id) &&
-    objectives.every(o => o.type === "reputation" || (!o.itemAction && o.locations.length > 0 &&
+    objectives.every(o => o.type === "reputation" || (!o.itemAction && !o.picksUpReusableTool && o.locations.length > 0 &&
       (o.type !== "item" || (!o.locations.some(l => l.source === "vendor" || l.source === "object") &&
         (o.target == null || !MARKET_CRAFTS.has(o.target))))));
 }
@@ -4763,6 +4763,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       objectiveRefs: (objective.containerContents ?? [objective]).map(o => ({ questId: quest.id, index: o.i, name: objective.componentOf ?? o.name ?? undefined })),
       optional: isProfessionQuest(quest),
     });
+    if (objective.picksUpReusableTool && objective.target != null) state.bagItems.set(objective.target, 1);
     const startingXp = state.xpTotal;
     if (objective.summonQuest && location.source === "fight" && location.sourceId != null) {
       addQuestKills(state, location.sourceId, combatNpcLevel(state.dataset, location.sourceId, quest.level), 1);

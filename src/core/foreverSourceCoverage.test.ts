@@ -15,6 +15,20 @@ beforeAll(async () => {
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
+it.each([0, 1])("keeps the same Cenarion Beacon across two salve quests when starting with %i", async held => {
+  const quests = [4110, 4111].map(id => world.questById.get(id)!);
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 1, 58), zone: 361, x: 46.75, y: 83.13,
+    questsDone: [4102, 5889, 5890], bagItems: { 11511: held }, professions: [
+      { id: 182, name: "Herbalism", skill: 285, max: 300 }, { id: 393, name: "Skinning", skill: 285, max: 300 },
+    ] };
+  const guide = await planRoute(data, { character, preferences: { ...defaultPreferences(59), professions: [182, 393], dungeons: [] } });
+  const pickups = guide.steps.filter(step => step.shoppingItem?.id === 11511);
+  expect(guide.steps.filter(step => step.kind === "turnin").map(s => s.questId).sort()).toEqual([4110, 4111]);
+  expect(pickups).toHaveLength(held ? 0 : 1);
+  if (!held) expect(guide.steps.indexOf(pickups[0])).toBeLessThan(guide.steps.findIndex(s => s.questId && s.kind === "collect" && !s.shoppingItem));
+});
+
 it("preserves documented farms outside the first twelve item sources", () => {
   // Silk Cloth from Lost One Seers and Troll Tribal Necklaces from Vilebranch Headhunters.
   for (const [itemId, npcId, zone] of [[4306, 761, 8], [9259, 2641, 47]]) {

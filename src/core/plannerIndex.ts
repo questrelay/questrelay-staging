@@ -7,6 +7,7 @@ import type { Dataset, Dungeon, MobReputation, PlanRequest, Quest, QuestObjectiv
 
 export type PlannedObjective = QuestObjective & {
   unverifiedKills?: boolean; componentOf?: string; componentBagTarget?: number; containerContents?: QuestObjective[];
+  picksUpReusableTool?: boolean;
 };
 
 /** Cities and their surrounding leveling zones form a single planning region. */
@@ -53,7 +54,7 @@ export class PlannerQuestIndex {
           ? this.dataset.npcs[npc]?.name : undefined;
         return [{ i: o.i, type: "item", target: tool, amount: 1, name: this.dataset.items[tool]?.name ?? null,
           text: null, locations: o.toolPickup, instruction: contact ? `Speak with ${contact}` : undefined,
-          componentOf: o.name ?? quest.name, componentBagTarget: 1 }, o];
+          componentOf: o.name ?? quest.name, componentBagTarget: 1, picksUpReusableTool: true }, o];
       });
     }
     // A supplied pack is available at a fresh pickup. For a carried quest,
