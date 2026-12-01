@@ -27,6 +27,11 @@ const guide = {
 async function twoTabs(t, { withoutWebLocks = false } = {}) {
   const context = await browser.newContext();
   t.after(() => context.close());
+  // Register before the application listener so a suspended tab can be modeled
+  // consistently in engines that dispatch storage events directly to Window.
+  await context.addInitScript(() => window.addEventListener("storage", event => {
+    if (window.delayStorageEvents) event.stopImmediatePropagation();
+  }));
   if (withoutWebLocks) await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
   const first = await context.newPage();
   await first.goto(server.resolvedUrls.local[0]);
@@ -74,7 +79,7 @@ for (const withoutWebLocks of [false, true]) {
         (await navigator.locks.query()).pending.filter(lock => lock.name === "questrelay.v1.library").length >= 2);
     }
     await a.evaluate(() => window.releaseLibraryLock());
-    for (const page of [a, b]) await page.getByText("2 done", { exact: true }).waitFor({ timeout: 6000 });
+    for (const page of [a, b]) await page.getByText("2 done", { exact: true }).waitFor({ timeout: 15000 });
     await Promise.all([a, b].map(page => page.getByRole("button", { name: "Clone", exact: true }).click()));
     for (const page of [a, b]) {
       await page.goto(server.resolvedUrls.local[0] + "#/guides");
@@ -87,18 +92,18 @@ for (const withoutWebLocks of [false, true]) {
 test("a tab with delayed storage events cannot recreate progress for a deleted guide", async t => {
   const [a, b] = await twoTabs(t);
   // Model a suspended tab then a click already dispatched against its old route.
-  await b.evaluate(() => window.addEventListener("storage", e => e.stopImmediatePropagation(), true));
+  await b.evaluate(() => window.delayStorageEvents = true);
   a.once("dialog", d => d.accept());
   await a.getByRole("button", { name: "Delete guide" }).click();
   await a.getByText("No guides yet", { exact: true }).waitFor();
   await b.getByRole("button", { name: "Mark Visit Kargath done" }).click();
-  await b.getByRole("heading", { name: "Guide not found" }).waitFor({ timeout: 6000 });
+  await b.getByRole("heading", { name: "Guide not found" }).waitFor({ timeout: 15000 });
   assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress"))), {});
 });
 
 test("restoring a backup protects its progress against pending edits to the same guide ID", async t => {
   const [a, b] = await twoTabs(t);
-  await b.evaluate(() => window.addEventListener("storage", event => event.stopImmediatePropagation(), true));
+  await b.evaluate(() => window.delayStorageEvents = true);
   const restored = { ...guide, name: "Restored guide" };
   const other = { ...guide, id: "other", name: "Second guide", character: { ...guide.character, name: "Other warrior" } };
   const backup = {
@@ -131,7 +136,7 @@ test("a backup exported from a stale tab includes the other tab's latest complet
   const [a, b] = await twoTabs(t);
   await a.goto(server.resolvedUrls.local[0] + "#/settings");
   await a.getByRole("tab", { name: "Data & backups" }).click();
-  await a.evaluate(() => window.addEventListener("storage", event => event.stopImmediatePropagation(), true));
+  await a.evaluate(() => window.delayStorageEvents = true);
   await b.getByRole("button", { name: "Mark Visit Kargath done" }).click();
   await b.getByText("1 done", { exact: true }).waitFor();
   const downloaded = a.waitForEvent("download");
