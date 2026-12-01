@@ -2,7 +2,7 @@ import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
 import { canDoUnmappedInstanceObjective, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
 import { canShopForQuestItem } from "./foreverData";
 import { buildReputationCamps, type ReputationCamp } from "./reputationCamps";
-import { carriedQuestId, completedQuestHistory, isNamedEvent, matchedLogObjective, missingQuestItems, questMaterialCosts, questsNamed } from "./questInventory";
+import { carriedQuestId, completedQuestHistory, isNamedEvent, matchedLogObjective, missingQuestItems, questMaterialCosts, questsNamed, summonReagentCosts } from "./questInventory";
 import type { Dataset, Dungeon, MobReputation, PlanRequest, Quest, QuestObjective } from "./types";
 
 export type PlannedObjective = QuestObjective & {
@@ -40,6 +40,9 @@ export class PlannerQuestIndex {
     const raw = this.objectivesFor(quest);
     let remaining = stock ? missingQuestItems(raw, stock) : raw;
     if (remaining.some(o => o.manualAction)) return null;
+    if (remaining.some(o => o.summonReagents)) {
+      for (const [id, needed] of summonReagentCosts(remaining)) if ((stock?.get(id) ?? 0) < needed) return null;
+    }
     // Inventory changes between candidates. Check these before reusing a combat plan.
     if (remaining.some(o => (o.requiredTool != null && !stock?.has(o.requiredTool) && !o.toolPickup?.length) ||
       (o.actionItems?.length && !o.actionItems.some(id => stock?.has(id))))) return null;
@@ -183,6 +186,7 @@ export class PlannerQuestIndex {
       for (const objective of quest.objectives) {
         if (objective.summonQuest) this.summonHelpers.add(objective.summonQuest);
         for (const id of objective.assemblyParts ?? []) required.add(id);
+        for (const id of objective.summonReagents ?? []) required.add(id);
         if (objective.exchangeInput) required.add(objective.exchangeInput.id);
         if (objective.bagContainer) required.add(objective.bagContainer);
         if (objective.requiredTool) required.add(objective.requiredTool);

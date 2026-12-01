@@ -2,11 +2,11 @@
 
 ## December 2 audit
 
-Quest Relay screened all 4,769 shipped quests, including 3,565 item objectives and 202 item-started quests. Of these, 1,495 objectives or starters had an eligible outdoor creature source. For 919 vulnerable objectives or starters across 704 quests, the audit generated routes starting directly at a scarce source.
+Quest Relay screened all 4,769 shipped quests, including 3,565 item objectives and 202 item-started quests. Of these, 1,495 objectives or starters had an eligible outdoor creature source. For 1,053 vulnerable objectives or starters across 809 quests, the audit generated routes starting directly at a scarce source or at a camp where another creature in the same zone could supply more items.
 
-Across 58,690 route replays (30,180 Alliance and 28,510 Horde), 42,080 routes selected another mob or camp. The checks found zero instances of a missing measured respawn wait or of a demonstrably faster measured camp being overlooked. The remaining unrated object selected by these replays was a Peacebloom pickup.
+Across 168,749 route replays (87,802 Alliance and 80,947 Horde), 117,964 routes selected another mob or camp. The checks found zero instances of a missing modeled respawn wait or of a demonstrably faster measured camp being overlooked. The two selected object pickups with unmeasured yields were Peacebloom and the Naxxramas Crystal Fragment in Tirisfal Glades. The quest text and players' reports confirm the fragments can be gathered from the ground. [Remnants of War](https://www.wowhead.com/forever/quest=96898/remnants-of-war)
 
-For 91 quests, 286 combinations of faction, NPC and waypoint lacked a drop rate, local spawn count or timer. These rows can still represent real sources. Live Forever rates, temporary events and competition can change the best choice. [Remaining cases by quest and waypoint](quest-loot-review.csv)
+For 156 quests, 467 combinations of faction, NPC and waypoint lacked a drop rate, local spawn count or timer. These rows can still represent real sources. Live Forever rates, temporary events and competition can change the best choice. [Remaining cases by quest and waypoint](quest-loot-review.csv)
 
 ## Why some waypoints changed
 
@@ -15,6 +15,9 @@ A recorded drop tells us that a creature can supply the item. Farming ten copies
 | Quest | What changed for the player |
 | --- | --- |
 | Venture Company Mining | Farm Venture Co. Strip Miners near Crystalvein Mine at 41.55, 43.48. The original guide picked the rare Verifonix for ten crystals. |
+| The Hunter's Way | For four Flatland Prowler Claws in Mulgore, a Tauren starting at 48.56, 28.22 walks to the denser camp at 51.92, 31.26. At the estimated 40% drop rate, the ten local prowlers have a 38% chance to leave the player short. The larger camp has 25 prowlers. |
+| Arugal's Folly | For six Glutton Shackles in Silverpine Forest, a Horde character starting at 46.63, 28.36 moves to the 20 Moonrage Gluttons near 42.15, 29.40. The ten closer spawns have a 29% chance of falling short on the first pass. |
+| Look to the Stars | Both Boxes of Assorted Parts now use the reference chance of about 31% for a Bronze Tube. The planner compares opening boxes against buying the tube. |
 | Bonescythe Digs and Bone Fragments | Older Eastern Plaguelands guides that sent players to Lord Darkscythe for 30 fragments now use a Scourge Soldier camp at 14.28, 25.26. The planner can choose a different camp for a new route. |
 | The Mark of Quality and Improved Quality | The Lurking Feral Scar can drop hides during the OOX-22/FE escort. Ordinary hide farms now use the resident yetis. |
 | Caught! | From two old Hillsbrad pins, the Alliance test guide farms Boulderfist Enforcers in Arathi and the Horde guide farms Hillsbrad Miners. An event ambusher and an unsupported Silk Cloth link on an Alterac Granite node had both produced misleading directions. |
@@ -22,19 +25,34 @@ A recorded drop tells us that a creature can supply the item. Farming ten copies
 
 The extract counts separately attributable spawn positions within a 175-yard walk each way, using the same terrain as the planner. Multiple sightings of a patrol can describe one creature. When the outdoor camp size is unknown, the planner budgets one available spawn. It uses a recorded respawn time when available. For missing timers it estimates five minutes for an ordinary mob or the reference catalog median for that rare rank.
 
+The wait estimate starts with a full camp. For a single-unit drop, the planner carries the number of items still needed from one wave to the next. It assumes independent rolls at the catalog rate. That rate and the number of creatures present can differ on a live server. For 10,986 creature/item pairs across 1,030 items, the patch-10 Classic VMaNGOS world (migration `20261127164610`) has exactly one direct loot row awarding one unit per success. Items present in reference loot tables are excluded from this set, because a separate roll could award an additional unit. [Single-unit records](../src/core/questUnitDrops.json) · [Reference extraction](../scripts/quest-loot-stack-sizes.py)
+
+For a fractional yield with unknown stack size, even receiving the first item can require a respawn. For instance, an average of half an item per kill means the probability of receiving any item can be at most one half. The planner uses that probability as an optimistic estimate for the first drop, and budgets the remaining quantity from the measured mean. It applies the same approach to item-started quests and outdoor repeatable deliveries. When several different items can drop during the same kills, their joint drop rates are unknown and the planner credits overlapping progress.
+
 Documented quest-triggered fights keep their own directions. Generic farming excludes mobs known to require a summon or an active world event. An older exported guide receives an in-place correction only when the quest, original coordinates and loot instructions match a known bad waypoint. Regenerating a guide compares all available camps against the character's current location, level, inventory and options.
 
-The data build added 238 alternative farming waypoints and reduced the estimated number of reachable spawns at 1,128 older pins. At 100 of those pins the data no longer supports an ordinary spawn count. For example, the old Bloodsail Sea Dog pin had no independently attributable slots nearby. The southern camp at 30.65, 89.57 has five. The world database also identifies 106 summoned loot sources and nine whose availability depends on a world event.
+The data build added 238 alternative farming waypoints and reduced the estimated number of reachable spawns at 1,128 older pins. At 100 of those pins the data no longer supports an ordinary spawn count. For example, the old Bloodsail Sea Dog pin had no independently attributable slots nearby. The southern camp at 30.65, 89.57 has five. The current catalog flags 138 summoned loot sources and nine whose availability depends on a world event.
 
 The original quest text identifies the Forgotten Coast elementals and the northern Feralas yeti cave. The scripted encounter table records the VMaNGOS controllers used to distinguish quest-triggered creatures from permanent camps. [Fuel for the Zapping](https://www.wowhead.com/forever/quest=7721/fuel-for-the-zapping) · [Improved Quality](https://www.wowhead.com/forever/quest=7734/improved-quality) · [Reviewed encounter records](../scripts/forever-triggered-loot.csv)
+
+An audit compared all 84,711 imported creature and object sources with the Classic loot tables. Six entries had mistaken a loot group's ID for an item with the same number. Three affected shipped items. The Ring of Forlorn Spirits is still a reward for *The Legend of Stalvan*, and Limb Cleaver is still a choice for *Hurley Blackbreath* and *Lost Thunderbrew Recipe*. Their listings for Baron Bloodbane and the Cache of the Firelord have been removed, as has the listing for a Seasoned Wolf Kabob in Floating Wreckage. The filter matches the original source and rate so a separate Forever observation remains available for review. [Reference-loot audit](../scripts/loot_reference_aliases.py)
+
+## Using a quest item at a location
+
+Quest Relay also cross-checks items created by using a supplied tool at a specific location. The audit matched 29 objectives to a Classic spell, including tools inside a supplied box. All 27 outdoor pins fall within the casting radius of the corresponding focus. The other two objectives describe the orange crystal pool inside Maraudon. The Classic world is a reference for Forever, and a matching pin does not establish that a player can reach that floor from every direction.
+
+Both factions now collect the two Thorium Bars for *Fire Plume Forged* before taking the Skeleton Key Mold to the lava lake. For *Seeping Corruption*, the guide opens the box once and directs each numbered vial to its own pool. A character carrying a mix of empty and filled vials sees only the remaining casts. [Fire Plume Forged](https://www.wowhead.com/forever/quest=5801/fire-plume-forged) · [First tide pool vial](https://www.wowhead.com/forever/item=10687/empty-vial-labeled-1)
 
 ## Reproduce the checks
 
 ```sh
 npm run audit:loot -- --review-csv=docs/quest-loot-review.csv
 npm run audit:loot -- --ids=600,4449
+python scripts/quest-loot-stack-sizes.py PATH_TO_VMANGOS_SQLITE
+python scripts/loot_reference_aliases.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
+python scripts/audit-quest-focus.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
 npm run audit:routes -- --catalog
 npm run audit:routes -- --all-levels
 ```
 
-The focused loot replay starts the character directly on a scarce candidate, so the trip to a better camp costs time. It tests eligible factions, combat settings and levels, exports the route through the addon format and checks the resulting instructions. The broader route audits also exercise quests that have no outdoor loot objective.
+The focused loot replay starts the character directly on a scarce candidate, so the trip to a better camp costs time. It tests eligible factions, combat settings and levels, exports the route through the addon format and checks the resulting instructions. To check random drops independently, the audit counts the chance of still needing items after each camp wave. It bounds the remaining tail and compares the selected stop against alternatives with a verified quantity per drop. The broader route audits also exercise quests that have no outdoor loot objective.

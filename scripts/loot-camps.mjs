@@ -16,17 +16,23 @@ try {
   const bytes = await readFile(process.argv[2]);
   const terrain = new TerrainRouter(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), zoneById);
   const result = [];
-  for (const { origin, slots, single, delivery } of groups) {
+  for (const { origin, slots, single, delivery, returnReachable } of groups) {
     const direct = (a, b) => zoneDistance({ zoneById }, origin.zone, a, b);
     const neighbors = anchor => slots.filter(p => direct(anchor, p) <= 175);
+    const reachable = (anchor, p) => {
+      // The slot itself is established even inside a building with no terrain mesh.
+      if (p.x === anchor.x && p.y === anchor.y) return anchor.z == null || p.z == null || Math.abs(anchor.z - p.z) <= 3;
+      return terrain.distance(anchor, p) <= 175 && terrain.distance(p, anchor) <= 175;
+    };
+    if (returnReachable) {
+      // Chest positions may share a pool. Keep their individual IDs so the
+      // caller can cap the reachable positions against each actual spawn pool.
+      result.push(neighbors(origin).filter(p => reachable(origin, p)).map(p => p.guid));
+      continue;
+    }
     const capacity = (anchor, nearby) => {
       let count = 0;
-      for (const p of nearby) {
-        // The slot itself is established even inside a building with no terrain mesh.
-        if (p.x === anchor.x && p.y === anchor.y) {
-          if (anchor.z == null || p.z == null || Math.abs(anchor.z - p.z) <= 3) count++;
-        } else if (terrain.distance(anchor, p) <= 175 && terrain.distance(p, anchor) <= 175) count++;
-      }
+      for (const p of nearby) if (reachable(anchor, p)) count++;
       return single ? Math.min(count, 1) : count;
     };
     if (delivery) {

@@ -45,13 +45,13 @@ import type {
 } from "./types";
 import { filterExclusiveGoals, formatMoney, standingFor, standingLabel, standingPoints } from "./guide";
 import { applyPlanningOverrides } from "./planningOverrides";
-import { carriedQuestId, heldQuestStarter, openingBagItems, questLogReady } from "./questInventory";
+import { carriedQuestId, heldQuestStarter, missingQuestItems, openingBagItems, questLogReady, summonReagentCosts } from "./questInventory";
 import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
 import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, startingReputation } from "./reputationSources";
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
-import { medianRareRespawn, respawnIdleMinutes } from "./lootTiming";
+import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes } from "./flightRoutes";
 import { combineAuctionTrips } from "./shoppingTrips";
@@ -1949,15 +1949,50 @@ function receiveQuestItem(stock: Map<number, number>, item: number, starter?: nu
   stock.set(item, item === starter ? Math.max(held, 1) : held + 1);
 }
 
+function bundleContents(bundle: NonNullable<Quest["suppliedBundle"]>) {
+  return "contents" in bundle ? bundle.contents : [{ id: bundle.item, count: bundle.count }];
+}
+
+function unpackQuestBundle(stock: Map<number, number>, bundle: NonNullable<Quest["suppliedBundle"]>): void {
+  const held = stock.get(bundle.id) ?? 0;
+  if (held < 1) return;
+  if (held === 1) stock.delete(bundle.id);
+  else stock.set(bundle.id, held - 1);
+  for (const { id, count } of bundleContents(bundle)) stock.set(id, (stock.get(id) ?? 0) + count);
+}
+
+function needsBundledTool(quest: Quest, objectives: QuestObjective[], stock: ReadonlyMap<number, number>): boolean {
+  if (!quest.suppliedBundle) return false;
+  const contents = bundleContents(quest.suppliedBundle);
+  return objectives.some(o => o.actionItems?.some(id => contents.some(item => item.id === id)) &&
+    !o.actionItems.some(id => stock.has(id)));
+}
+
+function openQuestBundle(state: PlannerState, quest: Quest): void {
+  const bundle = quest.suppliedBundle;
+  if (!bundle || !state.bagItems.has(bundle.id)) return;
+  const contents = bundleContents(bundle);
+  unpackQuestBundle(state.bagItems, bundle);
+  state.minutes += 0.1;
+  addStep(state, {
+    kind: "use", title: `Open ${state.dataset.items[bundle.id].name}`,
+    detail: contents.map(({ id, count }) => `${state.dataset.items[id].name}${count > 1 ? ` ×${count}` : ""}`).join(", "),
+    zone: safeZone(state.dataset, state.position.zone, quest.zone), x: state.position.x ?? undefined, y: state.position.y ?? undefined,
+    questId: quest.id, questName: quest.name, shoppingItem: { id: contents[0].id, bagTarget: state.bagItems.get(contents[0].id)! },
+  });
+}
+
 function questWork(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon) {
   // Price a fresh pickup with the tool its giver will hand out. A player who
   // has already accepted and lost the tool must still reacquire it.
   const provided = quest.itemOnAccept;
-  if (provided && !state.inLog.has(quest.id) &&
+  const freshTool = provided && !state.inLog.has(quest.id) && (quest.suppliedBundle ||
     quest.objectives.some(o => (o.type === "item" && o.target === provided) || o.exchangeInput?.id === provided ||
-      o.requiredTool === provided || o.actionItems?.includes(provided))) {
+      o.requiredTool === provided || o.actionItems?.includes(provided)));
+  if (freshTool || (quest.suppliedBundle && state.bagItems.has(quest.suppliedBundle.id))) {
     const stock = new Map(state.bagItems);
-    receiveQuestItem(stock, provided, quest.sourceItem);
+    if (freshTool) receiveQuestItem(stock, provided!, quest.sourceItem);
+    if (quest.suppliedBundle) unpackQuestBundle(stock, quest.suppliedBundle);
     return state.index.workObjectives(quest, level, mode, dungeon, stock);
   }
   return state.index.workObjectives(quest, level, mode, dungeon, state.bagItems);
@@ -1997,8 +2032,22 @@ function expectedAttempts(amount: number, location?: Location | null): number {
   return Math.max(1, amount / expectedLootYield(location));
 }
 
-function lootRespawnWaitMinutes(state: PlannerState, point: Location, kills: number, fightSeconds: number): number {
-  if (kills <= 1 || point.source !== "npc" || point.sourceId == null || point.instanceEntrance || state.index.dungeonAt(point)) return 0;
+function chestRespawnAt(dataset: Dataset, point: Location) {
+  if (point.source !== "object" || point.sourceId == null || point.instanceEntrance) return;
+  return dataset.objects?.[point.sourceId]?.locations.find(p =>
+    p.zone === point.zone && p.x === point.x && p.y === point.y && (p.z == null || point.z == null || p.z === point.z))?.chestRespawn;
+}
+
+function lootRespawnWaitMinutes(state: PlannerState, point: Location, kills: number, fightSeconds: number,
+  item?: number | null, amount?: number, requiredKills = 0): number {
+  if (point.source === "object" && amount != null && !state.index.dungeonAt(point)) {
+    const chest = chestRespawnAt(state.dataset, point);
+    if (!chest) return 0;
+    // A successful open can yield a stack; the catalog does not generally
+    // establish its distribution. Keep the optimistic first-drop bound.
+    return lootIdleMinutes(amount, expectedLootYield(point), false, chest.slots, chest.seconds, fightSeconds);
+  }
+  if (Math.max(kills, requiredKills) <= 1 || point.source !== "npc" || point.sourceId == null || point.instanceEntrance || state.index.dungeonAt(point)) return 0;
   const npc = state.dataset.npcs[point.sourceId];
   if (!npc) return 0;
   const waypoint = npc.locations.find(loc => loc.zone === point.zone && loc.x === point.x && loc.y === point.y);
@@ -2008,7 +2057,13 @@ function lootRespawnWaitMinutes(state: PlannerState, point: Location, kills: num
   const slots = rare ? 1 : waypoint?.lootSpawns ?? 1;
   // Typical outdoor reference timers in the shipped catalog when this NPC has none.
   const respawn = npc.respawnSeconds ?? medianRareRespawn[npc.rank ?? 0] ?? DEFAULT_RESPAWN_SECONDS;
-  return respawnIdleMinutes(kills, slots, respawn, fightSeconds);
+  if (respawn <= (slots - 1) * fightSeconds) return 0;
+  if (slots === 1 && requiredKills <= 1) return respawnIdleMinutes(kills, slots, respawn, fightSeconds);
+  if (amount != null && point.chance != null && point.chance > 0 && point.chance < 1) {
+    return lootIdleMinutes(amount, point.chance, amount > 1 && !point.skinningSkill && dropsOneAtATime(item, point.sourceId),
+      slots, respawn, fightSeconds, requiredKills);
+  }
+  return respawnIdleMinutes(Math.max(kills, requiredKills), slots, respawn, fightSeconds);
 }
 
 function lootAttemptSeconds(state: PlannerState, questLevel: number, location?: Location | null): number {
@@ -2017,11 +2072,11 @@ function lootAttemptSeconds(state: PlannerState, questLevel: number, location?: 
   return 8 + Math.max(0, mobLevel - state.level);
 }
 
-function sourceWorkMinutes(state: PlannerState, questLevel: number, amount: number, location?: Location | null): number {
+function sourceWorkMinutes(state: PlannerState, questLevel: number, amount: number, location?: Location | null, item?: number | null): number {
   if (location?.source === "vendor") return AUCTION_PURCHASE_MINUTES;
   const attempts = expectedAttempts(amount, location);
   const seconds = lootAttemptSeconds(state, questLevel, location);
-  return attempts * seconds / 60 + (location ? lootRespawnWaitMinutes(state, location, attempts, seconds) : 0);
+  return attempts * seconds / 60 + (location ? lootRespawnWaitMinutes(state, location, attempts, seconds, item, amount) : 0);
 }
 
 function pickupMinutes(state: PlannerState, quest: Quest, location: Location): number {
@@ -2036,11 +2091,17 @@ function starterMobXp(state: PlannerState, quest: Quest, location: Location): nu
 
 function itemSourceHint(dataset: Dataset, point: Location | null): string | undefined {
   if (!point) return;
-  if (point.source === "fishing") return "Fish in the marked waters";
+  if (point.source === "fishing") {
+    const site = point.sourceId != null ? dataset.objects[point.sourceId]?.name : undefined;
+    if (site && !site.endsWith(" Fishing Location")) return `Equip a fishing pole and cast into a ${site}`;
+    return "Equip a fishing pole and cast in the marked waters";
+  }
   if (point.source === "object") {
     const name = point.sourceId != null && dataset.objects[point.sourceId]?.name;
-    if (point.randomLoot) return `Possible loot from ${name || "a treasure chest"} (drop rate unknown)`;
-    return name ? `Gather from ${name}` : "Gather from ground spawns";
+    const pool = chestRespawnAt(dataset, point)?.pooled ? " · Search the nearby spawn sites" : "";
+    if (point.randomLoot) return `Possible loot from ${name || "a treasure chest"} (drop rate unknown)${pool}`;
+    if (point.chance != null && point.chance > 0 && point.chance < 1) return `Possible loot from ${name || "a ground spawn"}${pool}`;
+    return (name ? `Gather from ${name}` : "Gather from ground spawns") + pool;
   }
   if (point.source === "npc" && point.sourceId != null) {
     const name = dataset.npcs[point.sourceId]?.name;
@@ -2118,7 +2179,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
       consider(point, AUCTION_PURCHASE_MINUTES, { kind: "vendor", name, maxCount });
     } else {
       if (MARKET_CRAFTS.has(objective.target) && !hasLootEvidence(point)) continue;
-      consider(point, sourceWorkMinutes(state, questLevel, objective.amount, point));
+      consider(point, sourceWorkMinutes(state, questLevel, objective.amount, point, objective.target));
     }
   }
   if (best.location) {
@@ -2150,7 +2211,7 @@ function objectiveWorkMinutes(state: PlannerState, quest: Quest, objective: Ques
     return ((objective.amount || 1) * pull) / 60;
   }
   if (objective.type === "item") {
-    return sourceWorkMinutes(state, quest.level, objective.amount, location);
+    return sourceWorkMinutes(state, quest.level, objective.amount, location, objective.target);
   }
   if (objective.type === "object") return 1.1;
   if (objective.type === "talk") return 0.35;
@@ -2226,7 +2287,12 @@ function completeQuestRewards(state: PlannerState, quest: Quest, delivery?: Repe
     state.knownSpells = new Set(state.knownSpells).add(quest.rewardSpell);
   state.moneyCopper += quest.rewardMoney ?? 0;
   const opened = new Set<number>();
-  for (const objective of state.index.objectivesFor(quest)) {
+  const objectives = state.index.objectivesFor(quest);
+  if (!state.ready.has(quest.id) && objectives.some(o => o.summonReagents)) {
+    const remaining = missingQuestItems(objectives, state.bagItems);
+    for (const [id, needed] of summonReagentCosts(remaining)) spendBagItem(state, id, needed);
+  }
+  for (const objective of objectives) {
     if (objective.bagContainer && objective.target != null && (state.bagItems.get(objective.target) ?? 0) < objective.amount)
       opened.add(objective.bagContainer);
     if (objective.exchangeInput) {
@@ -2688,14 +2754,16 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
       const secondsPerPull = Math.max(lootAttemptSeconds(state, quest.level, point) + 6, farm.cooldownSeconds ?? 0);
       // Dedicated pulls count local slots, including the original giants before
       // transformation. Other sources use the normal NPC record's camp data.
-      const idle = (kills: number) => farm.pulls?.length
-        ? respawnIdleMinutes(kills, Math.max(1, point.count ?? 1), point.respawnSeconds ?? 390, secondsPerPull)
-        : lootRespawnWaitMinutes(state, point, kills, secondsPerPull);
-      const firstPulls = expectedAttempts(Math.min(missing, input.amount - held), point);
-      const firstWait = idle(firstPulls);
+      const idle = (amount: number, kills: number) => farm.pulls?.length
+        ? lootIdleMinutes(amount, point.chance!, dropsOneAtATime(input.id, point.sourceId),
+          Math.max(1, point.count ?? 1), point.respawnSeconds ?? 390, secondsPerPull)
+        : lootRespawnWaitMinutes(state, point, kills, secondsPerPull, input.id, amount);
+      const firstAmount = Math.min(missing, input.amount - held);
+      const firstPulls = expectedAttempts(firstAmount, point);
+      const firstWait = idle(firstAmount, firstPulls);
       // Only trips between batches can overlap a respawn. Later trips cannot
       // erase a wait that already occurs before the first hand-in.
-      const wait = Math.max(firstWait, idle(pulls) - (trips - 1) * roundTrip);
+      const wait = Math.max(firstWait, idle(missing, pulls) - (trips - 1) * roundTrip);
       const minutes = trips * roundTrip + pulls * secondsPerPull / 60 + wait;
       if (minutes < work) {
         work = minutes;
@@ -4189,7 +4257,7 @@ function batchObjectiveLocation(state: PlannerState, item: BatchObjective, batch
   let best = item.location;
   let bestCost = Infinity;
   for (const point of objective.locations) {
-    const drops = new Map<number, number>();
+    const drops = new Map<number, { source: Location; amount: number; pulls: number }>();
     let requiredKills = 0;
     if (point.source === "npc" && point.sourceId != null) {
       for (const other of batch) {
@@ -4199,7 +4267,9 @@ function batchObjectiveLocation(state: PlannerState, item: BatchObjective, batch
         if (sourceId !== point.sourceId || !withinBatchRadius(state.dataset, other.location, point)) continue;
         if (o.type === "item" && o.target != null) {
           // Each turn-in consumes its own items. Different items can drop on the same kill.
-          drops.set(o.target, (drops.get(o.target) ?? 0) + o.amount / expectedLootYield(other.location));
+          const existing = drops.get(o.target);
+          drops.set(o.target, { source: other.location, amount: (existing?.amount ?? 0) + o.amount,
+            pulls: (existing?.pulls ?? 0) + o.amount / expectedLootYield(other.location) });
         } else {
           requiredKills = Math.max(requiredKills, o.amount);
         }
@@ -4207,14 +4277,21 @@ function batchObjectiveLocation(state: PlannerState, item: BatchObjective, batch
     }
     let cost: number;
     if (requiredKills || drops.size) {
-      const covered = Math.max(1, requiredKills, ...drops.values());
-      const total = Math.max(covered, (drops.get(objective.target!) ?? 0) + objective.amount / expectedLootYield(point));
       const fightSeconds = lootAttemptSeconds(state, quest.level, point);
+      let covered = Math.max(1, requiredKills);
+      let coveredWait = lootRespawnWaitMinutes(state, point, requiredKills, fightSeconds);
+      for (const [id, farm] of drops) {
+        covered = Math.max(covered, farm.pulls);
+        coveredWait = Math.max(coveredWait, lootRespawnWaitMinutes(state, farm.source, farm.pulls, fightSeconds, id, farm.amount, requiredKills));
+      }
+      const shared = drops.get(objective.target!);
+      const pulls = (shared?.pulls ?? 0) + objective.amount / expectedLootYield(point);
+      const wait = lootRespawnWaitMinutes(state, point, pulls, fightSeconds, objective.target,
+        (shared?.amount ?? 0) + objective.amount, requiredKills);
       // Another scheduled step already visits this camp.
-      cost = (total - covered) * fightSeconds / 60 + lootRespawnWaitMinutes(state, point, total, fightSeconds)
-        - lootRespawnWaitMinutes(state, point, covered, fightSeconds);
+      cost = Math.max(0, pulls - covered) * fightSeconds / 60 + Math.max(0, wait - coveredWait);
     } else {
-      const work = sourceWorkMinutes(state, quest.level, objective.amount, point);
+      const work = sourceWorkMinutes(state, quest.level, objective.amount, point, objective.target);
       if (work > bestCost) continue;
       cost = journeyMinutes(state, state.position, point) + work;
     }
@@ -4360,7 +4437,7 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     const killTargets = new Set(killGroups.keys());
     const mergedItems = new Map<
       string,
-      { name: string; amount: number; source: Location; chance: number }
+      { name: string; itemId: number | null; amount: number; source: Location }
     >();
     const separateItems = new Map<string, { item: BatchObjective; amount: number; quests: Set<string> }>();
     const others = new Map<string, BatchObjective>();
@@ -4374,13 +4451,13 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
           const amount = item.objective.amount || 1;
           if (existing) {
             existing.amount += amount;
-            existing.chance = Math.max(existing.chance, expectedLootYield(source));
+            if (expectedLootYield(source) > expectedLootYield(existing.source)) existing.source = source;
           } else {
             mergedItems.set(key, {
               name: item.objective.name ?? "item",
+              itemId: item.objective.target,
               amount,
               source,
-              chance: expectedLootYield(source),
             });
           }
           continue;
@@ -4424,30 +4501,34 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     }
     // Different drops can progress on the same kills. Identical requested items
     // were summed above, so each delivery still receives its full quantity.
-    const farms = new Map<number, { extraKills: number; totalKills: number; mobLevel: number; source: Location }>();
-    const includeFarm = (source: Location, attempts: number, fallback: number) => {
+    const farms = new Map<number, { extraKills: number; mobLevel: number; wait: number }>();
+    const includeFarm = (source: Location, itemId: number | null, amount: number, fallback: number) => {
       const id = source.sourceId!;
       const covered = killGroups.get(id)?.amount ?? 0;
-      const totalKills = Math.max(covered, attempts);
-      if (totalKills > (farms.get(id)?.totalKills ?? 0)) {
-        farms.set(id, { extraKills: totalKills - covered, totalKills, source, mobLevel: combatNpcLevel(state.dataset, id, fallback) });
-      }
+      const pulls = expectedAttempts(amount, source);
+      const mobLevel = combatNpcLevel(state.dataset, id, fallback);
+      const seconds = 8 + Math.max(0, mobLevel - state.level);
+      const wait = lootRespawnWaitMinutes(state, source, pulls, seconds, itemId, amount, covered);
+      const previous = farms.get(id);
+      // The correlation between different items on one corpse is unknown.
+      // Credit simultaneous progress, while preserving each item's own wait.
+      farms.set(id, { extraKills: Math.max(previous?.extraKills ?? 0, pulls - covered),
+        mobLevel, wait: Math.max(previous?.wait ?? 0, wait) });
     };
     for (const item of mergedItems.values()) {
       const kill = killGroups.get(item.source.sourceId!)!;
-      includeFarm(item.source, Math.max(1, item.amount / item.chance), kill.quest.level);
+      includeFarm(item.source, item.itemId, item.amount, kill.quest.level);
     }
     for (const item of separateItems.values()) {
       const loc = item.item.location;
       if (loc.source === "npc" && loc.sourceId != null) {
-        includeFarm(loc, expectedAttempts(item.amount, loc), item.item.quest.level);
-      } else work += sourceWorkMinutes(state, item.item.quest.level, item.amount, loc);
+        includeFarm(loc, item.item.objective.target, item.amount, item.item.quest.level);
+      } else work += sourceWorkMinutes(state, item.item.quest.level, item.amount, loc, item.item.objective.target);
     }
     for (const item of others.values()) work += objectiveWorkMinutes(state, item.quest, item.objective);
 
-    for (const { extraKills, totalKills, mobLevel, source } of farms.values()) {
-      const fightSeconds = 8 + Math.max(0, mobLevel - state.level);
-      work += extraKills * fightSeconds / 60 + lootRespawnWaitMinutes(state, source, totalKills, fightSeconds);
+    for (const { extraKills, mobLevel, wait } of farms.values()) {
+      work += extraKills * (8 + Math.max(0, mobLevel - state.level)) / 60 + wait;
     }
 
     const primary =
@@ -4640,19 +4721,7 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
     const instructions = [...missing, ...work.filter(o => o.summonQuest)].map(o => o.instruction).filter(Boolean);
     addPickup(trial, quest, dungeon, instructions.join(" ") || (missing.length ? "Collect the required quest rewards while this quest is in your log." : "Prepare for the encounter while the quest is in your log."));
   }
-  const bundle = quest.suppliedBundle;
-  if (bundle && trial.bagItems.has(bundle.id)) {
-    spendBagItem(trial, bundle.id, 1);
-    const total = (trial.bagItems.get(bundle.item) ?? 0) + bundle.count;
-    trial.bagItems.set(bundle.item, total);
-    trial.minutes += 0.1;
-    addStep(trial, {
-      kind: "use", title: `Open ${trial.dataset.items[bundle.id].name}`,
-      detail: `Inside: ${trial.dataset.items[bundle.item].name} ×${bundle.count}`,
-      zone: safeZone(trial.dataset, trial.position.zone, quest.zone), x: trial.position.x ?? undefined, y: trial.position.y ?? undefined,
-      questId: quest.id, questName: quest.name, shoppingItem: { id: bundle.item, bagTarget: total },
-    });
-  }
+  openQuestBundle(trial, quest);
   for (const supplier of suppliers) {
     if (!supplier || !isQuestAvailable(trial, supplier, true) || !canWorkQuest(trial, supplier)) return;
     addQuest(trial, supplier);
@@ -4816,6 +4885,7 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
   state.questCount += 1;
   if (isClassQuest(quest)) state.classQuests += 1;
 
+  if (needsBundledTool(quest, objectives, state.bagItems)) openQuestBundle(state, quest);
   if (!addOutdoorObjectives(state, quest, objectives, alreadyAccepted)) return;
 
   if (end) moveTo(state, end, `Travel to ${zoneName(state.dataset, end.zone)}`);

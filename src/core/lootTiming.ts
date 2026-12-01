@@ -1,3 +1,5 @@
+import unitDrops from "./questUnitDrops.json";
+
 /** Median outdoor reference timers for measured rare elite, world boss and rare spawns, in seconds. */
 export const medianRareRespawn: Readonly<Partial<Record<number, number>>> = { 2: 47_700, 3: 259_200, 4: 23_400 };
 
@@ -8,4 +10,68 @@ export function respawnIdleMinutes(kills: number, slots: number, respawnSeconds:
   const fullKills = Math.floor(kills);
   const waits = Math.floor((fullKills - 1) / slots) + (fullKills % slots === 0 ? kills - fullKills : 0);
   return waits * idleSeconds / 60;
+}
+
+const knownSingles = new Map(Object.entries(unitDrops).map(([item, ids]) => [Number(item), new Set<number>(ids)]));
+export function dropsOneAtATime(item: number | null | undefined, npc: number | undefined): boolean {
+  return item != null && npc != null && (knownSingles.get(item)?.has(npc) ?? false);
+}
+
+/** Probabilities of 0..limit successes from independent pulls. Log space handles
+ * rates near 0 or 1, even when a full camp missing the item is vanishingly rare. */
+function binomial(slots: number, chance: number, limit: number): number[] {
+  let log = slots * Math.log1p(-chance);
+  const odds = Math.log(chance) - Math.log1p(-chance);
+  const probabilities = [Math.exp(log)];
+  for (let k = 1; k <= Math.min(limit, slots); k++) {
+    log += Math.log((slots - k + 1) / k) + odds;
+    probabilities.push(Math.exp(log));
+  }
+  return probabilities;
+}
+
+interface DropWave { miss: number; nonempty: number; givenSuccess?: number[]; waits: number[] }
+const waves = new Map<number, Map<number, DropWave>>();
+
+function expectedWaits(amount: number, chance: number, slots: number, forced: number): number {
+  let byChance = waves.get(slots);
+  if (!byChance) waves.set(slots, byChance = new Map());
+  let wave = byChance.get(chance);
+  if (!wave) {
+    const logMiss = slots * Math.log1p(-chance);
+    const nonempty = -Math.expm1(logMiss), miss = Math.exp(logMiss);
+    wave = { miss, nonempty, waits: [0, miss / nonempty] };
+    byChance.set(chance, wave);
+  }
+  const { waits, miss, nonempty } = wave;
+  if (amount === 1) return forced ? forced + miss ** forced * waits[1] : waits[1];
+  // Skip empty waves geometrically. A nonempty wave with j < n items costs
+  // one more respawn plus the remaining waits for n - j. Extend once per demand.
+  const givenSuccess = wave.givenSuccess ??= binomial(slots, chance, slots).map(p => p / nonempty);
+  for (let n = waits.length; n <= amount; n++) {
+    let wait = waits[1];
+    for (let j = 1; j <= Math.min(slots, n - 1); j++) wait += givenSuccess[j] * (1 + waits[n - j]);
+    waits.push(wait);
+  }
+  if (!forced) return waits[amount];
+  // Mandatory kills already require this many respawns. Credit items picked up
+  // in those full waves before pricing the remaining, possibly empty waves.
+  return binomial(forced * slots, chance, amount - 1)
+    .reduce((total, probability, j) => total + probability * waits[amount - j], forced);
+}
+
+export function lootIdleMinutes(amount: number, yieldPerKill: number, unitDrop: boolean, slots: number,
+  respawnSeconds: number, secondsPerPull: number, requiredKills = 0): number {
+  const idle = (respawnSeconds - (slots - 1) * secondsPerPull) / 60;
+  if (idle <= 0 || slots < 1 || amount <= 0 || !(yieldPerKill > 0)) return 0;
+  const kills = Math.max(1, amount / yieldPerKill, requiredKills);
+  const fixed = respawnIdleMinutes(kills, slots, respawnSeconds, secondsPerPull);
+  if (yieldPerKill >= 1) return fixed;
+  const forced = Math.max(0, Math.floor((requiredKills - 1) / slots));
+  if (slots === 1 && !forced) return fixed;
+  if (amount === 1 || (unitDrop && Number.isInteger(amount))) return expectedWaits(amount, yieldPerKill, slots, forced) * idle;
+  // For integer loot quantities, the chance of any drop cannot exceed the
+  // mean yield. The time until the first drop is therefore an optimistic bound,
+  // even when successful rolls award stacks. Further rolls have unknown sizes.
+  return Math.max(fixed, expectedWaits(1, yieldPerKill, slots, forced) * idle);
 }

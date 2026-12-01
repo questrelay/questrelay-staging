@@ -6,6 +6,39 @@ VMaNGOS quest_template identify how an encounter starts. Extra sources below
 are identified where the controller alone does not describe the player's action.
 """
 
+# These controllers live in C++ or newer game content, outside the Classic SQL
+# summon/transform tables used by quest-loot-triggers.py.
+# VMaNGOS 78b4ad2: silithus.cpp go_wind_stoneAI::OnActivateBySpell,
+# stormwind_city.cpp npc_dashel_stonefistAI, desolace.cpp go_ghost_magnetAI.
+COUNCIL = (
+    ((15209, 15211, 15212, 15307), (180456, 180518, 180529, 180544, 180549, 180564),
+     (20406, 20407, 20408), "Lesser Wind Stone", "Twilight Cultist cowl, mantle and robe"),
+    ((15206, 15207, 15208, 15220), (180461, 180534, 180554),
+     (20406, 20407, 20408, 20422), "Wind Stone", "Twilight Cultist set and Medallion of Station"),
+    ((15203, 15204, 15205, 15305), (180466, 180539, 180559),
+     (20406, 20407, 20408, 20422, 20451), "Greater Wind Stone", "Twilight Cultist set, Medallion of Station and Ring of Lordship"),
+)
+# VMaNGOS spell_template reagents for guaranteed named summons. Without the
+# elemental calling item the stone picks one of the four members at random.
+CALLING_ITEMS = {15209: (20416, "Crest of Beckoning: Fire"), 15211: (20420, "Crest of Beckoning: Water"),
+                 15212: (20418, "Crest of Beckoning: Thunder"), 15307: (20419, "Crest of Beckoning: Stone"),
+                 15206: (20432, "Signet of Beckoning: Fire"), 15207: (20436, "Signet of Beckoning: Water"),
+                 15208: (20435, "Signet of Beckoning: Stone"), 15220: (20433, "Signet of Beckoning: Thunder")}
+SCRIPTED_NPCS = {
+    *(npc for members, *_ in COUNCIL for npc in members),
+    4969, 11560,
+    # Alliance and Horde Field Duty encounters. VMaNGOS silithus.cpp spawns
+    # the Horde Hunter-Killer; the Alliance encounter is recorded in-game.
+    # https://www.wowhead.com/classic/guide/wow-classic-field-duty-cenarion-circle-silithus
+    15449, 15620,
+    # Rifts of different strengths summon the corresponding Fel Interloper.
+    # https://www.wowhead.com/forever/quest=85486/soul-of-enthralling
+    223340, 223542, 223543, 223544, 230146,
+    # Release the friendly imprisoned Frijidar to start the encounter.
+    # https://www.wowhead.com/forever/npc=226982/frijidar#quotes
+    226982,
+}
+
 # (quest, item): (NPC after activation, trigger object if mapped, player action).
 # Without an object, use only this NPC's recorded quest waypoint.
 ENCOUNTERS = {
@@ -34,6 +67,7 @@ ENCOUNTERS = {
     (5088, 12925): (10882, 175944, "Use the Incendia Powder at the Sacred Fire of Life and loot Arikara's skin"),
     (5781, 14613): (11886, 177240, "Disturb the Loose Dirt Mound at the Undercroft, then loot Mercutio Filthgorger"),
     (6027, 15803): (12369, 177673, "Place the Gem of the Serpent on the statue and take the book from Lord Kragaru"),
+    (6134, 15849): (11560, None, "Place a Ghost Magnet between the Dead Goliaths and loot the approaching ghosts"),
     (8315, 20465): (14862, None, "Draw the Glyphs of Calling at the Bones of Grakkarond and defeat the overlords and emissary"),
     (8729, 21137): (15571, 180669, "Use the Arcanite Buoy at the Swirling Maelstrom and loot Maws for the shard"),
     (96222, 6077): (5402, 138497, "Fit the War Horn Mouthpiece, blow the horn, then defeat the waves and Khan Hratha"),
@@ -44,11 +78,50 @@ for qid in (735, 736):
     ENCOUNTERS[qid, 4641] = (2937, 2871, "Place Enchanted Sea Kelp on the Seaworn Altar and take Dagun's hand")
 
 ISSUED_TOOLS = {611: 4027, 656: 4472, 881: 10327, 2937: 9323, 3628: 10757,
-                4507: 11833, 5088: 12785, 6027: 15766, 8315: 20464, 8729: 21136}
+                4507: 11833, 5088: 12785, 6027: 15766, 6134: 15848, 8315: 20464, 8729: 21136}
 
 
 def apply(quest, row, spawns):
     qid = quest["id"]
+    for o in quest["objectives"]:
+        for token, (members, stones, gear, stone, attire) in zip((20513, 20514, 20515), COUNCIL, strict=True):
+            named = o["type"] == "creature" and o["target"] in CALLING_ITEMS and o["target"] in members
+            if not named and (o["type"] != "item" or o["target"] != token):
+                continue
+            sites = [p for obj in stones for p in spawns[("object", obj)]]
+            if not sites:
+                raise ValueError(f"No {stone} mapped for quest {qid}")
+            o["summonReagents"] = list(gear)
+            quest["orderedObjectives"] = True
+            if named:
+                # Each Tactical Task Briefing is also surrendered with the kill.
+                quest["itemOnAccept"] = quest["requiredParcel"] = quest["sourceItem"]
+                calling, name = CALLING_ITEMS[o["target"]]
+                o["summonReagents"].append(calling)
+                o.update(actionTitle=f"Summon and defeat {o['name']} at a {stone}", locations=sites,
+                         instruction=f"Equip the {attire}. With {name} in your bags, choose {o['name']} at the stone. The summoning items are consumed.")
+            else:
+                # All four possible summons drop one rank-specific token in
+                # creature_loot_template. Use a stone marker, keeping every
+                # eligible opponent for the combat gate.
+                o.update(itemAction=f"Summon at a {stone} and collect {o['name']}",
+                         instruction=f"Equip the {attire}. Activate the stone and loot the elemental. Each summon consumes one set.",
+                         locations=[{**p, "source": "fight", "sourceId": npc, "chance": 1} for p in sites for npc in members])
+    if qid in (6804, 7003, 7725):
+        objective = quest["objectives"][0]
+        tool, action, originals = (
+            (17310, "Use the Aspect of Neptulon on a plagued elemental and loot its discordant form", (8519, 8520, 8521, 8522))
+            if qid == 6804 else
+            (18904, "Use Zorbin's Ultra-Shrinker on a shore giant and loot the residue", ()))
+        if row["source_item_id"] != tool:
+            raise ValueError(f"Missing transformation tool for quest {qid}")
+        quest["itemOnAccept"] = objective["requiredTool"] = tool
+        if qid == 6804:
+            quest["requiredParcel"] = tool  # The Aspect is returned with the bracers.
+        objective["itemAction"] = action
+        if originals:
+            objective["locations"] = [{**p, "source": "fight", "sourceId": 13279, "chance": 1}
+                                      for npc in originals for p in spawns[("npc", npc)]]
     if qid == 2882:
         key = next(o for o in quest["objectives"] if o["target"] == 9275)
         key.update(itemAction="Dig at the Inconspicuous Landmark and take Cuergo's Key from the pirates",
@@ -126,6 +199,10 @@ def apply(quest, row, spawns):
             # The chest's recorded sea-level Z snaps to a sealed terrain layer.
             # Both Polly forms are independently mapped in the same ship's hold.
             points = spawns[("npc", npc)]
+        elif qid == 6134:
+            # Forever's extra_objectives maps the placement between the two
+            # skeletons. The ghost's sighting is down the valley from it.
+            points = [{"zone": 405, "area": 405, "x": 63.71, "y": 91.9}]
         elif anchor:
             points = spawns.get(("object", anchor), [])
         elif qid == 8315:
@@ -146,6 +223,8 @@ def apply(quest, row, spawns):
             if row["source_item_id"] != tool:
                 raise ValueError(f"Quest {qid} no longer supplies the expected tool {tool}")
             quest["itemOnAccept"] = o["requiredTool"] = tool
+            if qid == 6134:
+                quest["requiredParcel"] = tool  # Hornizz wants the crate back.
         if qid in (735, 736):
             o["exchangeInput"] = {"id": 4639, "perItem": 1}
         elif qid == 2381:

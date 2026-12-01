@@ -77,6 +77,15 @@ export function isNamedEvent(objective: QuestObjective): boolean {
   return objective.type === "trigger" && objective.target == null && !!objective.name && !!objective.instruction;
 }
 
+/** Count consumables across every summon still needed on this quest. */
+export function summonReagentCosts(remaining: readonly QuestObjective[]): Map<number, number> {
+  const costs = new Map<number, number>();
+  for (const objective of remaining) {
+    for (const id of objective.summonReagents ?? []) costs.set(id, (costs.get(id) ?? 0) + objective.amount);
+  }
+  return costs;
+}
+
 /** Client rows may omit an objective or list kills and items in a different order. */
 export function matchedLogObjective(rows: QuestLogEntry["objectives"], name?: string | null) {
   if (!rows || !name) return;

@@ -130,7 +130,7 @@ export function canLootNpc(dataset: Dataset, id: number | null | undefined, leve
 
 function usableItemSource(dataset: Dataset, source: string | undefined, id: number | undefined, stock: number | undefined,
   amount: number, level: number, mode: CombatMode, questLevel: number, race: number, reputations?: readonly ReputationState[],
-  professions?: readonly ProfessionState[], scriptedEncounter = false): boolean {
+  professions?: readonly ProfessionState[], scriptedEncounter = false, fishingSkill = 1): boolean {
   if (source === "vendor") {
     const faction = raceInfo(dataset, race)?.faction[0];
     return Boolean(id != null && faction && dataset.npcs[id]?.friendly?.includes(faction)) && (stock == null || stock >= amount);
@@ -142,7 +142,8 @@ function usableItemSource(dataset: Dataset, source: string | undefined, id: numb
     const lock = id == null ? undefined : dataset.objects?.[id]?.gathering;
     return !lock || !!professions?.some(p => p.id === lock[0] && p.skill >= lock[1]);
   }
-  return source === "fishing" || source === "interact" || source === "search" || !source;
+  if (source === "fishing") return !!professions?.some(p => p.id === 356 && p.skill >= fishingSkill);
+  return source === "interact" || source === "search" || !source;
 }
 
 export function canAcquireItem(dataset: Dataset, itemId: number, amount: number, playerLevel: number, mode: CombatMode,
@@ -151,7 +152,7 @@ export function canAcquireItem(dataset: Dataset, itemId: number, amount: number,
   return dataset.items[itemId]?.sources.some(s => canSkin(s.skinningSkill, professions) && (s.type === "vendor" || hasLootEvidence(s)) && s.locations?.some(point => {
     const at = encounterMode(dataset, point, mode, scope);
     return at != null && !excludedZones.includes(point.zone) && (at === "dungeon" || dataset.zoneById.has(point.zone)) &&
-      usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions);
+      usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions, false, point.fishingSkill);
   })) ?? false;
 }
 
@@ -179,7 +180,7 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
     const stock = point.source === "vendor" ? (source ?? sources.find(s => s.type === "vendor" && s.id === point.sourceId))?.maxCount : undefined;
     const scriptedEncounter = point.source === "fight" || (point.source === "npc" && !!(objective.summonQuest || objective.itemAction) &&
       objective.locations.some(p => p.sourceId === point.sourceId && p.zone === point.zone && p.x === point.x && p.y === point.y));
-    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter);
+    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill);
   }
   const shortlist = objective.locations.filter(point => eligible(point)).map(point => {
     if ((point.source !== "npc" && point.source !== "object") || (point.chance ?? 0) > 0) return point;

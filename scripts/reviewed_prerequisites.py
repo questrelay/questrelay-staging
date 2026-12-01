@@ -210,12 +210,13 @@ def apply(q, row):
         q["end"]["instruction"] = "Bring 20 Enriched Manna Biscuits and 50 gold for the feed."
     if qid in (8508, 8732):
         # https://www.wowhead.com/forever/item=23024/prepared-field-duty-papers
+        attacker = "Hive'Zora Abomination" if qid == 8508 else "Hive'Regal Hunter-Killer"
         for obj in q["objectives"]:
             if obj.get("target") == 23024:
                 obj.update(exchangeInput={"id": 21143, "perItem": 1},
                            itemAction="Prepare the Unsigned Field Duty Papers",
-                           instruction="Use the unsigned papers from your bags. Wait for the "
-                                       "Hive'Regal attack to end with the commander alive, then ask for a signature.",
+                           instruction=f"Use the unsigned papers from your bags. Help the troops defeat the {attacker}, "
+                                       "then ask the surviving commander for a signature.",
                            locations=[{**p, "source": "interact", "sourceId": q["end"]["id"]}
                                       for p in q["end"]["locations"]])
     for obj in q["objectives"]:

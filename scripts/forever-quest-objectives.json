@@ -273,6 +273,10 @@
   },
   "entities": {
     "item/10008": {"name": "White Bandit Mask", "itemLevel": 43, "requiredLevel": 38},
+    "item/10687": {"name": "Empty Vial Labeled #1", "itemLevel": 1, "auctionRestricted": true},
+    "item/10688": {"name": "Empty Vial Labeled #2", "itemLevel": 1, "auctionRestricted": true},
+    "item/10689": {"name": "Empty Vial Labeled #3", "itemLevel": 1, "auctionRestricted": true},
+    "item/10690": {"name": "Empty Vial Labeled #4", "itemLevel": 1, "auctionRestricted": true},
     "item/11135": {"name": "Greater Mystic Essence", "itemLevel": 35},
     "item/11511": {"name": "Cenarion Beacon", "itemLevel": 0, "auctionRestricted": true},
     "item/13459": {"name": "Greater Shadow Protection Potion", "itemLevel": 58, "requiredLevel": 48},

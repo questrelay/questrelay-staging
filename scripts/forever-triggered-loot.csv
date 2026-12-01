@@ -78,6 +78,7 @@ npc,name,kind,controller,description
 10836,Farmer Dalson,summon,quest_end_scripts/5059,
 10882,Arikara,summon,gameobject_scripts/16778,Sacred Fire of Life - Summon Arikara
 10996,Fallen Hero,summon,spell_template/17200,Call of the Hero
+11284,Dark Shade,summon,creature_ai_scripts/1047204,Scholomance Occultist - Update Entry to Dark Shade
 11714,Marosh the Devious,summon,quest_start_scripts/5713,One Shot One Kill: Sentinel Aynasha - Summon Marosh the Devious
 11886,Mercutio Filthgorger,summon,event_scripts/5759,Of Forgotten Memories - Summon Creature
 11887,Crypt Robber,summon,event_scripts/5759,Of Forgotten Memories - Summon Creature
@@ -93,9 +94,18 @@ npc,name,kind,controller,description
 12918,Chief Murgut,summon,event_scripts/6721,
 12940,Vorsha the Lasher,summon,generic_scripts/66413,Vorsha the Lasher: Muglash - Summon Creature Vorsha the Lasher
 13136,Hive'Ashi Drone,summon,spell_template/21327,Summon Hive'Ashi Drones
+13279,Discordant Surge,summon,creature_ai_scripts/851901,Blighted Surge - Update Entry to Discordant Surge
 13301,Hive'Ashi Ambusher,summon,gameobject_scripts/49376,Hive Ashi Pod - Summon Creature
+13740,Magra,summon,creature_ai_scripts/1224106,Spirit of Magra - Update Entry to Magra
+13741,Gelk,summon,creature_ai_scripts/1223903,Spirit of Gelk - Update Entry to Gelk
+13742,Kolk,summon,creature_ai_scripts/1224003,Spirit of Kolk - Update Entry to Kolk
 14435,Prince Thunderaan,summon,gossip_scripts/5675,Highlord Demitrian - Summon Prince Thunderaan
 14564,Terrordale Spirit,summon,spell_template/23208,Exorcise Spirits
+14603,Zapped Shore Strider,summon,creature_ai_scripts/535901,Shore Strider - Update Entry to Zapped Shore Strider
+14604,Zapped Land Walker,summon,creature_ai_scripts/535701,Land Walker - Update Entry to Zapped Land Walker
+14638,Zapped Wave Strider,summon,creature_ai_scripts/536101,Wave Strider - Update Entry to Zapped Wave Strider
+14639,Zapped Deep Strider,summon,creature_ai_scripts/536001,Deep Strider - Update Entry to Zapped Deep Strider
+14640,Zapped Cliff Giant,summon,creature_ai_scripts/535802,Cliff Giant - Update Entry to Zapped Cliff Giant
 14697,Lumbering Horror,summon,spell_template/28289,"(DND) Summon Crystal Minion, Ghoul Uncommon"
 14862,Emissary Roman'khan,summon,generic_scripts/920802,The Calling: Summon Creature Emissary Roman'khan
 15571,Maws,summon,event_scripts/9542,Place Arcanite Buoy: Summon Creature Maws

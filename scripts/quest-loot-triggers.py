@@ -24,11 +24,13 @@ def main():
     with sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True) as db:
         spawned = {npc for row in db.execute("SELECT id, id2, id3, id4, id5 FROM creature") for npc in row}
         summons = defaultdict(list)
-        # The script families share the VMaNGOS SCRIPT_COMMAND_TEMP_SUMMON_CREATURE layout.
+        # TEMP_SUMMON_CREATURE (10) and UPDATE_ENTRY (27) both name the
+        # resulting creature in datalong. A transformed form is no more an
+        # independently available farm than a summoned creature.
         for table, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%scripts'"):
             columns = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
             if {"id", "command", "datalong", "comments"} <= columns:
-                for script, npc, note in db.execute(f"SELECT id, datalong, comments FROM {table} WHERE command=10"):
+                for script, npc, note in db.execute(f"SELECT id, datalong, comments FROM {table} WHERE command IN (10, 27)"):
                     if npc in sources and npc not in spawned:
                         summons[npc].append((table, script, note))
         scripted = set(summons)

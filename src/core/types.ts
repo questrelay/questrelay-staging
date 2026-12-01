@@ -81,6 +81,8 @@ export interface Location {
   count?: number;
   /** Attributable outdoor spawn slots near this NPC waypoint. Raw sighting counts can include patrol positions. */
   lootSpawns?: number;
+  /** Reachable single-use chests, capped by shared spawn pools, and their matched outdoor respawn timer. */
+  chestRespawn?: { slots: number; seconds: number; pooled?: boolean };
   source?: string;
   sourceId?: number;
   /** Mean items per kill or gathering attempt when available. Stacks can exceed one. */
@@ -91,6 +93,8 @@ export interface Location {
   documentedLoot?: boolean;
   /** Unrated incidental object loot, unsuitable as a guaranteed quest pickup. */
   randomLoot?: boolean;
+  /** Minimum fishing rank for this mapped water when verified. */
+  fishingSkill?: number;
   /** Skinning rank required to harvest this camp's corpses. */
   skinningSkill?: number;
 }
@@ -140,6 +144,8 @@ export interface QuestObjective {
   /** This action needs one of these tools in the bags. */
   actionItems?: number[];
   consumesActionItem?: boolean;
+  /** One of each item is consumed for every summoned opponent. */
+  summonReagents?: number[];
   /** Rank needed to perform this objective in the quest's required profession. */
   requiredSkillValue?: number;
   /** Reusable quest item needed for this action. */
@@ -333,7 +339,7 @@ export interface Quest {
   /** A supplied courier item that the recipient takes on turn-in. */
   requiredParcel?: number;
   /** Guaranteed contents of a quest-given bundle needed by several hand-ins. */
-  suppliedBundle?: { id: number; item: number; count: number };
+  suppliedBundle?: { id: number; contents: { id: number; count: number }[] } | { id: number; item: number; count: number };
   sourceItem: number | null;
   /** Additional items that start the same quest, including alternatives to a giver. */
   alternateStarterItems?: number[];

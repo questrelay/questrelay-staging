@@ -7,6 +7,7 @@ import { GENERATED_QUEST_OVERRIDES } from "./foreverQuestOverrides.generated";
 // describe a quest item, so it cannot establish this purchase alternative.
 export const MARKET_CRAFTS: ReadonlyMap<number, string> = new Map([
   [2841, "Mining"], // Bronze Bar, made with Smelt Bronze (2659)
+  [12359, "Mining"], // Thorium Bar, made with Smelt Thorium (16153)
   [2868, "Blacksmithing"], // Patterned Bronze Bracers
   [3823, "Alchemy"],       // Lesser Invisibility Potion
   [3829, "Alchemy"],       // Frost Oil
@@ -20,7 +21,7 @@ export const MARKET_CRAFTS: ReadonlyMap<number, string> = new Map([
 
 // Unbound hand-in supplies with verified Forever item identities. Disenchanting
 // and vendor goods can be bought at auction even without a create-item spell.
-const MARKET_SUPPLIES = new Set([11135, 17028, 4600, 4470, 4471, 12360, 14344]);
+const MARKET_SUPPLIES = new Set([11135, 17028, 4600, 4470, 4471, 12360, 14344, 12238, 13422]);
 
 export function canShopForQuestItem(dataset: Dataset, itemId: number, hasSource: boolean): boolean {
   const item = dataset.items[itemId];

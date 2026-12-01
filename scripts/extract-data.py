@@ -32,10 +32,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from reviewed_loot import TITAN_RELIC_DELIVERIES, TITAN_RELIC_STARTERS, apply_reviewed_loot
+from loot_reference_aliases import is_reference_alias
 from object_loot import variable_loot_objects, material_locations, salve_tool, apply_reference_yields
 
 import forever_quest_requirements as reviewed
 import reviewed_events
+import reviewed_focus_items
 import reviewed_interactions
 import reviewed_instance_objectives
 import reviewed_recipient_names
@@ -312,6 +314,22 @@ def load_maps(con: sqlite3.Connection, maps_dir: Path) -> list[dict]:
     return maps
 
 
+# Questie represents Nat Pagle's four fishing waters with synthetic object IDs.
+# Stonescale Eel Swarm is a real type-25 fishing hole with loot table 17539.
+FISHING_MARKERS = {400006, 400007, 400008, 400009}
+EEL_SWARM = 180712
+
+
+def fishing_points(source: dict, points: list[dict]) -> list[dict]:
+    if source["type"] != "fishing" or source["id"] != EEL_SWARM:
+        return points
+    # These four coasts have both a mapped swarm and Forever catches. The
+    # fifth projection lands on the far edge of the Thousand Needles map.
+    # VMaNGOS skill_fishing_base_level supplies their ordinary zone minima.
+    ranks = {33: 130, 16: 205, 357: 205, 440: 205}
+    return [{**p, "fishingSkill": ranks[p["zone"]]} for p in points if p["zone"] in ranks]
+
+
 def load_spawns(con: sqlite3.Connection) -> tuple[dict, dict]:
     """Return representative {entity_type: {id: [locations]}} and zone centers."""
     spawn_rows = rows(con, "SELECT entity_type, entity_id, zone_id, x, y, z, sources FROM m_spawn")
@@ -427,6 +445,11 @@ def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], 
 def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: int | None = None) -> dict:
     key = (kind, entity_id)
     locations = spawns.get(key, [])
+    upstairs = kind == "npc" and entity_id == 3666
+    if upstairs:
+        # The outdoor mesh strands Wizbang on the upper floor of the Auberdine
+        # inn. Estimate the approach at the building XY; the stairs are indoors.
+        locations = [{k: v for k, v in p.items() if k != "z"} for p in locations]
     chosen = loc(locations, prefer_zone)
     return {
         "type": kind,
@@ -437,6 +460,7 @@ def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: 
         "x": chosen["x"] if chosen else None,
         "y": chosen["y"] if chosen else None,
         "locations": locations[:8],
+        **({"instruction": "Take the stairs to the upper floor of the Auberdine inn."} if upstairs else {}),
     }
 
 
@@ -824,7 +848,8 @@ def main() -> None:
             {"id": int(r["item_id"]), "count": int(r["count"] or 1), "choice": bool(r["choice"])}
         )
 
-    item_sources_raw = rows(con, "SELECT item_id, from_type, from_id, chance, sources FROM m_item_source")
+    item_sources_raw = [r for r in rows(con, "SELECT item_id, from_type, from_id, chance, sources FROM m_item_source")
+                        if not is_reference_alias(r)]
     variable_objects = variable_loot_objects(item_sources_raw, object_names, item_names)
     item_sources: dict[int, list[dict]] = defaultdict(list)
     for r in item_sources_raw:
@@ -837,6 +862,10 @@ def main() -> None:
         # Alliance flight master with neither a corpse nor a skinning table.
         if (r["item_id"], r["from_type"], r["from_id"], r["sources"]) == (11514, "npc", 12578, "questie_drops"):
             continue
+        # All 54 School of Tastyfish locations belong to tournament event 15.
+        # Ordinary routes have other eel swarms.
+        if (r["from_type"], r["item_id"], r["from_id"]) == ("object", 13422, 180248):
+            continue
         contributors = (r["sources"] or "").split(",")
         rate = float(r["chance"] or 0)
         # Contributor measurements count actual item quantities. Other sources
@@ -844,7 +873,10 @@ def main() -> None:
         # (e.g. 13.0 for Worn Dragonscale on Onyxia's Elite Guard).
         if rate > 1 and "contrib_measure" not in contributors:
             rate = 0
-        source = {"type": r["from_type"], "id": r["from_id"], "chance": rate}
+        kind = r["from_type"]
+        if kind == "object" and (r["from_id"] in FISHING_MARKERS or r["from_id"] == EEL_SWARM):
+            kind = "fishing"
+        source = {"type": kind, "id": r["from_id"], "chance": rate}
         if not source["chance"]:
             if source["type"] == "npc" and "collector" in contributors:
                 # The collector records item IDs against looted corpse GUIDs.
@@ -1021,8 +1053,8 @@ def main() -> None:
                     locs = [{**instance_entrances[encounter_area], "instanceEntrance": True}]
                 elif starter and not locs and src["chance"] > 0 and src["id"] in encounter_entrances:
                     locs = [encounter_entrances[src["id"]]]
-            elif kind == "object":
-                locs = spawns.get(("object", src["id"]), [])
+            elif kind in ("object", "fishing"):
+                locs = fishing_points(src, spawns.get(("object", src["id"]), []))
             elif kind == "vendor":
                 locs = spawns.get(("npc", src["id"]), [])
             else:
@@ -1594,6 +1626,7 @@ def main() -> None:
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
         salve_tool(q)
+        reviewed_focus_items.apply(q, r)
         quests.append(q)
         zone = q["zone"]
         if zone and zone in zones_raw and min_level <= qlevel <= 62:
@@ -2024,6 +2057,7 @@ def main() -> None:
     ))
     with (HERE / "forever-triggered-loot.csv").open(encoding="utf-8", newline="") as source:
         triggers = {int(row["npc"]): row["kind"] for row in csv.DictReader(source)}
+    triggers.update(dict.fromkeys(reviewed_summoned_loot.SCRIPTED_NPCS, "summon"))
     event_respawns = {npc for npc, kind in triggers.items() if kind == "event"}
     for npc in event_respawns:
         respawns.pop(npc, None)
@@ -2196,6 +2230,7 @@ def main() -> None:
                 item_ids.add(o["exchangeInput"]["id"])
                 npc_ids.update(p["sourceId"] for p in o["exchangeInput"].get("locations", []) if p.get("source") == "interact")
             item_ids.update(o.get("actionItems", []))
+            item_ids.update(o.get("summonReagents", []))
             if o.get("toolPickup") and o.get("requiredTool"):
                 item_ids.add(o["requiredTool"])
         if q.get("itemOnAccept"):
@@ -2218,7 +2253,7 @@ def main() -> None:
                 npc_ids.add(source["id"])
                 if source["type"] == "npc":
                     loot_npc_ids.add(source["id"])
-            elif source["type"] == "object":
+            elif source["type"] in ("object", "fishing"):
                 object_ids.add(source["id"])
     npc_ids.update(mob["creatureId"] for mob in mob_reputation)
     npc_ids.update(inn["id"] for inn in inns)
@@ -2285,6 +2320,17 @@ def main() -> None:
             locations.append(alt)
             loot_alternatives[nid].append({k: v for k, v in alt.items() if k != "lootSpawns"})
 
+    # A respawn is usable only at the same catalog waypoint, with a timer
+    # independently present in the Forever input. Other pins are left alone.
+    object_timers = dict(con.execute("SELECT entity_id,seconds FROM m_respawn WHERE entity_type='object' AND seconds>0"))
+    chest_camps = {}
+    with (HERE / "forever-object-camps.csv").open(encoding="utf-8", newline="") as source:
+        for camp in csv.DictReader(source):
+            oid, seconds = int(camp["object"]), float(camp["seconds"])
+            if object_timers.get(oid) == seconds:
+                key = (oid, int(camp["zone"]), float(camp["x"]), float(camp["y"]))
+                chest_camps[key] = {"slots": int(camp["slots"]), "seconds": seconds,
+                                    **({"pooled": True} if camp["pooled"] == "1" else {})}
     object_out = {}
     for oid in sorted(object_ids):
         o = objects.get(oid)
@@ -2298,6 +2344,11 @@ def main() -> None:
         }
         if oid in gathering_nodes:
             object_out[str(oid)]["gathering"] = gathering_nodes[oid]
+        else:
+            for index, point in enumerate(object_out[str(oid)]["locations"]):
+                camp = chest_camps.get((oid, point["zone"], point["x"], point["y"]))
+                if camp:
+                    object_out[str(oid)]["locations"][index] = {**point, "chestRespawn": camp}
     item_out = {}
     for iid in sorted(item_ids):
         it = items.get(iid)
@@ -2308,8 +2359,8 @@ def main() -> None:
         for source in sources:
             kind, source_id = source["type"], source["id"]
             # A container item and a world object can share the same numeric ID.
-            spawn_type = "npc" if kind == "vendor" else kind
-            entry = {**source, "locations": spawns.get((spawn_type, source_id), [])}
+            spawn_type = {"vendor": "npc", "fishing": "object"}.get(kind, kind)
+            entry = {**source, "locations": fishing_points(source, spawns.get((spawn_type, source_id), []))}
             if kind == "npc" and source_id in loot_alternatives:
                 entry["locations"] = entry["locations"] + loot_alternatives[source_id]
             entry["locations"] = material_locations(iid, entry["locations"])

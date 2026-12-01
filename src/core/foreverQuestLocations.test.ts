@@ -197,21 +197,83 @@ it("collects the druid trial items before using the shrine for either faction", 
   } finally { vi.unstubAllGlobals(); }
 });
 
-it("uses the named fishing waters for the three Darkshore catches when Fishing is selected", async () => {
+it("distinguishes trained fishers, an optional auction purchase and the Darkshore quest gates", async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try {
     const data = await loadDataset();
-    const request = { character: { name: "Tester", race: 4, class: 1, source: "addon" as const,
-      level: 22, xp: 0, zone: 148, professions: [], questLog: [], questsDone: [] },
-      preferences: { ...defaultPreferences(22), professions: [356] } };
-    const fisher = new PlannerQuestIndex(data, request);
-    const other = new PlannerQuestIndex(data, { ...request, preferences: { ...request.preferences, professions: [] } });
-    for (const [id, x, y] of [[1141, 35.71, 44.68], [1579, 35.71, 44.68], [1580, 50.7, 23.8]]) {
-      const q = data.questById.get(id)!;
-      expect(fisher.workObjectives(q, 22, "solo")?.[0].locations).toContainEqual({ source: "fishing", zone: 148, area: 148, x, y });
-      expect(other.workObjectives(q, 22, "solo")).toBeNull();
+    const settings = { ...defaultPreferences(23), professions: [356] };
+    for (const [race, cls] of [[4, 11], [3, 3], [1, 1]]) {
+      const character = { name: "Tester", race, class: cls, source: "addon" as const, level: 22, xp: 0,
+        zone: 148, x: 35.71, y: 44.68, professions: [], questLog: [], questsDone: [1579] };
+      const index = (skill: number, selected = true) => new PlannerQuestIndex(data, {
+        character: { ...character, professions: skill ? [{ id: 356, name: "Fishing", skill, max: 75 }] : [] },
+        preferences: { ...settings, professions: selected ? [356] : [] },
+      });
+      for (const [id, x, y] of [[1141, 35.71, 44.68], [1579, 35.71, 44.68], [1580, 50.7, 23.8]]) {
+        const q = data.questById.get(id)!;
+        expect(index(30).workObjectives(q, 22, "solo")?.[0].locations).toContainEqual({ source: "fishing", zone: 148, area: 148, x, y });
+        for (const untrained of [index(0), index(30, false)]) {
+          const work = untrained.workObjectives(q, 22, "solo");
+          if (id === 1141) expect(work?.[0].locations).toEqual([]); // Tradeable grouper can be bought.
+          else expect(work).toBeNull();
+        }
+      }
+      const chain = [1579, 1580].map(id => data.questById.get(id)!);
+      const chainWorld = { ...data, quests: chain, questById: new Map(chain.map(q => [q.id, q])), children: new Map(), dungeons: [], repeatables: [] };
+      const chainRequest = (skill: number) => ({ preferences: { ...settings, targetLevel: 14 }, character: {
+        ...character, level: 12, questsDone: [], professions: [{ id: 356, name: "Fishing", skill, max: 75 }],
+      } });
+      const novice = await planRoute(chainWorld, chainRequest(29));
+      expect(novice.steps.some(s => s.questId === 1579 || s.questId === 1580)).toBe(false);
+      const qualified = await planRoute(chainWorld, chainRequest(30));
+      const turnIn = qualified.steps.findIndex(s => s.kind === "turnin" && s.questId === 1579);
+      expect(turnIn).toBeGreaterThan(-1);
+      expect(qualified.steps[turnIn].detail).toMatch(/upper floor of the Auberdine inn/i);
+      expect(qualified.steps.findIndex(s => s.kind === "accept" && s.questId === 1580)).toBeGreaterThan(turnIn);
+      expect(qualified.steps.find(s => s.kind === "collect" && s.questId === 1580)?.detail).toMatch(/fishing pole/i);
+
+      const q = data.questById.get(1141)!;
+      const world = { ...data, quests: [q], questById: new Map([[q.id, q]]), children: new Map(), dungeons: [], repeatables: [] };
+      const route = await planRoute(world, { character: { ...character, questLog: [{ questId: q.id, title: q.name }] },
+        preferences: settings });
+      expect(route.steps.some(s => s.questId === q.id && s.shoppingItem?.id === 12238)).toBe(true);
+      const supplied = await planRoute(world, { character: { ...character, bagItems: { 12238: 6 },
+        questLog: [{ questId: q.id, title: q.name }] }, preferences: settings });
+      expect(supplied.steps.filter(s => s.questId === q.id).map(s => s.kind)).toEqual(["turnin"]);
+      const trained = await planRoute(world, { character: { ...character, professions: [{ id: 356, name: "Fishing", skill: 1, max: 75 }],
+        questLog: [{ questId: q.id, title: q.name }] }, preferences: settings });
+      expect(trained.steps.find(s => s.questId === q.id && s.kind === "collect")?.detail).toMatch(/fishing pole/i);
     }
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("uses fishing directions for Nat Pagle and Stonescale Eels, preserving skill and inventory alternatives", async () => {
+  vi.stubGlobal("fetch", fetchForeverFixture);
+  try {
+    const data = await loadDataset();
+    const nat = data.questById.get(6607)!;
+    for (const [race, cls] of [[4, 11], [6, 7]]) {
+      const character = { name: "Angler", race, class: cls, source: "addon" as const,
+        level: 45, xp: 0, zone: 15, professions: [{ id: 356, name: "Fishing", skill: 225, max: 225 }], questLog: [], questsDone: [] };
+      const preferences = { ...defaultPreferences(46), professions: [356] };
+      const world = { ...data, quests: [nat], questById: new Map([[6607, nat]]), children: new Map(), dungeons: [], repeatables: [] };
+      const route = await planRoute(world, { character, preferences });
+      const catches = route.steps.filter(s => s.questId === 6607 && s.kind === "collect");
+      expect(catches).toHaveLength(4);
+      expect(catches.map(s => s.zone).sort()).toEqual([357, 8, 405, 33].sort());
+      expect(catches.every(s => /fishing pole/i.test(s.detail ?? ""))).toBe(true);
+      expect(route.steps.some(s => s.kind === "turnin" && s.questId === 6607)).toBe(true);
+    }
+    expect(data.items[13422].sources.map(s => [s.type, s.id])).toEqual([["fishing", 180712]]);
+    const writ = data.questById.get(9204)!;
+    const req = { name: "Angler", race: 6, class: 7, source: "addon" as const,
+      level: 60, xp: 0, zone: 33, questLog: [], questsDone: [] };
+    for (const skill of [0, 129, 130, 205]) {
+      const fishing = new PlannerQuestIndex(data, { character: { ...req, professions: [{ id: 356, name: "Fishing", skill, max: 300 }] },
+        preferences: { ...defaultPreferences(60), professions: [356] } });
+      const catches = fishing.workObjectives(writ, 60, "solo")?.find(o => o.target === 13422)?.locations ?? [];
+      expect([...new Set(catches.map(p => p.zone))].sort()).toEqual((skill < 130 ? [] : skill < 205 ? [33] : [16, 33, 357, 440]).sort());
+    }
+    expect(data.items[1017].sources.some(s => s.id === 180685)).toBe(false);
+  } finally { vi.unstubAllGlobals(); }
 });

@@ -9,6 +9,53 @@ import { catalogCases } from "./catalog-route-cases.mjs";
 
 const arg = name => process.argv.find(value => value.startsWith("--" + name + "="))?.split("=").slice(1).join("=");
 const ids = arg("ids") ? new Set(arg("ids").split(",").map(Number)) : undefined;
+const unitDrops = JSON.parse(await readFile(new URL("../src/core/questUnitDrops.json", import.meta.url)));
+const waitBands = new Map();
+
+// Independent check of E[waits] = sum over k >= 1 of P(the first k camps didn't
+// supply enough items). Bound any unsummed tail by its chance times the mean
+// wait for a fresh target. This uses binomial tails, independent of the planner's
+// per-wave recursion. The mean alone bounds the first drop for unknown stacks.
+function waitBand(amount, yieldPerKill, slots, single) {
+  const key = [amount, yieldPerKill, slots, single].join("/");
+  if (waitBands.has(key)) return waitBands.get(key);
+  const mean = amount / yieldPerKill;
+  let lower = Math.max(0, mean / slots - 1), upper = Infinity;
+  if (single && yieldPerKill === 1) lower = upper = Math.floor((amount - 1) / slots);
+  else if (0 < yieldPerKill && yieldPerKill < 1) {
+    const logMiss = Math.log1p(-yieldPerKill), misses = Math.exp(slots * logMiss);
+    const first = misses / -Math.expm1(slots * logMiss);
+    lower = Math.max(lower, first);
+    if (single && amount === 1) lower = upper = first;
+    else if (single && slots === 1) lower = upper = mean - 1;
+    else if (single) {
+      upper = (mean - 1) / slots;
+      let sum = 0;
+      for (let wave = 1; wave <= 40; wave++) {
+        const pulls = wave * slots;
+        let tail = 1;
+        if (pulls >= amount) {
+          let log = pulls * logMiss;
+          tail = Math.exp(log);
+          for (let j = 1; j < amount; j++) {
+            log += Math.log((pulls - j + 1) / j) + Math.log(yieldPerKill) - logMiss;
+            tail += Math.exp(log);
+          }
+          tail = Math.min(1, tail);
+        }
+        sum += tail;
+        if (tail < 1e-10 || wave === 40) {
+          lower = Math.max(lower, sum);
+          upper = Math.min(upper, sum + tail * upper);
+          break;
+        }
+      }
+    }
+  }
+  const band = { lower, upper };
+  waitBands.set(key, band);
+  return band;
+}
 const server = await createServer({ configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
   server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", optimizeDeps: { noDiscovery: true } });
 const originalFetch = globalThis.fetch;
@@ -26,17 +73,22 @@ try {
   const outcomes = {}, reviews = new Map(), objectReviews = new Map(), violations = [], ledger = new Map();
   const samePoint = (a, b) => a.zone === b.zone && a.x === b.x && a.y === b.y;
   const summary = { routes: 0, changedSource: 0, routesByFaction: {}, outcomes };
-  function farm(point) {
+  function farm(point, item) {
     const npc = data.npcs[point.sourceId];
     const waypoint = npc?.locations.find(p => samePoint(p, point));
     const rare = npc?.rank >= 2 && npc.rank <= 4;
     return { point, name: npc?.name, rare, slots: rare ? 1 : waypoint?.lootSpawns, timer: npc?.respawnSeconds,
-      yield: point.chance || undefined };
+      yield: point.chance || undefined, single: !point.skinningSkill && (unitDrops[item]?.includes(point.sourceId) ?? false) };
   }
   function scarce(f, farms, amount) {
     if (amount <= (f.yield ?? 0)) return false;
     if (f.rare || !f.slots || f.slots === 1) return true;
-    return amount > f.slots * (f.yield ?? 0.35) && farms.some(other =>
+    // Two different NPCs can supply the same item in the same zone. Probe the
+    // weaker initial wave even if the mean quantity appears to fit in it.
+    if (f.yield > 0 && f.yield < 1 && farms.some(other => other.point.zone === f.point.zone &&
+      other.point.sourceId !== f.point.sourceId && other.slots * other.yield > f.slots * f.yield)) return true;
+    const canExhaust = amount > f.slots * (f.yield ?? 0.35) || (f.yield > 0 && f.yield < 1);
+    return canExhaust && farms.some(other =>
       other.point.sourceId === f.point.sourceId && other.point.zone === f.point.zone && other.slots >= f.slots * 2);
   }
 
@@ -45,13 +97,12 @@ try {
   // full respawn after each wave. Only flag improvements with a measured yield and
   // enough population/timer evidence on both sides, at an actual route decision.
   function fasterCamp(origin, selected, farms, amount, level, questLevel) {
-    const kills = amount / selected.yield;
-    const waitLowerBound = Math.max(0, kills / selected.slots - 1) * selected.timer / 60;
+    const waitLowerBound = waitBand(amount, selected.yield, selected.slots, selected.single).lower * selected.timer / 60;
     let better = null;
     for (const alt of farms) {
       if (alt.point.zone !== origin.zone || !alt.slots || !alt.yield || alt.rare || samePoint(alt.point, selected.point)) continue;
-      const attempts = Math.ceil(amount / alt.yield), waves = Math.ceil(attempts / alt.slots) - 1;
-      if (waves && !alt.timer) continue;
+      const attempts = Math.ceil(amount / alt.yield), waves = waitBand(amount, alt.yield, alt.slots, alt.single).upper;
+      if (!Number.isFinite(waves) || (waves && !alt.timer)) continue;
       const fight = 8 + Math.max(0, combatNpcLevel(data, alt.point.sourceId, questLevel) - level);
       const work = attempts * (fight + 12) / 60 + waves * (alt.timer ?? 0) / 60;
       if (work >= (better?.minutes ?? waitLowerBound)) continue;
@@ -130,7 +181,7 @@ try {
     }
     // This timestamp also includes travel, so completing even sooner than the
     // minimum respawn budget would reveal an omitted wait in the emitted route.
-    const wait = Math.max(0, objective.amount / selected.yield / selected.slots - 1) * selected.timer / 60;
+    const wait = waitBand(objective.amount, selected.yield, selected.slots, selected.single).lower * selected.timer / 60;
     if (guide.steps[index].time + 0.51 < wait) {
       count("recorded wait missing from step time");
       violations.push({ ...evidence, level, group, wait, elapsed: guide.steps[index].time });
@@ -168,7 +219,7 @@ try {
           // outdoor source. Reuse the solo probe when it has identical alternatives.
           if (group && solo === options.length) continue;
           solo = options.length;
-          const farms = options.filter(p => p.source === "npc").map(farm);
+          const farms = options.filter(p => p.source === "npc").map(p => farm(p, objective.target));
           if (!farms.length) continue;
           withNpc.add(key);
           for (const origin of farms) {

@@ -24,12 +24,22 @@ def salve_tool(quest):
 
 
 def apply_reference_yields(item_sources, npcs):
-    # VMaNGOS object loot 2953, group 1: Crude Scope has 10%; Copper
-    # Modulator and the other two unweighted entries share the remaining 90%.
+    # Both Boxes of Assorted Parts use identical VMaNGOS tables (2953, 2955).
+    # The unweighted entries in groups 1 and 2 share the remainder after the
+    # 10% Crude Scope or 6% Standard Scope roll. Three entries award 1-2 units.
+    for item, imported, average in (
+        (4359, 0, .30 * 1.5), (4361, 0, .30), (4363, 0, .30), (4405, .10, .10),
+        (4371, 0, .94 / 3), (4377, 0, .94 / 3 * 1.5), (4382, 0, .94 / 3), (4406, .06, .06),
+        (4364, 1, 1.5),
+    ):
+        for source in item_sources[item]:
+            if source["type"] == "object" and source["id"] in (19019, 19020) and source["chance"] == imported:
+                source["chance"] = average
+                source.pop("randomLoot", None)
+
     # Felwood object loot and references 12010/12012/12013/12014 give 1-3
     # Fel Creep 50% of the time with condition 80 (Felwood + beacon).
     for item, ids, average in (
-        (4363, {19019}, 0.30),
         (11514, {142141, 142145, 176587, 176636, 176637, 176638, 176639, 176640, 176641, 176642}, 1.0),
     ):
         for source in item_sources[item]:
