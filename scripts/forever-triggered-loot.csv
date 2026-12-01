@@ -1,0 +1,116 @@
+npc,name,kind,controller,description
+583,Defias Ambusher,summon,creature_ai_scripts/591701,Clara Charles - Summon Creature Defias Ambusher
+756,Skullsplitter Panther,summon,spell_template/3621,Skullsplitter Pet
+775,Kurzen's Agent,summon,creature_movement_scripts/224323,Private Thorsen - Summon Creature Kurzen's Agent
+1755,Marzon the Silent Blade,summon,creature_movement_scripts/175407,The Attack: Summon Creature Marzon the Silent Blade
+1840,Grand Inquisitor Isillien,summon,creature_movement_scripts/184232,In Dreams: Spawn Grand Inquisitor Isillien
+1983,Nightlash,summon,creature_ai_scripts/177202,Rot Hide Gladerunner - Summon Creature Nightlash
+2044,Forlorn Spirit,summon,event_scripts/264,Marshal Haggard's Chest: Summon Forlorn Spirit
+2060,Councilman Smithers,summon,quest_start_scripts/452,Pyrewood Ambush: Deathstalker Faerleia - Summon Councilman Smithers
+2061,Councilman Thatcher,summon,generic_scripts/45201,Pyrewood Ambush: Councilman Smithers - Summon Councilman Thatcher
+2062,Councilman Hendricks,summon,creature_ai_scripts/206102,Pyrewood Ambush: Councilman Thatcher - Summon Councilman Hendricks
+2063,Councilman Wilhelm,summon,creature_ai_scripts/206402,Pyrewood Ambush: Councilman Hartin - Summon Councilman Wilhelm
+2064,Councilman Hartin,summon,generic_scripts/45202,Pyrewood Ambush: Summon Councilman Hartin
+2065,Councilman Cooper,summon,creature_ai_scripts/206802,Pyrewood Ambush: Lord Mayor Morrison - Summon Councilman Cooper
+2066,Councilman Higarth,summon,creature_ai_scripts/206402,Pyrewood Ambush: Councilman Hartin - Summon Councilman Higarth
+2067,Councilman Brunswick,summon,creature_ai_scripts/206802,Pyrewood Ambush: Lord Mayor Morrison - Summon Councilman Brunswick
+2068,Lord Mayor Morrison,summon,generic_scripts/45203,Pyrewood Ambush: Summon Lord Mayor Morrison
+2434,Shadowy Assassin,summon,creature_movement_scripts/243501,Summon Creature Shadowy Assassin
+2624,Gazban,summon,event_scripts/364,Summon Gazban From Altar of the Tides
+2673,Target Dummy,summon,spell_template/4071,Target Dummy
+2707,Shadra,summon,event_scripts/2648,
+2755,Myzrael,summon,event_scripts/420,Summoning the Princess: Summon Creature Myzrael
+2763,Thenan,summon,quest_end_scripts/652,
+2794,Summoned Guardian,summon,event_scripts/413,Runed Pedestal: Summon Creature Summoned Guardian
+2919,Fam'retor Guardian,summon,quest_start_scripts/778,
+2937,Dagun the Ravenous,summon,event_scripts/452,Enchanted Sea Kelp - Summon Creature Dagun the Ravenous
+3257,Ishamuhale,summon,event_scripts/2998,
+3395,Verog the Dervish,summon,creature_ai_scripts/327402,Kolkar Pack Runner - Summon Creature Verog the Dervish
+3475,Echeyakee,summon,event_scripts/2980,
+3619,Ghost Saber,summon,spell_template/5968,Summon Ghost Saber
+4263,Deepmoss Hatchling,summon,spell_template/6629,Summon Deepmoss Baby
+4264,Deepmoss Matriarch,summon,spell_template/6536,Summon Deepmoss Matriarch
+4504,Frostmaw,summon,event_scripts/727,Frostmaw: Summon Creature Frostmaw
+5044,Theramore Skirmisher,summon,creature_movement_scripts/4983012,Questioning Reethe: Summon Theramore Skirmisher 1
+5045,Private Hallan,summon,creature_movement_scripts/4983012,Questioning Reethe: Summon Private Hallan
+5046,Lieutenant Caldwell,summon,creature_movement_scripts/4983012,Questioning Reethe: Summon Lieutenant Caldwell
+5402,Khan Hratha,summon,event_scripts/1033,
+5723,Warug's Target Dummy,summon,quest_end_scripts/1371,Warug - Summon Creature
+6013,Wayward Buzzard,summon,quest_end_scripts/705,Pearl Diving: Rigglefuzz - Summon Creature Wayward Buzzard
+6069,Maraudine Khan Guard,summon,event_scripts/1033,
+6070,Maraudine Khan Advisor,summon,event_scripts/1033,
+6239,Cyclonian,summon,event_scripts/1370,
+6388,Zanzil Skeleton,summon,spell_template/8834,Ward of Zanzil Effect
+6866,Defias Bodyguard,summon,creature_ai_scripts/684602,Defias Dockmaster - Summon Creature Defias Bodyguard
+6911,Minion of Sethir,summon,creature_ai_scripts/690901,Sethir the Ancient - Summon Creature Minion of Sethir
+7167,Polly,summon,event_scripts/2153,Summon Polly for quest 2381
+7168, Polly,summon,spell_template/9998,Summon Polly Jr.
+7360,Dun Garok Soldier,summon,creature_ai_scripts/230503,Foreman Bonds - Summon Creature Dun Garok Soldier
+7664,Razelikh the Defiler,summon,event_scripts/3301,
+7734,Ilifar,summon,spell_template/10865,Call of Ilifar
+7735,Felcular,summon,spell_template/10867,Call of Felcular
+7803,Scorpid Duneburrower,summon,creature_movement_scripts/778423,Rescue OOX-17/TN!: Summon Scorpid Duneburrower 1
+7805,Wastewander Scofflaw,summon,creature_movement_scripts/778441,Rescue OOX-17/TN!: Summon Wastewander Scofflaw 1
+7808,Marauding Owlbeast,summon,creature_movement_scripts/780627,Rescue OOX-09/HL!: Homing Robot OOX-09/HL - Summon Marauding Owl 1
+7809,Vilebranch Ambusher,summon,creature_movement_scripts/780644,Rescue OOX-09/HL!: Homing Robot OOX-09/HL - Vilebranch Ambusher 1
+7848,Lurking Feral Scar,summon,creature_movement_scripts/780712,Rescue OOX-22/FE!: Summon Lurking Feral Scar 1
+7899,Treasure Hunting Pirate,summon,spell_template/11463,Summon Treasure Hunting Pirate
+7901,Treasure Hunting Swashbuckler,summon,spell_template/11487,Summon Treasure Hunting Swashbuckler
+7902,Treasure Hunting Buccaneer,summon,spell_template/11485,Summon Treasure Hunting Bucanneer
+8017,Sen'jin Guardian,summon,spell_template/11755,Summon Sen'jin Guardian
+8055,Thelsamar Mountaineer,summon,spell_template/11823,Summon Thelsamar Mountaineer
+8075,Edana Hatetalon,summon,event_scripts/3973,
+8337,Dark Iron Steelshifter,summon,spell_template/12168,Dark Iron Steelshifter Surprise
+8338,Dark Iron Marksman,summon,creature_movement_scripts/828474,Suntara Stones: Summon Creature Dark Iron Marksman
+8578,Magus Rimtori,summon,event_scripts/3241,
+9456,Warlord Krom'zar,summon,generic_scripts/402102,Counterattack 20 Kills: Summon Warlord Krom'zar
+9461,Frenzied Black Drake,summon,gossip_scripts/4023,Summon Frenzied Black Drake
+9477,Cloned Ooze,summon,spell_template/14146,Clone
+9523,Kolkar Stormseer,summon,generic_scripts/402102,Counterattack 20 Kills: Summon Kolkar Stormseer
+9524,Kolkar Invader,summon,generic_scripts/402102,Counterattack 20 Kills: Summon Kolkar Invader
+9684,Lar'korwi,summon,event_scripts/3981,The Bait for Lar'korwi: Summon Creature
+10040,Gorishi Hive Guard,summon,event_scripts/4338,
+10041,Gorishi Hive Queen,summon,event_scripts/4338,
+10373,Xabraxxis,summon,event_scripts/3938,The Blackwood Corrupted: Summon Creature Xabraxxis
+10717,Temporal Parasite,summon,spell_template/16613,Displacing Temporal Rift
+10737,Shy-Rotam,summon,event_scripts/4975,
+10741,Sian-Rotam,summon,creature_ai_scripts/1073704,Shy-Rotam - Summon Creature Sian-Rotam
+10836,Farmer Dalson,summon,quest_end_scripts/5059,
+10882,Arikara,summon,gameobject_scripts/16778,Sacred Fire of Life - Summon Arikara
+10996,Fallen Hero,summon,spell_template/17200,Call of the Hero
+11714,Marosh the Devious,summon,quest_start_scripts/5713,One Shot One Kill: Sentinel Aynasha - Summon Marosh the Devious
+11886,Mercutio Filthgorger,summon,event_scripts/5759,Of Forgotten Memories - Summon Creature
+11887,Crypt Robber,summon,event_scripts/5759,Of Forgotten Memories - Summon Creature
+11937,Demon Portal Guardian,summon,gameobject_scripts/30899,Demon Portal - Summon Demon Portal Guardian
+12126,Lord Tirion Fordring,summon,generic_scripts/6607,In Dreams: Spawn Lord Tirion Fordring
+12128,Crimson Elite,summon,creature_movement_scripts/184232,In Dreams: Spawn Additional Crimson Elite 1
+12138,Lunaclaw,summon,event_scripts/5991,Cenarion Moondust: Summon Creature Lunaclaw
+12140,Guardian of Elune,summon,creature_movement_scripts/1030061,Guardian of Elune - Summon Creature Guardian of Elune
+12261,Infected Mossflayer,summon,spell_template/19368,Summon Infected Mossflayer
+12321,Stormscale Toxicologist,summon,event_scripts/6138,
+12339,Demetria,summon,quest_start_scripts/6148,"The Scarlet Oracle, Demetria - Summon Demetria"
+12369,Lord Kragaru,summon,gameobject_scripts/12609,Player - Summon Creature Lord Kragaru
+12918,Chief Murgut,summon,event_scripts/6721,
+12940,Vorsha the Lasher,summon,generic_scripts/66413,Vorsha the Lasher: Muglash - Summon Creature Vorsha the Lasher
+13136,Hive'Ashi Drone,summon,spell_template/21327,Summon Hive'Ashi Drones
+13301,Hive'Ashi Ambusher,summon,gameobject_scripts/49376,Hive Ashi Pod - Summon Creature
+14435,Prince Thunderaan,summon,gossip_scripts/5675,Highlord Demitrian - Summon Prince Thunderaan
+14564,Terrordale Spirit,summon,spell_template/23208,Exorcise Spirits
+14697,Lumbering Horror,summon,spell_template/28289,"(DND) Summon Crystal Minion, Ghoul Uncommon"
+14862,Emissary Roman'khan,summon,generic_scripts/920802,The Calling: Summon Creature Emissary Roman'khan
+15571,Maws,summon,event_scripts/9542,Place Arcanite Buoy: Summon Creature Maws
+16141,Ghoul Berserker,summon,spell_template/28179,"(DND) Summon Crystal Minion, Ghoul"
+16143,Shadow of Doom,summon,spell_template/27894,"Kill Summoner, Summon Boss"
+16298,Spectral Soldier,summon,spell_template/28175,"(DND) Summon Crystal Minion, Ghost"
+16299,Skeletal Shocktrooper,summon,spell_template/28177,"(DND) Summon Crystal Minion, Skeleton"
+16379,Spirit of the Damned,summon,spell_template/28290,"(DND) Summon Crystal Minion, Ghost Uncommon"
+16380,Bone Witch,summon,spell_template/28291,"(DND) Summon Crystal Minion, Skeleton Uncommon"
+14454,The Windreaver,event,game_event/73,Elemental Invasion: The Windreaver (Silithus)
+14457,Princess Tempestria,event,game_event/75,Elemental Invasion: Princess Tempestria (Winterspring)
+14461,Baron Charr,event,game_event/72,Elemental Invasion: Baron Charr (Un'goro Crater)
+14464,Avalanchion,event,game_event/74,Elemental Invasion: Avalanchion (Azshara)
+14887,Ysondre,event,game_event/66,Dragons of Nightmare Spawn
+14888,Lethon,event,game_event/66,Dragons of Nightmare Spawn
+14889,Emeriss,event,game_event/66,Dragons of Nightmare Spawn
+14890,Taerar,event,game_event/66,Dragons of Nightmare Spawn
+16383,Flameshocker,event,scourge_invasion.cpp/PallidHorrorAI,Summoned in Stormwind or Undercity during the Scourge Invasion

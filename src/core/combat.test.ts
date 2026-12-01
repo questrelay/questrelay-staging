@@ -41,6 +41,18 @@ it("checks combat objectives without treating conversations or spell IDs as enem
   expect(allowed("spell")).toBe(true);
 });
 
+it("allows loot from a scripted NPC only at the documented encounter for that objective", () => {
+  for (const condition of [{ requiresSummon: true }, { eventControlledRespawn: true }]) {
+    const point = item.locations[0];
+    const source = { type: "npc", id: 1, chance: 0.5, locations: [spawn] };
+    const data = { ...dataset, npcs: { ...dataset.npcs, 1: { ...dataset.npcs[1], ...condition } },
+      items: { 10: { ...dataset.items[10], sources: [source] } } };
+    expect(eligibleItemLocations(data, item, 60, "solo", 45, 1, [])).toEqual([]);
+    const encounter = { ...item, locations: [{ ...point, source: "fight" }] };
+    expect(eligibleItemLocations(data, encounter, 60, "solo", 45, 1, [])).toEqual(encounter.locations);
+  }
+});
+
 it("routes to an accessible vendor when the only shortlisted drop is too dangerous", () => {
   const locations = eligibleItemLocations(dataset, item, 46, "solo", 45, 1, []);
   expect(locations).toEqual([{ ...vendor, source: "vendor", sourceId: 4, chance: 0 }]);

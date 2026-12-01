@@ -99,7 +99,9 @@ export function buildReputationCamps(dataset: Dataset, mobs: readonly MobReputat
   for (const mob of mobs) {
     if (!mob.outdoor) continue;
     // A normal outdoor timer would make unmeasured rare spawns and world bosses look farmable.
-    const rank = dataset.npcs?.[mob.creatureId]?.rank ?? 0;
+    const npc = dataset.npcs?.[mob.creatureId];
+    if (npc?.requiresSummon || npc?.eventControlledRespawn) continue;
+    const rank = npc?.rank ?? 0;
     if (rank >= 2 && rank <= 4 && !(mob.respawnSeconds != null && mob.respawnSeconds > 0)) continue;
     const seen = new Set<string>();
     for (const loc of mob.spawnPoints ?? mob.locations) {

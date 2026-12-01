@@ -1,4 +1,5 @@
 import type { CharacterProfile, Guide, GuideStep } from "./types";
+import savedSites from "./savedLootWaypoints.json";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -11,33 +12,37 @@ export function isStoredProfile(value: unknown): value is CharacterProfile {
     && Array.isArray(value.professions) && (value.source === "addon" || value.source === "manual");
 }
 
-const stripMinerCamp = { zone: 33, x: 41.55, y: 43.48, z: 40 };
-function atVerifonix(point: Pick<GuideStep, "zone" | "x" | "y"> | undefined): boolean {
-  return point?.zone === 33 && point.x === 36.41 && point.y === 55.94;
-}
+const savedLootSites = new Map(savedSites.flatMap(site => site.quests.map(id => [id, site] as const)));
 
-function repairCrystalWaypoint(steps: GuideStep[]): GuideStep[] {
+function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
   let repaired: GuideStep[] | undefined;
   for (const [i, step] of steps.entries()) {
-    if (step.kind !== "collect" || step.questId !== 600 || !atVerifonix(step)
-      || step.detail !== "Loot from Verifonix · Quest: Venture Company Mining" || (step.objectiveRefs?.length ?? 0) > 1) continue;
+    if (step.kind !== "collect" || !step.questId || (step.objectiveRefs?.length ?? 0) > 1) continue;
+    const site = savedLootSites.get(step.questId);
+    if (!site || typeof step.detail !== "string" || !step.detail.startsWith(`Loot from ${site.oldNpc} · Quest: `) ||
+      (site.minItems && Number(step.title.match(/×(\d+)$/)?.[1] ?? 0) < site.minItems)) continue;
+    const atOldPin = (point: Pick<GuideStep, "zone" | "x" | "y"> | undefined) =>
+      point?.zone === site.zone && point.x === site.oldX && point.y === site.oldY;
+    if (!atOldPin(step)) continue;
+    const destination = { zone: site.zone, x: site.x, y: site.y, z: site.z };
     repaired ??= steps.slice();
-    repaired[i] = { ...step, ...stripMinerCamp, detail: "Loot from Venture Co. Strip Miner · Quest: Venture Company Mining", walkPath: undefined };
+    repaired[i] = { ...repaired[i], ...destination, detail: step.detail.replace(`Loot from ${site.oldNpc}`, `Loot from ${site.npc}`),
+      ...(site.minCombatLevel && { minCombatLevel: Math.max(site.minCombatLevel, step.minCombatLevel ?? 0) }), walkPath: undefined };
     // A separate travel card can own the pin, or a flight can own just the walk after landing.
     const before = repaired[i - 1];
     if (before) {
-      const movedPin = before.kind === "travel" && atVerifonix(before);
-      const movedDestination = atVerifonix(before.journeyDestination);
+      const movedPin = before.kind === "travel" && atOldPin(before);
+      const movedDestination = atOldPin(before.journeyDestination);
       if (movedPin || movedDestination || (!before.journeyDestination && before.arrivalPath)) {
         repaired[i - 1] = { ...before, arrivalPath: undefined,
-          ...(movedPin && { ...stripMinerCamp, walkPath: undefined }),
-          ...(movedDestination && { journeyDestination: stripMinerCamp }) };
-        if ((movedPin || movedDestination) && atVerifonix(step.walkFrom)) repaired[i].walkFrom = stripMinerCamp;
+          ...(movedPin && { ...destination, walkPath: undefined }),
+          ...(movedDestination && { journeyDestination: destination }) };
+        if ((movedPin || movedDestination) && atOldPin(step.walkFrom)) repaired[i].walkFrom = destination;
       }
     }
     const after = repaired[i + 1];
-    if (after && (!after.walkFrom || atVerifonix(after.walkFrom))) {
-      repaired[i + 1] = { ...after, walkPath: undefined, walkFrom: after.walkFrom && stripMinerCamp };
+    if (after && (!after.walkFrom || atOldPin(after.walkFrom))) {
+      repaired[i + 1] = { ...after, walkPath: undefined, walkFrom: after.walkFrom && destination };
     }
   }
   return repaired ?? steps;
@@ -63,6 +68,6 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
       && typeof step.id === "string" && typeof step.kind === "string" && typeof step.title === "string"
       && Number.isInteger(step.zone) && typeof step.zoneName === "string")) return null;
   const guide = { ...value, format: "questrelay" } as Guide;
-  guide.steps = repairCrystalWaypoint(guide.steps);
+  guide.steps = repairLootWaypoints(guide.steps);
   return guide;
 }

@@ -114,9 +114,11 @@ export function itemHasKnownSources(dataset: Dataset, objective: QuestObjective)
 }
 
 export function canLootNpc(dataset: Dataset, id: number | null | undefined, level: number, mode: CombatMode, questLevel: number,
-  race: number, reputations?: readonly ReputationState[]): boolean {
+  race: number, reputations?: readonly ReputationState[], scriptedEncounter = false): boolean {
   if (id != null && ENGINEERING_SUMMONS.has(id)) return false;
-  const peace = id == null ? undefined : dataset.npcs[id]?.forcedPeace;
+  const npc = id == null ? undefined : dataset.npcs[id];
+  if (!scriptedEncounter && (npc?.requiresSummon || npc?.eventControlledRespawn)) return false;
+  const peace = npc?.forcedPeace;
   if (peace && raceMaskIncludes(peace[1], race)) {
     const standing = reputations?.find(rep => rep.id === peace[0]);
     // Forced peace blocks declaring war, except at Hated. Honor an explicit
@@ -128,13 +130,13 @@ export function canLootNpc(dataset: Dataset, id: number | null | undefined, leve
 
 function usableItemSource(dataset: Dataset, source: string | undefined, id: number | undefined, stock: number | undefined,
   amount: number, level: number, mode: CombatMode, questLevel: number, race: number, reputations?: readonly ReputationState[],
-  professions?: readonly ProfessionState[]): boolean {
+  professions?: readonly ProfessionState[], scriptedEncounter = false): boolean {
   if (source === "vendor") {
     const faction = raceInfo(dataset, race)?.faction[0];
     return Boolean(id != null && faction && dataset.npcs[id]?.friendly?.includes(faction)) && (stock == null || stock >= amount);
   }
   if (source === "npc" || source === "fight") {
-    return canLootNpc(dataset, id, level, mode, questLevel, race, reputations);
+    return canLootNpc(dataset, id, level, mode, questLevel, race, reputations, scriptedEncounter);
   }
   if (source === "object") {
     const lock = id == null ? undefined : dataset.objects?.[id]?.gathering;
@@ -146,7 +148,7 @@ function usableItemSource(dataset: Dataset, source: string | undefined, id: numb
 export function canAcquireItem(dataset: Dataset, itemId: number, amount: number, playerLevel: number, mode: CombatMode,
   questLevel: number, race: number, excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[],
   professions?: readonly ProfessionState[]): boolean {
-  return dataset.items[itemId]?.sources.some(s => (s.type === "vendor" || hasLootEvidence(s)) && s.locations?.some(point => {
+  return dataset.items[itemId]?.sources.some(s => canSkin(s.skinningSkill, professions) && (s.type === "vendor" || hasLootEvidence(s)) && s.locations?.some(point => {
     const at = encounterMode(dataset, point, mode, scope);
     return at != null && !excludedZones.includes(point.zone) && (at === "dungeon" || dataset.zoneById.has(point.zone)) &&
       usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions);
@@ -157,12 +159,17 @@ export function hasLootEvidence(source: Pick<Location, "chance" | "observedLoot"
   return (source.chance ?? 0) > 0 || !!(source.observedLoot || source.documentedLoot);
 }
 
+function canSkin(rank: number | undefined, professions?: readonly ProfessionState[]): boolean {
+  return !rank || !!professions?.some(p => p.id === 393 && p.skill >= rank);
+}
+
 /** Compare the quest's waypoints and all recorded sources, including alternatives
  * that are farther away but have a much better yield. */
 export function eligibleItemLocations(dataset: Dataset, objective: QuestObjective, playerLevel: number, mode: CombatMode, questLevel: number, race: number,
   excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[]): Location[] {
   const sources = objective.itemAction || objective.target == null ? [] : dataset.items[objective.target]?.sources ?? [];
   function eligible(point: Location, source?: ItemSource): boolean {
+    if (!canSkin(point.skinningSkill ?? source?.skinningSkill, professions)) return false;
     if (objective.requiresNonGrey && (dataset.npcs[point.sourceId ?? 0]?.level ?? 0) <= grayMobLevel(playerLevel)) return false;
     const at = encounterMode(dataset, point, mode, scope);
     if (at == null || excludedZones.includes(point.zone) || (at !== "dungeon" && !dataset.zoneById.has(point.zone))) return false;
@@ -170,7 +177,9 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
     // their sources, use those records to identify the actual encounter.
     if (!point.source && sources.length) return false;
     const stock = point.source === "vendor" ? (source ?? sources.find(s => s.type === "vendor" && s.id === point.sourceId))?.maxCount : undefined;
-    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions);
+    const scriptedEncounter = point.source === "fight" || (point.source === "npc" && !!(objective.summonQuest || objective.itemAction) &&
+      objective.locations.some(p => p.sourceId === point.sourceId && p.zone === point.zone && p.x === point.x && p.y === point.y));
+    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter);
   }
   const shortlist = objective.locations.filter(point => eligible(point)).map(point => {
     if ((point.source !== "npc" && point.source !== "object") || (point.chance ?? 0) > 0) return point;
@@ -190,6 +199,7 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
       const key = `${source.type}/${source.id}/${point.zone}/${point.area ?? ""}/${point.x}/${point.y}/${point.z ?? ""}`;
       if (seen.has(key)) continue;
       const location = { ...point, source: source.type, sourceId: source.id, chance: source.chance };
+      if (source.skinningSkill) location.skinningSkill = source.skinningSkill;
       if (source.observedLoot) location.observedLoot = true;
       if (source.documentedLoot) location.documentedLoot = true;
       if (source.randomLoot) location.randomLoot = true;

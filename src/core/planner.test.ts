@@ -581,6 +581,21 @@ describe("reputation source eligibility", () => {
     expect(delivery.summary.reputations[0].reached).toBe(true);
   });
 
+  it("prices the first respawn wave when a repeat delivery needs one more kill than the nearby camp holds", async () => {
+    const data = dataset();
+    const near = { zone: 12, x: 50, y: 50, source: "npc", sourceId: 951, chance: 1 };
+    const far = { ...near, x: 65, sourceId: 952 };
+    const requiredItems = [{ id: 8483, name: "Water Pouch", amount: 7 }];
+    const delivery = repeatable(data, 1878, { requiredItems, rewards: [{ faction: 72, amount: 10 }],
+      farm: { item: 8483, ceiling: 20999, instruction: "Collect seven pouches.", pulls: [
+        { ...near, count: 6, respawnSeconds: 600 }, { ...far, count: 10, respawnSeconds: 600 },
+      ] } });
+    delivery.objectives = [{ i: 1, type: "item", target: 8483, name: "Water Pouch", amount: 7, text: null, locations: [near, far] }];
+    const guide = await atCap(data, 8995);
+    expect(guide.steps.find(s => s.kind === "collect" && s.questId === delivery.id)).toMatchObject({ x: far.x, y: far.y });
+    expect(guide.summary.reputations[0].reached).toBe(true);
+  });
+
   it("explains when a planned pirate farm relies on Classic high-standing spillover", async () => {
     const data = dataset();
     data.mobReputation = [{ creatureId: 3381, name: "Southsea Brigand", minLevel: 60, outdoor: true,
@@ -2490,6 +2505,11 @@ describe("crafted quest items", () => {
     data.npcs[solo.sourceId].rank = 0;
     data.npcs[solo.sourceId].locations[0].lootSpawns = 1;
     expect(await run()).toMatchObject({ x: camp.x });
+    // An unmapped outdoor population cannot supply an unlimited number of instant kills.
+    delete data.npcs[solo.sourceId].locations[0].lootSpawns;
+    delete data.npcs[solo.sourceId].respawnSeconds;
+    expect(await run()).toMatchObject({ x: camp.x });
+    data.npcs[solo.sourceId].respawnSeconds = 390;
     delivery.objectives[0].amount = 1;
     expect(await run()).toMatchObject({ x: solo.x });
     // A unique source still works. Three kills require two respawns after the first kill.
@@ -3552,6 +3572,25 @@ describe("dungeon level gating", () => {
 });
 
 describe("quest batching", () => {
+  it("does not count a single available drop twice for two quests that turn in the same item", async () => {
+    const data = dataset();
+    const singleton = { zone: 12, x: 50, y: 50, source: "npc", sourceId: 851, chance: 1 };
+    const camp = { ...singleton, x: 75, sourceId: 852 };
+    for (const [point, slots] of [[singleton, 1], [camp, 5]] as const) {
+      data.npcs[point.sourceId] = { id: point.sourceId, name: `Mob ${point.sourceId}`, level: 1, rank: 0, zone: 12,
+        friendly: null, subname: null, locations: [{ ...point, lootSpawns: slots }], respawnSeconds: 1800 };
+    }
+    data.quests = [8501, 8502].map(id => quest({ id, name: `Delivery ${id}`, level: 1, zone: 12,
+      objectives: [{ i: 1, type: "item", target: 800, name: "Parcel", amount: 1, text: null, locations: [singleton, camp] }] }));
+    data.questById = new Map(data.quests.map(q => [q.id, q]));
+    const guide = await planRoute(data, { character: { ...character, zone: 12, x: 50, y: 50 }, preferences: { ...preferences, targetLevel: 2 } });
+    const collections = guide.steps.filter(s => s.kind === "collect");
+    expect(collections.flatMap(s => s.objectiveRefs?.map(ref => ref.questId)).sort()).toEqual([8501, 8502]);
+    expect(collections.every(s => s.group?.startsWith("batch:"))).toBe(true);
+    expect(collections.some(s => s.x === camp.x)).toBe(true);
+    expect(guide.steps.find(s => s.kind === "turnin")!.time).toBeLessThan(30);
+  });
+
   const purchases = [[3829, "Frost Oil", false], [4389, "Gyrochronatom", true]] as const;
   it.each(purchases)("keeps the purchase of item %i (%s) out of a shared kill camp", async (itemId, itemName, hasVendor) => {
     const data = dataset();

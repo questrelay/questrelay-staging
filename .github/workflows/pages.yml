@@ -23,6 +23,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Check outdoor farming waypoints from known problem spawns
+        run: npm run audit:loot -- --ids=600,2822,4449,7734,9126
       - name: Replay every shipped quest
         run: npm run audit:routes -- --catalog
       - name: Replay mixed routes for all playable race and class combinations

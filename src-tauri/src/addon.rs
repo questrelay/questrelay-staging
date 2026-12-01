@@ -19,6 +19,7 @@ const ADDON_FILES: &[(&str, &str)] = &[
         "Libs/LibDeflate/LibDeflate.lua",
         include_str!("../../addon/QuestRelay_Guide/Libs/LibDeflate/LibDeflate.lua"),
     ),
+    ("LootWaypoints.lua", include_str!("../../addon/QuestRelay_Guide/LootWaypoints.lua")),
     ("Core.lua", include_str!("../../addon/QuestRelay_Guide/Core.lua")),
     ("Walking.lua", include_str!("../../addon/QuestRelay_Guide/Walking.lua")),
     ("RejoinTerrain.lua", include_str!("../../addon/QuestRelay_Guide/RejoinTerrain.lua")),

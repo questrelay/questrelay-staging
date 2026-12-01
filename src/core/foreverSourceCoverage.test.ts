@@ -4,6 +4,7 @@ import { canLootNpc } from "./combat";
 import { parseProfile } from "./addon";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
+import { canShopForQuestItem } from "./foreverData";
 import { planRoute } from "./planner";
 import { openingBagItems, questLogReady } from "./questInventory";
 import type { Dataset } from "./types";
@@ -56,6 +57,82 @@ it("retains neutral wildlife, At War trading factions, and an opposing city's gu
   }
   const hostile = { id: 72, name: "Stormwind", standing: 1, value: -12000, min: -42000, max: -6000 };
   expect(canLootNpc(world, 754, 60, "solo", 60, 1, [hostile])).toBe(true);
+});
+
+it("routes quest summons through their activation sites and keeps their incidental loot off ordinary farms", () => {
+  for (const [qid, target, npc] of [[437,3622,1983], [611,4034,2624], [656,4473,2755], [735,4641,2937],
+    [736,4641,2937], [778,4847,2919], [851,5023,3395], [881,5100,3475], [882,5101,3257],
+    [1126,17346,13301], [1136,5811,4504], [1380,6077,5402], [1381,6077,5402], [1713,6894,6239],
+    [2381,7968,7168], [2937,9324,2707], [3062,9528,8075], [3506,10597,8578], [3628,10759,7664],
+    [4021,11227,9456], [4023,10575,9461], [4292,11510,9684], [4507,11835,10041], [5060,12739,10836],
+    [5088,12925,10882], [5781,14613,11886], [6027,15803,12369], [8315,20465,14862], [8729,21137,15571], [96222,6077,5402]]) {
+    const objective = world.questById.get(qid)!.objectives.find(o => o.target === target)!;
+    expect(objective.itemAction, String(qid)).toBeTruthy();
+    expect(objective.locations.length, String(qid)).toBeGreaterThan(0);
+    expect(objective.locations.every(p => p.sourceId === npc), String(qid)).toBe(true);
+    expect(canLootNpc(world, npc, 60, "group", 60, 2), String(qid)).toBe(false);
+  }
+  expect(world.questById.get(4022)!.objectives[0]).toMatchObject({ target: 10575, bagContainer: 10569, requiredTool: 10569 });
+  expect(world.questById.get(434)!.objectives[0]).toMatchObject({ type: "trigger", locations: [{ zone: 1519, x: 72.8, y: 35.61 }] });
+  expect(world.questById.get(5056)!.objectives[0].exchangeInput).toEqual({ id: 12733, perItem: 1 });
+  const portals = world.questById.get(5581)!.objectives[0];
+  expect(portals).toMatchObject({ amount: 6, requiredTool: 14547 });
+  expect(new Set(portals.locations.map(p => p.x + "," + p.y)).size).toBeGreaterThanOrEqual(6);
+  expect(world.questById.get(452)!.objectives[0]).toMatchObject({ followNpc: true, eventCombatLevel: 15 });
+  const treasure = world.questById.get(2882)!.objectives[0];
+  expect(treasure.itemAction).toContain("Inconspicuous Landmark");
+  expect(new Set(treasure.locations.map(p => p.sourceId))).toEqual(new Set([7899, 7901, 7902]));
+  expect(world.questById.get(4971)!.objectives[0].requiredTool).toBe(12627);
+  expect(world.questById.get(7640)!.objectives[0].requiredTool).toBe(18752);
+  expect(world.questById.get(9085)!.objectives[0].manualAction).toContain("active Scourge Invasion");
+  expect(canLootNpc(world, 2673, 60, "group", 60, 1)).toBe(false);
+  expect(canShopForQuestItem(world, 2841, true)).toBe(true);
+});
+
+it("collects the summoning kelp before fighting Dagun when the other two relics are already held", async () => {
+  const quest = world.questById.get(736)!;
+  const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const guide = await planRoute(data, {
+    character: { ...emptyCharacter(6, 1, 55), zone: 15, x: 59, y: 10, questLog: [{ questId: quest.id, title: quest.name, objectives: [] }],
+      bagItems: { 4646: 1, 4644: 1 } },
+    preferences: { ...defaultPreferences(55), targetLevel: 56, dungeons: [], mandatoryDungeons: [], reputationGoals: [] },
+  });
+  const steps = guide.steps.filter(s => s.questId === quest.id);
+  const kelp = steps.findIndex(s => s.shoppingItem?.id === 4639);
+  expect(kelp).toBeGreaterThanOrEqual(0);
+  expect(steps.findIndex(s => s.npcId === 2937)).toBeGreaterThan(kelp);
+  expect(steps.at(-1)?.kind).toBe("turnin");
+});
+
+it("lets a level 18 Horde rogue get the E.C.A.C. and fight the weakened Polly in the ship", async () => {
+  const quest = world.questById.get(2381)!;
+  const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const guide = await planRoute(data, {
+    character: { ...emptyCharacter(2, 4, 18), zone: 17, x: 63.07, y: 36.32, bagItems: {},
+      questsDone: [2382], questLog: [{ questId: quest.id, title: quest.name, objectives: [] }] },
+    preferences: { ...defaultPreferences(18), targetLevel: 19, dungeons: [], mandatoryDungeons: [], reputationGoals: [] },
+  });
+  const steps = guide.steps.filter(s => s.questId === quest.id);
+  const tool = steps.findIndex(s => s.shoppingItem?.id === 7970);
+  expect(tool).toBeGreaterThanOrEqual(0);
+  expect(steps.findIndex(s => s.npcId === 7168)).toBeGreaterThan(tool);
+  expect(steps.at(-1)?.kind).toBe("turnin");
+});
+
+it("chooses the Helboar camp for the combined Blasted Boar Lungs of two active quests", async () => {
+  const quests = [2581, 2585].map(id => world.questById.get(id)!);
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])) };
+  const { zone, x, y } = world.npcs[8303].locations[0];
+  const guide = await planRoute(data, {
+    character: { ...emptyCharacter(6, 1, 56), zone, x, y,
+      questLog: quests.map(q => ({ questId: q.id, title: q.name, objectives: [] })) },
+    preferences: { ...defaultPreferences(56), targetLevel: 58, dungeons: [], mandatoryDungeons: [], reputationGoals: [] },
+  });
+  const work = guide.steps.filter(s => s.kind === "collect" && s.title.includes("Blasted Boar Lung"));
+  expect(work).toHaveLength(1);
+  expect(work[0]).toMatchObject({ title: "Collect Blasted Boar Lung ×3", x: 50.2, y: 38.6 });
+  expect(work[0].detail).toContain("Loot from Helboar");
+  expect(work[0].objectiveRefs?.map(ref => ref.questId).sort()).toEqual([2581, 2585]);
 });
 
 it("keeps objects in their own ID space and resolves the names of mapped containers", () => {

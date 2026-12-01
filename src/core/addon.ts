@@ -378,7 +378,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.23";
+export const GUIDE_ADDON_VERSION = "0.0.24";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide
@@ -393,6 +393,7 @@ export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 
 Libs\\LibStub\\LibStub.lua
 Libs\\LibDeflate\\LibDeflate.lua
+LootWaypoints.lua
 Core.lua
 Walking.lua
 RejoinTerrain.lua

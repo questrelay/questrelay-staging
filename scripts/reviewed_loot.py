@@ -34,6 +34,23 @@ def contradicted_kill_link(item, npc):
 
 
 def apply_reviewed_loot(item_sources, items, item_names):
+    # Rekindle consumes these two general goods. The Forever import lost
+    # the vendor stocks and attached their Mulgore merchant's numeric ID to
+    # a Dirt-stained Map instead. VMaNGOS npc_vendor has unconditional,
+    # unlimited stock for both at these merchants (and wood only below).
+    campfire_suppliers = (
+        151, 227, 491, 734, 791, 1149, 1250, 1285, 1448, 1452, 1682, 1685, 1691,
+        2084, 2134, 2140, 2401, 2803, 2806, 2808, 2820, 2908, 3076, 3164, 3186,
+        3313, 3350, 3481, 3498, 3541, 3608, 3625, 3962, 4082, 4084, 4170, 4182,
+        4241, 4876, 4896, 5101, 5134, 7942, 8139, 8362, 11038, 11555, 12021,
+        12027, 12036, 12246, 12959, 12960, 14624, 15174,
+    )
+    wood_only = (1318, 1650, 3012, 3346, 4228, 4617, 5158, 5757, 5758, 15419)
+    for item, suppliers in ((4470, campfire_suppliers + wood_only), (4471, campfire_suppliers)):
+        imported = {s["id"] for s in item_sources[item] if s["type"] == "vendor"}
+        item_sources[item].extend({"type": "vendor", "id": npc, "chance": 0}
+                                  for npc in suppliers if npc not in imported)
+
     for item in NON_KILL_ITEMS | CONTRADICTED_MOBS.keys():
         item_sources[item] = [s for s in item_sources[item] if s["type"] != "npc" or s["chance"]
                               or s.get("observedLoot") or not contradicted_kill_link(item, s["id"])]

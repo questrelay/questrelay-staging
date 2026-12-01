@@ -1,4 +1,5 @@
 -- Exercise both clipboard formats and the movement that drives the live guide.
+dofile("addon/QuestRelay_Guide/LootWaypoints.lua")
 dofile("addon/QuestRelay_Guide/Core.lua")
 SlashCmdList = {}
 dofile("addon/QuestRelay_Guide/Commands.lua")
@@ -242,3 +243,16 @@ travel.kind, travel.zone, travel.x, travel.y = "travel", 33, 36.41, 55.94
 QuestRelayGuides.Mining = travelGuide
 assert(QuestRelay:GetGuide().steps[1].x == 41.55 and travel.y == 43.48 and not travel.walkPath, "the preceding travel card must use the corrected destination")
 print("Walking turns, transit handoff and guide clipboard compatibility passed")
+
+local boneSteps = {}
+for i, count in ipairs({30,5}) do
+  boneSteps[i] = {id="b"..i,kind="collect",quest=9127,zone=139,x=21.95,y=25.76,
+    title="Collect Bone Fragments ×"..count,detail="Loot from Lord Darkscythe · Quest: Bone Fragments"}
+end
+boneSteps[3] = {id="yeti",kind="collect",quest=7734,zone=357,x=55.29,y=53.76,
+  title="Collect Rage Scar Yeti Hide ×10",detail="Loot from Lurking Feral Scar · Quest: Improved Quality"}
+QuestRelayGuides.Mining = {name="Mining",steps=boneSteps}
+local repaired = QuestRelay:GetGuide().steps
+assert(repaired[1].x == 14.28 and repaired[1].detail == "Loot from Scourge Soldier · Quest: Bone Fragments")
+assert(repaired[2].x == 21.95 and repaired[2].detail:find("Lord Darkscythe", 1, true))
+assert(repaired[3].x == 53.28 and repaired[3].y == 31.85 and repaired[3].minCombatLevel == 45)

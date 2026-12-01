@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from reviewed_loot import TITAN_RELIC_DELIVERIES, TITAN_RELIC_STARTERS, apply_reviewed_loot
+from object_loot import variable_loot_objects, material_locations, salve_tool, apply_reference_yields
 
 import forever_quest_requirements as reviewed
 import reviewed_events
@@ -40,6 +41,7 @@ import reviewed_instance_objectives
 import reviewed_recipient_names
 import reviewed_spell_actions
 import reviewed_source_materials
+import reviewed_summoned_loot
 import reviewed_text_objectives
 import reviewed_paladin
 import reviewed_escorts
@@ -66,6 +68,9 @@ OBSERVED_BLOODSAIL_CREW = (1561, 1562, 1563, 1564, 1565, 1653, 4505, 4506)
 # https://www.reddit.com/r/wowforever/comments/1wojcfx/revered_with_ratchet/
 CLASSIC_SOUTHSEA_CREW = {3381, 3382, 3383, 3384, 7855, 7856, 7857, 7858}
 CLASSIC_CARTEL_TOWNS = {21, 369, 470, 577}
+
+# Zorbin's shrinker transforms each outdoor giant into the form that drops residue.
+SHRUNKEN_GIANTS = {5357: 14604, 5358: 14640, 5359: 14603, 5360: 14639, 5361: 14638}
 
 # For Tanaris Field Sampling, mobs drop untested samples. Using those items
 # with the testing kit can produce the acceptable sample tracked by the log.
@@ -321,6 +326,16 @@ def load_spawns(con: sqlite3.Connection) -> tuple[dict, dict]:
         x, y = float(r["x"]), float(r["y"])
         if not (0 <= x <= 100 and 0 <= y <= 100):
             continue
+        if r["entity_type"] == "npc" and r["sources"] == "pfquest":
+            # These two Purgation Isle spawns were removed in original patch 1.10.
+            # Neither has a mapped Forever sighting. Keep any newer evidence.
+            source_pin = (r["entity_id"], z, x, y)
+            if source_pin in {(7073, 267, 16., 81.1), (7074, 267, 16., 80.6)}:
+                continue
+            if source_pin == (10819, 139, 39.4, 27.):
+                # Baron Bloodbane and his two escorts share this Forever patrol
+                # sighting. The original world spawn projects to 33.83, 20.49.
+                x, y = 33.6, 20.4
         grouped[(r["entity_type"], r["entity_id"])][int(z)].append((x, y))
         # A web map can use a different edition's city layout. Prefer the
         # Forever addon and client positions when they exist on this area map.
@@ -370,41 +385,43 @@ def loc(locations: list[dict], prefer_zone: int | None = None) -> dict | None:
     return locations[0]
 
 
-def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], int | None]) -> dict[int, list[dict]]:
+def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], int | None]):
     # m_spawn also contains player sightings and Wowhead map samples. One
     # patrolling NPC can generate many such points. Use the Questie spawn
     # records and only slots attributable to an individual NPC species.
     slots = defaultdict(set)
-    for npc, area, x, y in con.execute("""
-        SELECT entity_id, zone_id, x, y FROM m_spawn
+    for npc, area, x, y, z in con.execute("""
+        SELECT entity_id, zone_id, x, y, z FROM m_spawn
         WHERE entity_type = 'npc' AND instr(',' || sources || ',', ',questie,') > 0
           AND x BETWEEN 0 AND 100 AND y BETWEEN 0 AND 100
     """):
         zone = map_zone(area)
         if zone:
-            slots[(zone, round(x, 2), round(y, 2))].add(npc)
-    points = defaultdict(list)
-    for (zone, x, y), occupants in sorted(slots.items()):
+            slots[(zone, round(x, 2), round(y, 2))].add((npc, area, z))
+    points, by_area, giant_slots = defaultdict(list), defaultdict(list), defaultdict(list)
+    giant_forms = set(SHRUNKEN_GIANTS.values())
+    giant_ids = SHRUNKEN_GIANTS.keys() | giant_forms
+    for (zone, x, y), rows_at_slot in sorted(slots.items()):
+        occupants = {row[0] for row in rows_at_slot}
         if len(occupants) == 1:
             npc, = occupants
             points[npc].append({"zone": zone, "x": x, "y": y})
-    return points
-
-
-def local_loot_spawns(location: dict, points: list[dict], bounds: dict, rank: int | None) -> int:
-    # Match the reputation planner's 175-yard camp radius. Count attributable
-    # Questie slots near this waypoint, never the zone-wide sightings count.
-    if not all(isinstance(bounds.get(k), (int, float)) for k in ("maxX", "minX", "maxY", "minY")):
-        return 0
-    width = abs(bounds["maxY"] - bounds["minY"])
-    height = abs(bounds["maxX"] - bounds["minX"])
-    if not width or not height:
-        return 0
-    nearby = sum(p["zone"] == location["zone"] and
-                 math.hypot((p["x"] - location["x"]) * width / 100,
-                            (p["y"] - location["y"]) * height / 100) <= 175 for p in points)
-    # Map positions for a rare, rare elite or world boss are alternative spawns.
-    return min(nearby, 1) if rank in (2, 3, 4) else nearby
+            if len(rows_at_slot) == 1:
+                _, area, z = next(iter(rows_at_slot))
+                by_area[npc, area].append({"zone": zone, "area": area, "x": x, "y": y,
+                                           **({"z": z} if z is not None else {})})
+        if zone == 357 and occupants.intersection(SHRUNKEN_GIANTS) and occupants <= giant_ids:
+            # Questie labels the *same* physical slot with the original and its
+            # transformed form. Some slots allow either original giant. Count a
+            # single pull, even if several forms share its recorded position.
+            forms = occupants & giant_forms
+            if not forms:
+                forms = {SHRUNKEN_GIANTS[npc] for npc in occupants}
+            elevations = {z for _, _, z in rows_at_slot if z is not None}
+            if len(forms) == 1 and len(elevations) <= 1 and all(area == zone for _, area, _ in rows_at_slot):
+                giant_slots[next(iter(forms))].append({"zone": zone, "area": zone, "x": x, "y": y,
+                                                       **({"z": next(iter(elevations))} if elevations else {})})
+    return points, by_area, giant_slots
 
 
 def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: int | None = None) -> dict:
@@ -423,41 +440,34 @@ def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: 
     }
 
 
-def cartel_farm_pulls(con, item, zone, giver):
-    # Map the actual giants to the forms that drop residue after a zap. Each
-    # transformed creature shares a physical spawn with its original form.
-    sources = {
-        18956: {5357: 14604, 5358: 14640, 5359: 14603, 5360: 14639, 5361: 14638},
-        18958: {5461: 5461, 5462: 5462},
-        8483: {npc: npc for npc in (5615, 5616, 5617, 5618, 5623, 7805, 7883)},
-    }
-    pulls = []
-    for original, dropper in sources[item].items():
-        spots = sorted(set((round(x, 2), round(y, 2)) for x, y in con.execute("""
-            SELECT x, y FROM m_spawn WHERE entity_type='npc' AND entity_id=? AND zone_id=?
-              AND instr(',' || sources || ',', ',questie,') > 0 AND x BETWEEN 0 AND 100 AND y BETWEEN 0 AND 100
-        """, (original, zone))))
-        timer = con.execute("SELECT seconds FROM m_respawn WHERE entity_type='npc' AND entity_id=? AND seconds>0",
-                            (original,)).fetchone()
-        # Only count neighbours in a small local patch. Keep a few distinct
-        # patches so the route can compare distance to the giver and supply.
-        def distance(a, b):
-            return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
-        ranked = sorted(((-sum(distance(point, other) <= 9 for other in spots),
-                          distance(point, (giver["x"], giver["y"])), point) for point in spots))
-        chosen = []
-        for neg_count, _, point in ranked:
-            if any(distance(point, prior) <= 9 for prior in chosen):
-                continue
-            chosen.append(point)
-            pulls.append({"sourceId": dropper, "zone": zone, "x": point[0], "y": point[1], "count": -neg_count,
-                          **({"respawnSeconds": timer[0]} if timer else {})})
-            if len(chosen) == 4:
-                break
+def calculate_loot_camps(terrain, zones, groups):
+    result = subprocess.run(["node", str(HERE / "loot-camps.mjs"), str(terrain)],
+                            input=json.dumps({"zones": zones, "groups": groups}).encode(),
+                            stdout=subprocess.PIPE, check=True)
+    return json.loads(result.stdout)
+
+
+def cartel_farm_pulls(quests, slots, giant_slots, respawns, terrain, zones):
+    farms = [(7725, 18956, SHRUNKEN_GIANTS), (7726, 18958, {5461: 5461, 5462: 5462}),
+             # The Scofflaw only appears in the OOX-17/TN escort ambush.
+             (1878, 8483, {npc: npc for npc in (5615, 5616, 5617, 5618, 5623, 7883)})]
+    keys, groups = [], []
+    for quest, item, forms in farms:
+        if quest not in quests or not quests[quest]["end"]:
+            continue
+        giver = quests[quest]["end"]
+        for original, dropper in forms.items():
+            points = giant_slots[dropper] if item == 18956 else slots[original, giver["zone"]]
+            if points:
+                keys.append((item, dropper, respawns.get(original)))
+                groups.append({"origin": giver, "slots": points, "delivery": True})
+    pulls = defaultdict(list)
+    for (item, dropper, timer), camps in zip(keys, calculate_loot_camps(terrain, zones, groups), strict=True):
+        pulls[item].extend({**point, "sourceId": dropper, **({"respawnSeconds": timer} if timer else {})} for point in camps)
     return pulls
 
 
-def add_cartel_deliveries(records, quest_by_id, con):
+def add_cartel_deliveries(records, quest_by_id, pulls):
     # Reward amounts and required items come from Classic quest templates. The four
     # original town factions share cartel turn-ins (169); the water bounty is local.
     # Repeated water pouches are reported through Honored; higher returns are unverified.
@@ -492,7 +502,7 @@ def add_cartel_deliveries(records, quest_by_id, con):
                               for o in quest["objectives"] if o["type"] == "item"],
             "rewards": rewards, "start": quest["start"], "end": quest["end"],
             "farm": {"item": item, "ceiling": 20999 if qid == 1878 else 42000, "instruction": instruction,
-                     **({"pulls": cartel_farm_pulls(con, item, quest["zone"], quest["end"])} if not dungeon else {}),
+                     **({"pulls": pulls[item]} if not dungeon else {}),
                      # https://www.wowhead.com/classic/item=18904/zorbins-ultra-shrinker
                      **({"cooldownSeconds": 30} if item == 18956 else {}),
                      **({"dungeonId": dungeon} if dungeon else {})},
@@ -815,17 +825,17 @@ def main() -> None:
         )
 
     item_sources_raw = rows(con, "SELECT item_id, from_type, from_id, chance, sources FROM m_item_source")
-    object_loot_counts = Counter(r["from_id"] for r in item_sources_raw if r["from_type"] == "object")
-    # Ordinary treasure chests can list hundreds of possible items. An unrated
-    # entry in such a table is different from a placed quest pickup.
-    broad_chests = {oid for oid, size in object_loot_counts.items() if size >= 50 and
-                    any(word in (object_names.get(oid) or "").casefold().split() for word in ("chest", "strongbox", "crate"))}
+    variable_objects = variable_loot_objects(item_sources_raw, object_names, item_names)
     item_sources: dict[int, list[dict]] = defaultdict(list)
     for r in item_sources_raw:
         # Questie's northern Brinescale pin contradicts observed Akiris Reed drops.
         # Keep the trident from this mob and any future corroborated reed record.
         # https://www.wowhead.com/forever/item=4029/akiris-reed#comments
         if (r["item_id"], r["from_type"], r["from_id"], r["chance"], r["sources"]) == (4029, "npc", 262397, None, "questie"):
+            continue
+        # Gathering Fel Creep requires a Felwood herb. Mishellena is an
+        # Alliance flight master with neither a corpse nor a skinning table.
+        if (r["item_id"], r["from_type"], r["from_id"], r["sources"]) == (11514, "npc", 12578, "questie_drops"):
             continue
         contributors = (r["sources"] or "").split(",")
         rate = float(r["chance"] or 0)
@@ -839,7 +849,7 @@ def main() -> None:
             if source["type"] == "npc" and "collector" in contributors:
                 # The collector records item IDs against looted corpse GUIDs.
                 source["observedLoot"] = True
-            if source["type"] == "object" and source["id"] in broad_chests:
+            if source["type"] == "object" and source["id"] in variable_objects:
                 source["randomLoot"] = True
         item_sources[r["item_id"]].append(source)
 
@@ -862,6 +872,7 @@ def main() -> None:
                 existing["observedLoot"] = True
 
     apply_reviewed_loot(item_sources, items, item_names)
+    apply_reference_yields(item_sources, npcs)
     for npc in negolash.SUMMONED_NPCS:
         spawns.pop(("npc", npc), None)
 
@@ -1016,11 +1027,11 @@ def main() -> None:
                 locs = spawns.get(("npc", src["id"]), [])
             else:
                 continue
-            for entry in locs:
+            for entry in material_locations(item_id, locs):
                 point = {**entry, "source": kind, "sourceId": src["id"], "chance": src["chance"]}
-                for flag in ("observedLoot", "documentedLoot", "randomLoot"):
+                for flag in ("observedLoot", "documentedLoot", "randomLoot", "skinningSkill"):
                     if src.get(flag):
-                        point[flag] = True
+                        point[flag] = src[flag]
                 found.append(point)
         if prefer_zone is not None:
             preferred = [e for e in found if e["zone"] == prefer_zone]
@@ -1579,8 +1590,10 @@ def main() -> None:
         forever_couriers.apply(q, r["source_item_id"], starter_items, courier_parcels)
         reviewed_spell_actions.apply(q, r)
         reviewed_source_materials.apply(q, r, spawns)
+        reviewed_summoned_loot.apply(q, r, spawns)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
+        salve_tool(q)
         quests.append(q)
         zone = q["zone"]
         if zone and zone in zones_raw and min_level <= qlevel <= 62:
@@ -2005,13 +2018,18 @@ def main() -> None:
             "requiredItems": inputs, "rewards": quest["reputationRewards"], "start": quest["start"],
             "end": choose_entity(relations.get(qid, {}).get("end", []), quest["zone"]),
         })
-    add_cartel_deliveries(repeatables, quest_by_id, con)
-    repeatables.sort(key=lambda r: (r["name"], r["id"]))
-
-    farm_points = farm_spawn_points(con, map_zone)
+    farm_points, loot_slots, giant_slots = farm_spawn_points(con, map_zone)
     respawns = dict(con.execute(
         "SELECT entity_id, seconds FROM m_respawn WHERE entity_type = 'npc' AND seconds > 0"
     ))
+    with (HERE / "forever-triggered-loot.csv").open(encoding="utf-8", newline="") as source:
+        triggers = {int(row["npc"]): row["kind"] for row in csv.DictReader(source)}
+    event_respawns = {npc for npc, kind in triggers.items() if kind == "event"}
+    for npc in event_respawns:
+        respawns.pop(npc, None)
+    pulls = cartel_farm_pulls(quest_by_id, loot_slots, giant_slots, respawns, out / "terrain.bin", zones)
+    add_cartel_deliveries(repeatables, quest_by_id, pulls)
+    repeatables.sort(key=lambda r: (r["name"], r["id"]))
     mob_reputation = []
     classic_rep = reputation_dir / "classic.json"
     if classic_rep.is_file():
@@ -2211,6 +2229,7 @@ def main() -> None:
     }
 
     npc_out = {}
+    camp_keys, camp_groups = [], []
     for nid in sorted(npc_ids):
         n = npcs.get(nid)
         if not n:
@@ -2224,20 +2243,27 @@ def main() -> None:
             "rank": n["rank"],
             "zone": n["zone_id"],
             "friendly": n["friendly_to"],
-            "locations": spawns.get(("npc", nid), [])[:8],
+            "locations": spawns.get(("npc", nid), []) if nid in loot_npc_ids else spawns.get(("npc", nid), [])[:8],
         }
         if nid in loot_npc_ids:
             if nid in respawns:
                 npc_out[str(nid)]["respawnSeconds"] = respawns[nid]
-            locations = []
-            for point in npc_out[str(nid)]["locations"]:
-                zone_map = map_by_area.get(point["zone"])
-                if zone_map and point["area"] not in instance_floor_ids:
-                    count = local_loot_spawns(point, farm_points[nid], zone_map["bounds"], n["rank"])
-                    if count:
-                        point = {**point, "lootSpawns": count}
-                locations.append(point)
-            npc_out[str(nid)]["locations"] = locations
+            if nid in event_respawns:
+                npc_out[str(nid)]["eventControlledRespawn"] = True
+            if triggers.get(nid) == "summon":
+                npc_out[str(nid)]["requiresSummon"] = True
+            else:
+                # Keep quest contacts and reported loot positions intact. The
+                # runtime only compares additional verified camps as loot sources.
+                npc_out[str(nid)]["locations"] = npc_out[str(nid)]["locations"].copy()
+                for i, point in enumerate(npc_out[str(nid)]["locations"]):
+                    slots = loot_slots.get((nid, point["area"]))
+                    if slots and point["zone"] in map_by_area and point["area"] not in instance_floor_ids:
+                        camp_keys.append((nid, i))
+                        # Isha Awak (3476) is ranked normal but has one creature
+                        # GUID (15085) swimming a 109-waypoint Northwatch patrol.
+                        single = n["rank"] in (2, 3, 4) or nid == 3476
+                        camp_groups.append({"origin": point, "slots": slots, "single": single})
         peace = peace_templates.get(n["faction_id"])
         if peace and n["friendly_to"] == peace[0]:
             npc_out[str(nid)]["forcedPeace"] = peace[1]
@@ -2248,6 +2274,17 @@ def main() -> None:
     # plants, such as Serpentbloom, can be picked by anyone on the quest.
     with Path(__file__).with_name("forever-gathering-nodes.csv").open(encoding="utf-8", newline="") as file:
         gathering_nodes = {int(row["object_id"]): [int(row["profession_id"]), int(row["rank"])] for row in csv.DictReader(file)}
+    calculated = calculate_loot_camps(out / "terrain.bin", zones, camp_groups)
+    loot_alternatives = defaultdict(list)
+    for (nid, i), camp in zip(camp_keys, calculated, strict=True):
+        locations = npc_out[str(nid)]["locations"]
+        if camp["initial"]:
+            locations[i] = {**locations[i], "lootSpawns": camp["initial"]}
+        if "alternative" in camp:
+            alt = camp["alternative"]
+            locations.append(alt)
+            loot_alternatives[nid].append({k: v for k, v in alt.items() if k != "lootSpawns"})
+
     object_out = {}
     for oid in sorted(object_ids):
         o = objects.get(oid)
@@ -2273,6 +2310,9 @@ def main() -> None:
             # A container item and a world object can share the same numeric ID.
             spawn_type = "npc" if kind == "vendor" else kind
             entry = {**source, "locations": spawns.get((spawn_type, source_id), [])}
+            if kind == "npc" and source_id in loot_alternatives:
+                entry["locations"] = entry["locations"] + loot_alternatives[source_id]
+            entry["locations"] = material_locations(iid, entry["locations"])
             if kind == "vendor" and (iid, source_id) in limited_stock:
                 entry["maxCount"] = limited_stock[(iid, source_id)]
             exported_sources.append(entry)

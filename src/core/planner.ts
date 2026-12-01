@@ -51,6 +51,7 @@ import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
 import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, startingReputation } from "./reputationSources";
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
+import { medianRareRespawn, respawnIdleMinutes } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes } from "./flightRoutes";
 import { combineAuctionTrips } from "./shoppingTrips";
@@ -1997,18 +1998,17 @@ function expectedAttempts(amount: number, location?: Location | null): number {
 }
 
 function lootRespawnWaitMinutes(state: PlannerState, point: Location, kills: number, fightSeconds: number): number {
-  if (kills <= 1 || point.source !== "npc" || point.sourceId == null) return 0;
+  if (kills <= 1 || point.source !== "npc" || point.sourceId == null || point.instanceEntrance || state.index.dungeonAt(point)) return 0;
   const npc = state.dataset.npcs[point.sourceId];
   if (!npc) return 0;
   const waypoint = npc.locations.find(loc => loc.zone === point.zone && loc.x === point.x && loc.y === point.y);
   const rare = npc.rank != null && npc.rank >= 2 && npc.rank <= 4;
-  const slots = rare && !point.instanceEntrance && !state.index.dungeonAt(point) ? 1 : waypoint?.lootSpawns;
-  if (!slots || kills <= slots) return 0;
-  // Assume the first set is alive. One slot can respawn while the others are fought.
-  const idleSeconds = Math.max(0, (npc.respawnSeconds ?? DEFAULT_RESPAWN_SECONDS) - (slots - 1) * fightSeconds);
-  const fullKills = Math.floor(kills);
-  const waits = Math.floor((fullKills - 1) / slots) + (fullKills % slots === 0 ? kills - fullKills : 0);
-  return waits * idleSeconds / 60;
+  // A mapped pull establishes one opportunity. Credit additional simultaneous spawns
+  // only where we have a local count. Several sightings can belong to the same patrol.
+  const slots = rare ? 1 : waypoint?.lootSpawns ?? 1;
+  // Typical outdoor reference timers in the shipped catalog when this NPC has none.
+  const respawn = npc.respawnSeconds ?? medianRareRespawn[npc.rank ?? 0] ?? DEFAULT_RESPAWN_SECONDS;
+  return respawnIdleMinutes(kills, slots, respawn, fightSeconds);
 }
 
 function lootAttemptSeconds(state: PlannerState, questLevel: number, location?: Location | null): number {
@@ -2044,7 +2044,7 @@ function itemSourceHint(dataset: Dataset, point: Location | null): string | unde
   }
   if (point.source === "npc" && point.sourceId != null) {
     const name = dataset.npcs[point.sourceId]?.name;
-    if (name) return `Loot from ${name}`;
+    if (name) return point.skinningSkill ? `Skin ${name}` : `Loot from ${name}`;
   }
 }
 
@@ -2685,17 +2685,22 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
       const roundTrip = journeyMinutes(state, end, point) + journeyMinutes(state, point, end);
       // Include time finding/pulling mobs as well as the expected fights per drop.
       const pulls = expectedAttempts(missing, point);
-      const combat = pulls * (lootAttemptSeconds(state, quest.level, point) / 60 + 0.1);
-      const localSpawns = Math.max(1, point.count ?? 1);
-      const respawns = Math.max(0, pulls - localSpawns) / localSpawns * (point.respawnSeconds ?? 390) / 60;
-      // Mobs can respawn during combat or the trip to the giver. Use one
-      // shrinker activation per giant; its cooldown also runs during combat.
-      const collection = Math.max(combat, pulls * (farm.cooldownSeconds ?? 0) / 60);
-      const minutes = Math.max(trips * roundTrip + collection, respawns);
+      const secondsPerPull = Math.max(lootAttemptSeconds(state, quest.level, point) + 6, farm.cooldownSeconds ?? 0);
+      // Dedicated pulls count local slots, including the original giants before
+      // transformation. Other sources use the normal NPC record's camp data.
+      const idle = (kills: number) => farm.pulls?.length
+        ? respawnIdleMinutes(kills, Math.max(1, point.count ?? 1), point.respawnSeconds ?? 390, secondsPerPull)
+        : lootRespawnWaitMinutes(state, point, kills, secondsPerPull);
+      const firstPulls = expectedAttempts(Math.min(missing, input.amount - held), point);
+      const firstWait = idle(firstPulls);
+      // Only trips between batches can overlap a respawn. Later trips cannot
+      // erase a wait that already occurs before the first hand-in.
+      const wait = Math.max(firstWait, idle(pulls) - (trips - 1) * roundTrip);
+      const minutes = trips * roundTrip + pulls * secondsPerPull / 60 + wait;
       if (minutes < work) {
         work = minutes;
         source = point;
-        firstCollection = minutes / trips - roundTrip;
+        firstCollection = firstPulls * secondsPerPull / 60 + firstWait;
       }
     }
   }
@@ -4178,34 +4183,42 @@ function findQuestBatch(state: PlannerState, seed: Quest): Quest[] {
   return batch;
 }
 
-/** Credit kills already required here, bounded by the work each other quest
- * would cost at its best alternative. A shared rare drop need not be a bargain. */
-function batchObjectiveLocation(state: PlannerState, quest: Quest, objective: QuestObjective, batch: Quest[]): Location | null {
-  if (objective.type !== "item") return bestObjectiveLocation(objective, state.position, spawnTravel(state));
-  const shared = new Map<number, number>();
-  for (const otherQuest of batch) {
-    for (const other of questWork(state, otherQuest)!) {
-      if (otherQuest.id === quest.id && other.i === objective.i) continue;
-      if (isKillObjective(other) && other.target != null) {
-        const work = objectiveWorkMinutes(state, otherQuest, other);
-        shared.set(other.target, Math.max(shared.get(other.target) ?? 0, work));
-      } else if (other.type === "item" && other.locations.length) {
-        const best = Math.min(...other.locations.map(p => sourceWorkMinutes(state, otherQuest.level, other.amount, p)));
-        for (const point of other.locations) {
-          if (point.source === "npc" && point.sourceId != null) shared.set(point.sourceId, Math.max(shared.get(point.sourceId) ?? 0, best));
+/** Price the extra pulls at each candidate using the other objectives' chosen camps. */
+function batchObjectiveLocation(state: PlannerState, item: BatchObjective, batch: BatchObjective[]): Location {
+  const { quest, objective } = item;
+  let best = item.location;
+  let bestCost = Infinity;
+  for (const point of objective.locations) {
+    const drops = new Map<number, number>();
+    let requiredKills = 0;
+    if (point.source === "npc" && point.sourceId != null) {
+      for (const other of batch) {
+        if (other === item || other.location.zone !== point.zone) continue;
+        const o = other.objective;
+        const sourceId = isKillObjective(o) ? o.target : o.type === "item" && other.location.source === "npc" ? other.location.sourceId : null;
+        if (sourceId !== point.sourceId || !withinBatchRadius(state.dataset, other.location, point)) continue;
+        if (o.type === "item" && o.target != null) {
+          // Each turn-in consumes its own items. Different items can drop on the same kill.
+          drops.set(o.target, (drops.get(o.target) ?? 0) + o.amount / expectedLootYield(other.location));
+        } else {
+          requiredKills = Math.max(requiredKills, o.amount);
         }
       }
     }
-  }
-  let best: Location | null = null;
-  let bestCost = Infinity;
-  for (const point of objective.locations) {
-    const work = sourceWorkMinutes(state, quest.level, objective.amount, point);
-    const credit = point.sourceId != null ? shared.get(point.sourceId) ?? 0 : 0;
-    const remainingWork = Math.max(0, work - credit);
-    if (best && remainingWork >= bestCost) continue;
-    const cost = journeyMinutes(state, state.position, point) + remainingWork;
-    if (!best || cost < bestCost) {
+    let cost: number;
+    if (requiredKills || drops.size) {
+      const covered = Math.max(1, requiredKills, ...drops.values());
+      const total = Math.max(covered, (drops.get(objective.target!) ?? 0) + objective.amount / expectedLootYield(point));
+      const fightSeconds = lootAttemptSeconds(state, quest.level, point);
+      // Another scheduled step already visits this camp.
+      cost = (total - covered) * fightSeconds / 60 + lootRespawnWaitMinutes(state, point, total, fightSeconds)
+        - lootRespawnWaitMinutes(state, point, covered, fightSeconds);
+    } else {
+      const work = sourceWorkMinutes(state, quest.level, objective.amount, point);
+      if (work > bestCost) continue;
+      cost = journeyMinutes(state, state.position, point) + work;
+    }
+    if (cost < bestCost || (cost === bestCost && point === item.location)) {
       bestCost = cost;
       best = point;
     }
@@ -4286,8 +4299,13 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
   for (const quest of batch) {
     for (const objective of questWork(state, quest)!) {
       if (objective.type === "reputation") continue;
-      const location = batchObjectiveLocation(state, quest, objective, batch);
+      const location = objectiveDestination(state, objective, state.position, quest).location;
       if (location) objectives.push({ quest, objective, location });
+    }
+  }
+  for (const item of objectives) {
+    if (item.objective.type === "item" && item.objective.locations.length > 1) {
+      item.location = batchObjectiveLocation(state, item, objectives);
     }
   }
   const stops: BatchStop[] = [];

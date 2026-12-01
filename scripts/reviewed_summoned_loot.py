@@ -1,0 +1,164 @@
+"""Quest-specific access to scripted loot. The same mobs cannot supply ordinary farms.
+
+The Forever quest text, extra_objectives and item-source records supply the
+objectives and coordinates. The controllers in forever-triggered-loot.csv and
+VMaNGOS quest_template identify how an encounter starts. Extra sources below
+are identified where the controller alone does not describe the player's action.
+"""
+
+# (quest, item): (NPC after activation, trigger object if mapped, player action).
+# Without an object, use only this NPC's recorded quest waypoint.
+ENCOUNTERS = {
+    (437, 3622): (1983, None, "Kill Rot Hide gnolls in the Dead Fields until Nightlash appears, then loot her essence"),
+    (611, 4034): (2624, 2576, "Destroy the submerged Altar of the Tides with Catelyn's Blade and loot Gazban"),
+    (656, 4473): (2755, 138492, "Use the scroll at the Shards of Myzrael, defeat Myzrael and take her shackles"),
+    (778, 4847): (2919, None, "Stay with Lotwil as he summons the Fam'retor Guardian, then defeat it for the shackles"),
+    (851, 5023): (3395, None, "Kill Kolkar near the Stagnant Oasis command tent until Verog appears, then take his head"),
+    (881, 5100): (3475, 164651, "Blow the Horn of Echeyakee among the kodo bones, then defeat Echeyakee for his hide"),
+    (882, 5101): (3257, None, None),  # Existing exchange for the Fresh Zhevra Carcass.
+    (1126, 17346): (13301, 178553, "Open the Hive'Ashi Pod in the Southwind tower and loot an ambusher"),
+    (1136, 5811): (4504, 1770, None),  # Existing exchange at the Flame of Uzel.
+    (1380, 6077): (5402, 138497, None),
+    (1381, 6077): (5402, 138497, None),
+    (1713, 6894): (6239, None, "Follow Bath'rah to the ritual site and defeat Cyclonian for his heart"),
+    (2381, 7968): (7168, None, "Pick the ship's chest, weaken Polly with the E.C.A.C. and loot the Southsea Treasure"),
+    (2937, 9324): (2707, 142716, "Read the parchment at the Shadra'Alor altar and loot Shadra's venom"),
+    (3062, 9528): (8075, None, None),  # Existing exchange for the Horn of Hatetalon.
+    (3506, 10597): (8578, 150140, "Destroy the Arcane Focusing Crystal and take Magus Rimtori's head"),
+    (3628, 10759): (7664, 153205, "Use the teleport rune, then use the Ward at the altar and take Razelikh's horn"),
+    (4021, 11227): (9456, None, "Defeat the Kolkar waves and Krom'zar, then take a piece from his fallen banner"),
+    (4023, 10575): (9461, None, "Ask Cyrus to begin the challenge and loot the Frenzied Black Drake"),
+    (4292, 11510): (9684, 172619, "Place the meat on the flat rock, add the pheromones and defeat Lar'korwi"),
+    (4507, 11835): (10041, 174792, "Use the lure at the hatchery crystal, defeat the guards and loot the Gorishi Hive Queen"),
+    (5060, 12739): (10836, 175925, "Unlock the outhouse and take the Dalson Cabinet Key from Farmer Dalson"),
+    (5088, 12925): (10882, 175944, "Use the Incendia Powder at the Sacred Fire of Life and loot Arikara's skin"),
+    (5781, 14613): (11886, 177240, "Disturb the Loose Dirt Mound at the Undercroft, then loot Mercutio Filthgorger"),
+    (6027, 15803): (12369, 177673, "Place the Gem of the Serpent on the statue and take the book from Lord Kragaru"),
+    (8315, 20465): (14862, None, "Draw the Glyphs of Calling at the Bones of Grakkarond and defeat the overlords and emissary"),
+    (8729, 21137): (15571, 180669, "Use the Arcanite Buoy at the Swirling Maelstrom and loot Maws for the shard"),
+    (96222, 6077): (5402, 138497, "Fit the War Horn Mouthpiece, blow the horn, then defeat the waves and Khan Hratha"),
+}
+for qid in (735, 736):
+    # The two quest notes (page_text 373 and 377) and Forever extra_objectives
+    # agree on the Seaworn Altar and the Enchanted Sea Kelp.
+    ENCOUNTERS[qid, 4641] = (2937, 2871, "Place Enchanted Sea Kelp on the Seaworn Altar and take Dagun's hand")
+
+ISSUED_TOOLS = {611: 4027, 656: 4472, 881: 10327, 2937: 9323, 3628: 10757,
+                4507: 11833, 5088: 12785, 6027: 15766, 8315: 20464, 8729: 21136}
+
+
+def apply(quest, row, spawns):
+    qid = quest["id"]
+    if qid == 2882:
+        key = next(o for o in quest["objectives"] if o["target"] == 9275)
+        key.update(itemAction="Dig at the Inconspicuous Landmark and take Cuergo's Key from the pirates",
+                   instruction="Find the mast and bones on Land's End Beach. Use the landmark, defeat the treasure hunters, then open the chest.",
+                   locations=[{**p, "source": "npc", "sourceId": pirate, "chance": 1}
+                              for p in spawns[("object", 142189)] for pirate in (7899, 7901, 7902)])
+    if qid in (4971, 7640):
+        npc, tool, anchor, title = {
+            4971: (10717, 12627, 175795, "Use the Temporal Displacer at a glowing Andorhal silo and defeat the parasites"),
+            7640: (14564, 18752, 179747, "Use the Exorcism Censer at Terrordale's green auras and defeat the spirits"),
+        }[qid]
+        hunt = next(o for o in quest["objectives"] if o["target"] == npc)
+        hunt.update(actionTitle=title, requiredTool=tool, locations=spawns[("object", anchor)])
+        if row["source_item_id"] != tool:
+            raise ValueError(f"Missing summoning tool for quest {qid}")
+        quest["itemOnAccept"] = tool
+        quest["orderedObjectives"] = True
+    if qid == 9085:
+        hunt = next(o for o in quest["objectives"] if o["target"] == 16143)
+        # The invasion changes zones independently of the character's quest
+        # log. Only recorded objective completion establishes this kill.
+        hunt["manualAction"] = "During an active Scourge Invasion, weaken the necrotic crystal and use Necrotic Runes to challenge a cultist at its circle."
+    if qid == 434:
+        # Forever extra.trigger_end is the observation spot. The conversation
+        # must finish before either NPC is attacked.
+        wait = next(o for o in quest["objectives"] if o["type"] == "trigger")
+        wait.update(actionTitle="Overhear Lescovar and Marzon in the garden",
+                    instruction="Stay in the garden while Spybot works. Wait for the guards to leave and the conversation to finish.",
+                    locations=[{"zone": 1519, "area": 1519, "x": 72.8, "y": 35.61}])
+        quest["objectives"].sort(key=lambda obj: obj is not wait)
+        quest["orderedObjectives"] = True
+    if qid == 5056:
+        hunt = next(o for o in quest["objectives"] if o["target"] == 10737)
+        hunt.update(exchangeInput={"id": 12733, "perItem": 1},
+                    actionTitle="Place the Sacred Frostsaber Meat on the stone and defeat Shy-Rotam",
+                    instruction="At Frostsaber Rock use the meat on the Stone of Shy-Rotam. Be ready for Sian-Rotam to join her.",
+                    locations=spawns[("object", 177684)])
+        quest["orderedObjectives"] = True
+    if qid == 5581:
+        portal = next(o for o in quest["objectives"] if o["target"] == 11937)
+        portal.update(actionTitle="Banish a Demon Portal with the Hand of Iruxos",
+                      instruction="Activate six separate portals in Mannoroc Coven. Defeat the guardian that appears at each.",
+                      requiredTool=14547, locations=[p for oid in (177243, 177365, 177366, 177367, 177368, 177369, 177397, 177398, 177399, 177400)
+                                                     for p in spawns[("object", oid)]])
+        quest["itemOnAccept"] = 14547
+        quest["orderedObjectives"] = True
+    if qid == 6148:
+        quest["start"]["instruction"] = "Accept when ready to intercept Demetria's procession on the road out of Tyr's Hand."
+        hunt = next(o for o in quest["objectives"] if o["target"] == 12339)
+        hunt["instruction"] = "Follow the road north from Tyr's Hand and intercept Demetria with her escort."
+        quest["orderedObjectives"] = True
+    if qid == 5059:
+        quest["end"]["instruction"] = "The key releases Farmer Dalson. Defeat him now and keep his cabinet key."
+    if qid == 96222:
+        # Keep the Forever quest's original log indices and collect the mouthpiece first.
+        quest["objectives"].sort(key=lambda obj: obj["target"] != 6074)
+        quest["orderedObjectives"] = True
+    if qid == 4022:
+        # 3481 rewards the Hoard; item_loot_template 10569 contains 10575.
+        # Cyrus's separate duel is only for the mutually exclusive quest 4023.
+        for o in quest["objectives"]:
+            if o["target"] == 10575:
+                o.update(itemAction="Open the Hoard of the Black Dragonflight for the molt",
+                         bagContainer=10569, requiredTool=10569, locations=[])
+            elif o["target"] == 9459:
+                o.update(type="talk", actionTitle="Show the Black Dragonflight Molt to Cyrus Therepentous")
+        quest["orderedObjectives"] = True
+    for o in quest["objectives"]:
+        encounter = ENCOUNTERS.get((qid, o["target"]))
+        if o["type"] != "item" or not encounter:
+            continue
+        npc, anchor, action = encounter
+        original = [p for p in o["locations"] if p.get("sourceId") == npc]
+        if qid == 2381:
+            # The chest's recorded sea-level Z snaps to a sealed terrain layer.
+            # Both Polly forms are independently mapped in the same ship's hold.
+            points = spawns[("npc", npc)]
+        elif anchor:
+            points = spawns.get(("object", anchor), [])
+        elif qid == 8315:
+            # The Forever extra_objectives glyph site; the emissary appears away from it.
+            points = [{"zone": 1377, "area": 1377, "x": 47.5, "y": 54.5}]
+        else:
+            points = original
+        if not points:
+            raise ValueError(f"Missing summon location for quest {qid}, item {o['target']}")
+        # Krom'zar creates a guaranteed loot object on death, Polly is weakened
+        # by spell 9998 before the kill. Their encounter loot is one per event.
+        chance = original[0].get("chance", 1) if original and qid not in (4021, 2381) else 1
+        o["locations"] = [{**p, "source": "npc", "sourceId": npc, "chance": chance} for p in points]
+        if action:
+            o["itemAction"] = action
+        if qid in ISSUED_TOOLS:
+            tool = ISSUED_TOOLS[qid]
+            if row["source_item_id"] != tool:
+                raise ValueError(f"Quest {qid} no longer supplies the expected tool {tool}")
+            quest["itemOnAccept"] = o["requiredTool"] = tool
+        if qid in (735, 736):
+            o["exchangeInput"] = {"id": 4639, "perItem": 1}
+        elif qid == 2381:
+            quest["start"]["instruction"] = "Get Thieves' Tools and an E.C.A.C. from Wrenix's Gizmotronic Apparatus before boarding the ship."
+            o.update(requiredTool=7970, toolPickup=[{**p, "source": "interact", "sourceId": 7166}
+                                                    for p in spawns[("npc", 7166)]],
+                     instruction="Pick the lock on The Jewel of the Southsea in the hold. Use the E.C.A.C. on the hostile parrot before fighting.")
+        elif qid == 5060:
+            # 5059 is repeatable. A previous completion does not keep Farmer
+            # Dalson spawned. A fresh outhouse key guarantees access again.
+            o["exchangeInput"] = {"id": 12738, "perItem": 1}
+            o["instruction"] = "If Farmer Dalson is already out, defeat him now. Otherwise take an outhouse key from the Wandering Skeleton and open the outhouse."
+        elif qid == 96222:
+            o["instruction"] = "If the horn consumes the mouthpiece and the quest still asks for one, recover another from the Maraudine."
+        elif qid == 4292:
+            o["instruction"] = "Open Torwa's Pouch for both bait items. Use the Preserved Threshadon Meat first and the Preserved Pheromone Mixture second."

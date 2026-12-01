@@ -274,6 +274,7 @@
   "entities": {
     "item/10008": {"name": "White Bandit Mask", "itemLevel": 43, "requiredLevel": 38},
     "item/11135": {"name": "Greater Mystic Essence", "itemLevel": 35},
+    "item/11511": {"name": "Cenarion Beacon", "itemLevel": 0, "auctionRestricted": true},
     "item/13459": {"name": "Greater Shadow Protection Potion", "itemLevel": 58, "requiredLevel": 48},
     "item/17028": {"name": "Holy Candle", "itemLevel": 48},
     "item/19482": {"name": "LeCraft Rabbit Pelt", "itemLevel": 1, "auctionRestricted": true},

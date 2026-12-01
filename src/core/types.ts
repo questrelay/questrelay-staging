@@ -89,8 +89,10 @@ export interface Location {
   observedLoot?: boolean;
   /** A reviewed quest, item tooltip, drop table or patch note identifies this source. */
   documentedLoot?: boolean;
-  /** Unrated entry from a broad treasure-chest loot table. */
+  /** Unrated incidental object loot, unsuitable as a guaranteed quest pickup. */
   randomLoot?: boolean;
+  /** Skinning rank required to harvest this camp's corpses. */
+  skinningSkill?: number;
 }
 
 export interface EntityRef {
@@ -371,6 +373,10 @@ export interface NpcRecord {
   rank: number | null;
   /** Reference respawn interval in seconds, when known for a loot source. */
   respawnSeconds?: number;
+  /** Its outdoor spawn is controlled by a world event. */
+  eventControlledRespawn?: boolean;
+  /** Seen during a scripted summon, with no independently placed ordinary spawn. */
+  requiresSummon?: boolean;
   zone: number | null;
   friendly: string | null;
   /** Same-team city faction and playable race mask with forced peace. */
@@ -397,6 +403,7 @@ export interface ItemSource {
   /** Published drop fraction. For quest items it can include ineligible kills. */
   reportedChance?: number;
   randomLoot?: boolean;
+  skinningSkill?: number;
   /** Maximum vendor stock when the catalog records a limited supply. */
   maxCount?: number;
   locations?: Location[];

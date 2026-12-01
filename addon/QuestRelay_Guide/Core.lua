@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.23"
+QuestRelay.VERSION = "0.0.24"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -141,26 +141,29 @@ function QuestRelay:GuideMatchesPlayer(guide)
   return guideRealm == "" or guideRealm == realm
 end
 
--- Saved guides keep their original source and walking geometry. Update the
--- old standalone crystal card in place so its quest counter and progress survive.
-local checkedCrystalGuides = setmetatable({}, {__mode = "k"})
-local function repairCrystalWaypoint(guide)
-  if checkedCrystalGuides[guide] then return end
-  checkedCrystalGuides[guide] = true
+-- Repair only recognizable standalone objectives, so imported guide progress and custom pins survive.
+local checkedLootGuides = setmetatable({}, {__mode = "k"})
+local function repairLootWaypoints(guide)
+  if checkedLootGuides[guide] or not QuestRelayLootWaypoints then return end
+  checkedLootGuides[guide] = true
   local steps = guide.steps or {}
   for i, step in ipairs(steps) do
-    if step.kind == "collect" and step.quest == 600 and step.zone == 33 and step.x == 36.41 and step.y == 55.94
-        and step.detail == "Loot from Verifonix · Quest: Venture Company Mining"
-        and (not step.objectives or #step.objectives <= 1) then
-      step.x, step.y = 41.55, 43.48
-      step.detail = "Loot from Venture Co. Strip Miner · Quest: Venture Company Mining"
+    local site = step.kind == "collect" and QuestRelayLootWaypoints[step.quest]
+    local prefix = site and "Loot from "..site.oldNpc.." · Quest: "
+    if site and step.zone == site.zone and step.x == site.oldX and step.y == site.oldY
+        and (not site.minItems or (type(step.title) == "string" and (tonumber(step.title:match("×(%d+)$")) or 0) >= site.minItems))
+        and (not step.objectives or #step.objectives <= 1)
+        and type(step.detail) == "string" and step.detail:sub(1, #prefix) == prefix then
+      step.x, step.y = site.x, site.y
+      step.detail = "Loot from "..site.npc..step.detail:sub(#("Loot from "..site.oldNpc) + 1)
+      if site.minCombatLevel then step.minCombatLevel = math.max(step.minCombatLevel or 0, site.minCombatLevel) end
       step.walkPath = nil
       -- The preceding transit may carry the walk to the old camp. The next
       -- approach starts from that camp, even when the next action is a turn-in.
       local before = steps[i - 1]
       if before then
         before.arrivalPath = nil
-        if before.kind == "travel" and before.zone == 33 and before.x == 36.41 and before.y == 55.94 then
+        if before.kind == "travel" and before.zone == site.zone and before.x == site.oldX and before.y == site.oldY then
           before.x, before.y, before.walkPath = step.x, step.y, nil
         end
       end
@@ -203,9 +206,9 @@ function QuestRelay:GetGuide()
     local written = QuestRelayGuides and QuestRelayGuides[name]
     local guide = imported or written
     if guide and self:GuideMatchesPlayer(guide) then
-      repairCrystalWaypoint(guide)
+      repairLootWaypoints(guide)
       if imported and written and self:GuideMatchesPlayer(written) then
-        repairCrystalWaypoint(written)
+        repairLootWaypoints(written)
         inheritRouteData(imported, written)
       end
       return guide

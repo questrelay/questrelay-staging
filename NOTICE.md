@@ -36,6 +36,32 @@ Examples include [Foreman Cozzle](https://www.wowhead.com/forever/npc=4723/forem
 [Southsea Brigand](https://www.wowhead.com/forever/npc=3381/southsea-brigand)
 and [Caliph Scorpidsting](https://www.wowhead.com/forever/npc=7847/caliph-scorpidsting).
 
+For quest loot, Quest Relay counts distinct Questie positions attributable to a
+single creature type and reachable within a 175-yard walk each way. The data
+build also checks the original VMaNGOS world database (migration
+`20261127164610`) for creatures summoned by scripts or spells and for timers
+controlled by world events. The reviewed export records each controller ID. Recreate
+it with `python scripts/quest-loot-triggers.py PATH_TO_VMANGOS_SQLITE`.
+The Lurking Feral Scar, for example, can drop a hide during the OOX-22/FE
+ambush. Its quest-eligible loot chance says nothing about how often an escort
+passes. [VMaNGOS world database](https://github.com/vmangos/core/releases/tag/db_latest) ·
+[VMaNGOS summon spell effects](https://github.com/vmangos/core/blob/development/src/game/Spells/SpellEffects.cpp) ·
+[Scourge Invasion capital spawns](https://github.com/vmangos/core/blob/development/src/scripts/world/scourge_invasion.cpp#L1154-L1167) ·
+[Script and event records](scripts/forever-triggered-loot.csv) ·
+[Rescue OOX-22/FE!](https://www.wowhead.com/forever/quest=2767/rescue-oox-22-fe)
+
+Arados the Damned and Judge Thelgram have only retired Purgation Isle positions
+in the original world database and no positions on their Forever maps. Baron
+Bloodbane has a recorded patrol point at 33.6, 20.4 in Eastern Plaguelands,
+shared with both of his escorts. [Arados](https://www.wowhead.com/forever/npc=7073/arados-the-damned) ·
+[Judge Thelgram](https://www.wowhead.com/forever/npc=7074/judge-thelgram) ·
+[Baron Bloodbane](https://www.wowhead.com/forever/npc=10819/baron-bloodbane)
+
+Isha Awak has one roaming spawn in the original database (GUID 15085, 109
+patrol waypoints). Players describe following and waiting for this creature
+off Northwatch Hold. Quest Relay counts it once when costing quest loot.
+[Isha Awak](https://www.wowhead.com/forever/npc=3476/isha-awak)
+
 The ordinary Southsea crews in Tanaris and the Barrens have additional evidence.
 Quest Relay models direct gains up to 11,999/12,000 Honored with the local town
 and half-rate gains for the other three original cartel towns through Exalted.

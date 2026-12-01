@@ -1,0 +1,20 @@
+-- Generated from src/core/savedLootWaypoints.json by scripts/package-addon.py.
+QuestRelayLootWaypoints = {
+  [600] = {zone=33, oldNpc="Verifonix", oldX=36.41, oldY=55.94, npc="Venture Co. Strip Miner", x=41.55, y=43.48, z=40},
+  [7721] = {zone=357, minItems=6, oldNpc="Sea Elemental", oldX=44.21, oldY=49.69, npc="Sea Spray", x=45.85, y=51.74, z=8},
+  [7726] = {zone=357, minItems=6, oldNpc="Sea Elemental", oldX=44.21, oldY=49.69, npc="Sea Spray", x=45.85, y=51.74, z=8},
+  [9126] = {zone=139, minItems=30, oldNpc="Lord Darkscythe", oldX=21.95, oldY=25.76, npc="Scourge Soldier", x=14.28, y=25.26, z=100},
+  [9127] = {zone=139, minItems=30, oldNpc="Lord Darkscythe", oldX=21.95, oldY=25.76, npc="Scourge Soldier", x=14.28, y=25.26, z=100},
+  [7795] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [7800] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [7805] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [7811] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [7818] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [7823] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [7824] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [7836] = {zone=28, minItems=60, oldNpc="Scarlet Hunter", oldX=47.33, oldY=51.38, npc="Scarlet Hunter", x=51.63, y=44.53, z=57},
+  [2821] = {zone=357, oldNpc="Lurking Feral Scar", oldX=55.29, oldY=53.76, npc="Feral Scar Yeti", x=55.02, y=56.33, z=63},
+  [2822] = {zone=357, oldNpc="Lurking Feral Scar", oldX=55.29, oldY=53.76, npc="Feral Scar Yeti", x=55.02, y=56.33, z=63},
+  [7733] = {zone=357, minCombatLevel=45, oldNpc="Lurking Feral Scar", oldX=55.29, oldY=53.76, npc="Rage Scar Yeti", x=53.28, y=31.85, z=143},
+  [7734] = {zone=357, minCombatLevel=45, oldNpc="Lurking Feral Scar", oldX=55.29, oldY=53.76, npc="Rage Scar Yeti", x=53.28, y=31.85, z=143},
+}

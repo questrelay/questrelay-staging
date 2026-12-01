@@ -48,8 +48,12 @@ export class PlannerQuestIndex {
         const tool = o.requiredTool;
         if (!tool || !o.toolPickup?.length || stock?.has(tool) || prepared.has(tool)) return [o];
         prepared.add(tool);
+        const npc = o.toolPickup[0].sourceId;
+        const contact = npc && o.toolPickup.every(p => p.source === "interact" && p.sourceId === npc)
+          ? this.dataset.npcs[npc]?.name : undefined;
         return [{ i: o.i, type: "item", target: tool, amount: 1, name: this.dataset.items[tool]?.name ?? null,
-          text: null, locations: o.toolPickup, componentOf: o.name ?? quest.name, componentBagTarget: 1 }, o];
+          text: null, locations: o.toolPickup, instruction: contact ? `Speak with ${contact}` : undefined,
+          componentOf: o.name ?? quest.name, componentBagTarget: 1 }, o];
       });
     }
     // A supplied pack is available at a fresh pickup. For a carried quest,

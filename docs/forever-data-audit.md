@@ -6,6 +6,8 @@ The [full-catalog route audit](quest-route-validity.md) contains the latest per-
 
 The [Wowhead follow-up](wowhead-findings.md) checks the uncertain quest requirements, item sources and map locations identified below.
 
+The [December quest-loot audit](quest-loot-farms.md) revisits outdoor farming locations, including the earlier Silk Cloth finding.
+
 The northern Brinescale camp was recorded as a source for both Brinescale Tridents and Akiris Reed. That let the planner combine two objectives that belong at different ends of Stranglethorn Vale. A regenerated guide sends the player to Brinescale Skirmishers at **23.07, 26.12** for tridents and Naga Explorers at **26.20, 62.42** for reeds. A route test also starts with ten tridents in the bags and checks that only the southern collection survives export to the addon.
 
 ## Initial catalog check
@@ -23,7 +25,7 @@ The comparison used the Forever catalog in [Factoruide](https://github.com/brouz
 ## Corrections that affect a guide
 
 - **Item sources.** Removing the twelve-source limit and incorporating verified additions brought the export from 8,876 to 44,600 item-source links. The observed-loot supplement corroborates 106 item–NPC links for 62 quest items, including 27 links missing upstream. Quest-specific observations apply to the witnessed quest. An eligible vendor, documented drop or dedicated quest object takes priority over an unconfirmed NPC pin.
-- **Coordinates and eligibility.** A representative spawn uses an actual source coordinate in the appropriate map frame. The planner checks the character's ability to fight a source and respects excluded zones. For *Caught!*, an Alliance character at the Rebel Camp can farm Kurzen's Agent for Silk Cloth. The Rebel Watchman remains an option for Horde. Corrected all ten Warlock *Binding* quests to use the appropriate summoning circle.
+- **Coordinates and eligibility.** A representative spawn uses an actual source coordinate in the appropriate map frame. The planner checks the character's ability to fight a source and respects excluded zones. For *Caught!*, a later check found that Kurzen's Agent spawns during an event. The planner now looks for an accessible cloth farm. All ten Warlock *Binding* quests use the appropriate summoning circle.
 - **Quest contacts and work.** Removed the general fallback that supplied the pickup NPC for a missing turn-in. Recovered seven omitted quests, including *Arcane Refreshment*, and 13 exploration objectives. Recovered 52 explicit material or kill objectives across 36 quests. Both factions' Druid aquatic-form chains now visit their own lockboxes before the shrine. Outdoor work without a supported destination no longer gets placed at the center of the zone. A confirmed completed quest in the player's log can still be delivered to a known recipient.
 - **Procurement.** Inventory containers no longer borrow map coordinates from unrelated world objects sharing their numeric IDs. Restored 14 object names and locations for five containers. Checking the binding text for 197 quest items whose names matched spells identified 26 restrictions that rule out an auction purchase, including Crystal Restore and the Top Piece of Lord Valthalak's Amulet. Frost Oil remains a valid auction purchase.
 - **Character and world data.** Race/class choices and starting standings use the client's records, including both Skyborne factions. Four inn assistants were removed from the bind list. The source distinguishes a dungeon entrance from an exact indoor contact when only the entrance can be mapped.

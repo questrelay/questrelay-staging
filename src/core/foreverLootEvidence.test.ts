@@ -21,6 +21,27 @@ it("keeps solo corpse observations scoped to their quest and marks ordinary loot
   expect(items[3577].sources).toContainEqual(expect.objectContaining({
     type: "object", id: 2855, randomLoot: true, chance: 0,
   }));
+  // Hillsbrad's granite is a guaranteed quest pickup. Its imported silk
+  // link cannot support farming, even when the character is at the node.
+  expect(items[4521].sources).toContainEqual(expect.objectContaining({ type: "object", id: 2714, chance: 1 }));
+  expect(items[4306].sources).toContainEqual(expect.objectContaining({ type: "object", id: 2714, randomLoot: true }));
+  expect(items[4471].sources).toContainEqual(expect.objectContaining({ type: "object", id: 3076, randomLoot: true }));
+  expect(items[2589].sources).toContainEqual(expect.objectContaining({ type: "object", id: 2845, randomLoot: true }));
+  expect(items[4363].sources).toContainEqual(expect.objectContaining({ type: "object", id: 19019, chance: 0.3 }));
+  for (const id of [11512, 11513, 11514, 11515]) {
+    expect(items[id].sources.flatMap(s => s.locations ?? []).every(p => p.zone === 361)).toBe(true);
+  }
+  expect(quests.find(q => q.id === 4110)?.objectives[0]).toMatchObject({
+    requiredTool: 11511, toolPickup: [expect.objectContaining({ source: "interact", sourceId: 9529 })],
+  });
+  expect(items[11511]).toMatchObject({ name: "Cenarion Beacon", auctionRestricted: true });
+  for (const item of [4470, 4471]) {
+    for (const merchant of [4082, 4084]) {
+      expect(items[item].sources).toContainEqual(expect.objectContaining({
+        type: "vendor", id: merchant, locations: expect.arrayContaining([expect.objectContaining({ zone: 406 })]),
+      }));
+    }
+  }
   expect(items[8165].sources.find(s => s.type === "npc" && s.id === 12739)?.chance ?? 0).toBe(0);
   expect(items[5085].sources.find(s => s.type === "npc" && s.id === 3258)?.chance).toBeGreaterThan(1);
 });

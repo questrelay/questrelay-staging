@@ -329,7 +329,8 @@ progress favors the shorter guide.
 ## Data
 
 The committed data in `public/data/forever/` is extracted from Factoruide's
-Forever database. Rebuilding the outdoor terrain requires Node.js 22.15 or newer.
+Forever database. The terrain and quest-loot camp build requires Node.js 22.15
+or newer and the project dependencies installed with `npm ci`.
 Rebuilding the dungeon floor textures requires Python with Pillow 11.2.1 or newer.
 
 ```sh
@@ -362,6 +363,9 @@ The [Forever data audit](docs/forever-data-audit.md) documents verified correcti
 and remaining coverage gaps. Run `python scripts/audit-data.py` to check the
 export, or pass `--database PATH_TO_FOREVER_SQLITE --csv findings.csv` to include
 upstream comparisons and save the individual findings.
+
+Run `npm run audit:loot` to replay outdoor quest-item farms from scarce spawns.
+The [quest-loot audit](docs/quest-loot-farms.md) documents corrected waypoints and remaining gaps in spawn and drop evidence.
 
 ## Project layout
 

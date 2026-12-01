@@ -25,6 +25,7 @@ The mixed-route sweep generated 340 guides across all 56 playable race/class com
 - Look up its giver, collector and objective sources in the [quest evidence table](quest-evidence.csv). The [offer comparison](quest-offer-gates.csv) records source-specific prerequisites and availability conditions.
 - For quests with no upstream objective rows, the [text-objective review](quest-text-check.csv) records the work represented in Quest Relay or the evidence for a contact-only step. Named events, costs, missing recipients and supplied parcels can all affect a quest with zero raw counters.
 - The [catalog findings](forever-data-findings.csv) include references to quests outside the guide, unmapped sources, unknown yields and repeatables whose farming rules have yet to be established.
+- The [outdoor loot audit](quest-loot-farms.md) records which repeat-drop waypoints were replayed, which camps changed and where Forever spawn or yield evidence is incomplete.
 - The [intermediate material review](quest-source-materials.csv) covers keys, bait, tools and other inputs that can be missing even when the final quest counter is present.
 
 ## What the route checks caught

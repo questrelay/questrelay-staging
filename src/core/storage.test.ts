@@ -153,6 +153,21 @@ describe("version-one library upgrades", () => {
     }
   });
 
+  it("repairs old stack farms without moving short, merged or customized objectives", () => {
+    const old = { id: "bones", kind: "collect", zone: 139, zoneName: "Eastern Plaguelands", x: 21.95, y: 25.76,
+      questId: 9127, title: "Collect Bone Fragments ×30", detail: "Loot from Lord Darkscythe · Quest: Bone Fragments" };
+    const short = { ...old, id: "short", title: "Collect Bone Fragments ×5" };
+    const merged = { ...old, id: "merged", objectiveRefs: [{ questId: 9127, index: 1 }, { questId: 9126, index: 1 }] };
+    const custom = { ...old, id: "custom", detail: "Collect your remaining fragments here" };
+    const malformed = { ...old, id: "malformed", detail: 5 };
+    const yeti = { ...old, id: "yeti", questId: 7733, zone: 357, x: 55.29, y: 53.76, title: "Collect Rage Scar Yeti Hide ×10",
+      detail: "Loot from Lurking Feral Scar · Quest: Improved Quality", minCombatLevel: 46 };
+    const result = guideFromFile(JSON.stringify({ ...guide, steps: [old, short, merged, custom, malformed, yeti] }));
+    expect(result.steps[0]).toMatchObject({ id: "bones", x: 14.28, y: 25.26, detail: "Loot from Scourge Soldier · Quest: Bone Fragments" });
+    expect(result.steps.slice(1, 5)).toEqual([short, merged, custom, malformed]);
+    expect(result.steps[5]).toMatchObject({ id: "yeti", x: 53.28, y: 31.85, minCombatLevel: 46, detail: expect.stringContaining("Rage Scar Yeti ·") });
+  });
+
   it("preserves current guides and adds missing records from an older library", () => {
     const current = { ...guide, id: "current", name: "New entry" };
     entries.set(storageKeys().guides, JSON.stringify([current]));

@@ -6,6 +6,7 @@ import { GENERATED_QUEST_OVERRIDES } from "./foreverQuestOverrides.generated";
 // AtlasLootClassic_Crafting recipe lists. A spell-name match alone can also
 // describe a quest item, so it cannot establish this purchase alternative.
 export const MARKET_CRAFTS: ReadonlyMap<number, string> = new Map([
+  [2841, "Mining"], // Bronze Bar, made with Smelt Bronze (2659)
   [2868, "Blacksmithing"], // Patterned Bronze Bracers
   [3823, "Alchemy"],       // Lesser Invisibility Potion
   [3829, "Alchemy"],       // Frost Oil
@@ -29,6 +30,7 @@ export function canShopForQuestItem(dataset: Dataset, itemId: number, hasSource:
 // Engineers create these units with an item. A recorded sighting is not
 // a place a player can return to for the parts they drop.
 export const ENGINEERING_SUMMONS: ReadonlySet<number> = new Set([
+  2673, // Target Dummy
   2674, // Advanced Target Dummy
   2676, // Compact Harvest Reaper
 ]);
