@@ -14,6 +14,7 @@ import { DATA_ADDON_TOC, GUIDE_ADDON_VERSION, crlf, guideToLua, parseProfile } f
 import { prepareAddonGuides } from "../core/addonWalks";
 import { questItemRequirements } from "../core/questItems";
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTitle, Tabs } from "../components/ui";
+import { SourceCodeLink } from "../components/SourceCodeLink";
 import { Clipboard, Download, FolderOpen, Gamepad2, PlugZap, RefreshCw, Star, Upload, UserRound } from "lucide-react";
 
 export function AddonPage() {
@@ -141,6 +142,7 @@ export function AddonPage() {
                 <Button variant="secondary" onClick={downloadData} disabled={!activeGuide} icon={<Download size={16} />}>Download guide data</Button>
               </>
             )}
+            <SourceCodeLink addon />
           </div>
         </Card>
 

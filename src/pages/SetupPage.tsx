@@ -2,6 +2,7 @@ import { GUIDE_ADDON_VERSION } from "../core/addon";
 import { useEffect, useState } from "react";
 import { useApp } from "../state";
 import { CharacterEditor } from "../components/CharacterEditor";
+import { SourceCodeLink } from "../components/SourceCodeLink";
 import { Badge, Button, Card, ProgressBar, TextInput } from "../components/ui";
 import { addonStatus as fetchStatus, installGuideAddonFiles, isDesktop, pickWowFolder } from "../core/desktop";
 import { emptyCharacter } from "../core/guide";
@@ -81,7 +82,10 @@ export function SetupPage() {
           <span className="brand-mark"><Compass size={24} strokeWidth={1.7} /></span>
           <span className="brand-text"><strong>Quest</strong>{" "}<span>Relay</span></span>
         </div>
-        <button className="skip-link" onClick={() => finish(false)}>Skip setup</button>
+        <div className="row wrap setup-topbar-actions">
+          <SourceCodeLink />
+          <button className="skip-link" onClick={() => finish(false)}>Skip setup</button>
+        </div>
       </header>
 
       <main className="setup-layout">

@@ -2,6 +2,7 @@ import { version as appVersion } from "../../package.json";
 import { useApp } from "../state";
 import { NavItem } from "./NavItem";
 import { CharacterChip } from "./CharacterChip";
+import { SourceCodeLink } from "./SourceCodeLink";
 import { classInfo, raceInfo } from "../core/data";
 import { Compass, LayoutDashboard, Map, PlusCircle, PlugZap, Settings, Star } from "lucide-react";
 
@@ -55,6 +56,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="sidebar-footer">
           <span className="version">Quest Relay {appVersion}</span>
           <span className="version muted">Guide data: Forever</span>
+          <SourceCodeLink />
         </div>
       </aside>
       <main className="main">{children}</main>
