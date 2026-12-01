@@ -96,7 +96,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [addon, setAddon] = useState<AddonStatus | null>(null);
   const [addonBusy, setAddonBusy] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [route, setRoute] = useState<Route>(() => parseRoute());
+  const [route, setRoute] = useState<Route>(() => parseRoute(canonicalRouteHash()));
   const navigationGuard = useRef<(() => Promise<boolean>) | null>(null);
   const pendingNavigation = useRef<Promise<boolean> | null>(null);
   const navigationAttempt = useRef(0);
@@ -175,10 +175,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Back/Forward already moved the address bar. Tag new hash links so a declined Back can be undone.
       if (window.location.hash !== target || target === lastHash.current) return;
       historyIndex.current = window.history.state?.questRelayIndex ?? historyIndex.current + 1;
-      window.history.replaceState({ ...window.history.state, questRelayIndex: historyIndex.current }, "");
+      window.history.replaceState({ ...window.history.state, questRelayIndex: historyIndex.current }, "", canonicalRouteHash(target) || window.location.href);
     } else {
       historyIndex.current = (window.history.state?.questRelayIndex ?? historyIndex.current) + 1;
-      window.history.pushState({ questRelayIndex: historyIndex.current }, "", target);
+      window.history.pushState({ questRelayIndex: historyIndex.current }, "", canonicalRouteHash(target));
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
     lastHash.current = window.location.hash;
@@ -187,7 +187,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     historyIndex.current = window.history.state?.questRelayIndex ?? historyIndex.current;
-    window.history.replaceState({ ...window.history.state, questRelayIndex: historyIndex.current }, "");
+    lastHash.current = canonicalRouteHash();
+    window.history.replaceState({ ...window.history.state, questRelayIndex: historyIndex.current }, "", lastHash.current || window.location.href);
     const onHash = () => { void changeRoute(window.location.hash, true); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -530,7 +531,12 @@ export function useActiveProgress(): number {
   return activeGuide && activeProgress ? progressFraction(activeGuide, activeProgress) : 0;
 }
 
-function parseRoute(hash = typeof window === "undefined" ? "" : window.location.hash): Route {
+function canonicalRouteHash(hash = typeof window === "undefined" ? "" : window.location.hash): string {
+  // Browser bookmarks from the old welcome wizard now open the dashboard.
+  return !isDesktop() && /^#\/?setup\/?$/.test(hash) ? "#/dashboard" : hash;
+}
+
+function parseRoute(hash: string): Route {
   const path = hash.replace(/^#\/?/, "").replace(/\/$/, "");
   if (!path || path === "dashboard") return { page: "dashboard" };
   if (path === "setup") return { page: "setup" };

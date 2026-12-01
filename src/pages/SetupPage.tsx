@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { useApp } from "../state";
 import { CharacterEditor } from "../components/CharacterEditor";
 import { SourceCodeLink } from "../components/SourceCodeLink";
-import { Badge, Button, Card, ProgressBar, TextInput } from "../components/ui";
-import { addonStatus as fetchStatus, installGuideAddonFiles, isDesktop, pickWowFolder } from "../core/desktop";
+import { Button, ProgressBar, TextInput } from "../components/ui";
+import { addonStatus as fetchStatus, installGuideAddonFiles, pickWowFolder } from "../core/desktop";
 import { emptyCharacter } from "../core/guide";
 import type { AppSettings, CharacterProfile } from "../core/types";
 import { CheckCircle2, ChevronLeft, ChevronRight, Compass, Download, FolderOpen, Map, PlugZap, Sparkles, UserRound } from "lucide-react";
@@ -23,17 +23,15 @@ export function SetupPage() {
   const [character, setCharacter] = useState<CharacterProfile>(() => profile ?? emptyCharacter(1, 1, 1));
   const [targetLevel, setTargetLevel] = useState(60);
   const [installBusy, setInstallBusy] = useState(false);
-  const desktop = isDesktop();
-  const browserWelcome = !desktop && step === 0;
 
   useEffect(() => {
-    if (!desktop || settings.wowDir) return;
+    if (settings.wowDir) return;
     import("../core/desktop").then((m) =>
       m.detectWowFolder().then((dir) => {
         if (dir) setSettings({ ...settings, wowDir: dir });
       }),
     );
-  }, [desktop, setSettings, settings]);
+  }, [setSettings, settings]);
 
   if (!dataset) return null;
 
@@ -124,7 +122,7 @@ export function SetupPage() {
               </div>
               <div className="setup-note">
                 <strong>WoW Forever, levels 1–60.</strong>{" "}
-                {desktop ? "The first version focuses on Forever. Classic and TBC can come later." : "Generate and save your route in this browser. The in-game addon is optional."}
+                The first version focuses on Forever. Classic and TBC can come later.
               </div>
             </div>
           )}
@@ -133,31 +131,21 @@ export function SetupPage() {
             <div className="setup-panel">
               <span className="eyebrow"><FolderOpen size={14} /> Game folder</span>
               <h2>Where is World of Warcraft?</h2>
-              <p className="muted">The desktop app uses this folder to install the addon and read your character profile. In the browser, you can skip this and paste your profile instead.</p>
-              {desktop ? (
-                <>
-                  <label className="field">
-                    <span>World of Warcraft folder</span>
-                    <div className="row">
-                      <TextInput value={settings.wowDir} onChange={(e) => update({ wowDir: e.target.value })} placeholder="C:\Program Files (x86)\World of Warcraft" />
-                      <Button onClick={browse} icon={<FolderOpen size={16} />}>Browse</Button>
-                    </div>
-                  </label>
-                  <div className={`status-line ${settings.wowDir ? "ok" : "warn"}`}>
-                    {settings.wowDir ? <CheckCircle2 size={16} /> : <Compass size={16} />}
-                    <span>{settings.wowDir ? "Folder set. The app will look for the Forever client and the addon inside it." : "You can also finish this later in Settings."}</span>
-                  </div>
-                  <div className="setup-inline-actions">
-                    <Button variant="ghost" onClick={() => import("../core/desktop").then((m) => m.detectWowFolder().then((dir) => dir && update({ wowDir: dir })))}>Detect automatically</Button>
-                  </div>
-                </>
-              ) : (
-                <Card className="browser-note">
-                  <Badge tone="blue">Browser mode</Badge>
-                  <h3>No folder needed</h3>
-                  <p className="muted">Your guides and progress stay in this browser. Import a character profile by pasting the text from <code>/qr profile</code>, and download the addon data when you want to play in game.</p>
-                </Card>
-              )}
+              <p className="muted">The desktop app uses this folder to install the addon and read your character profile.</p>
+              <label className="field">
+                <span>World of Warcraft folder</span>
+                <div className="row">
+                  <TextInput value={settings.wowDir} onChange={(e) => update({ wowDir: e.target.value })} placeholder="C:\Program Files (x86)\World of Warcraft" />
+                  <Button onClick={browse} icon={<FolderOpen size={16} />}>Browse</Button>
+                </div>
+              </label>
+              <div className={`status-line ${settings.wowDir ? "ok" : "warn"}`}>
+                {settings.wowDir ? <CheckCircle2 size={16} /> : <Compass size={16} />}
+                <span>{settings.wowDir ? "Folder set. The app will look for the Forever client and the addon inside it." : "You can also finish this later in Settings."}</span>
+              </div>
+              <div className="setup-inline-actions">
+                <Button variant="ghost" onClick={() => import("../core/desktop").then((m) => m.detectWowFolder().then((dir) => dir && update({ wowDir: dir })))}>Detect automatically</Button>
+              </div>
             </div>
           )}
 
@@ -166,34 +154,19 @@ export function SetupPage() {
               <span className="eyebrow"><PlugZap size={14} /> Addon</span>
               <h2>Bring the route into the game.</h2>
               <p className="muted">The addon shows the current step, next steps, a compass and a progress bar.</p>
-              {desktop ? (
-                <>
-                  <div className="status-line ok">
-                    <PlugZap size={16} />
-                    <span>{addon?.addonInstalled ? "Quest Relay Guide is installed." : addon?.found === false ? "Choose a valid WoW folder first." : "Ready to install the guide addon files."}</span>
-                  </div>
-                  <div className="setup-inline-actions">
-                    <Button variant="primary" icon={<Download size={16} />} onClick={installAddon} disabled={installBusy || !settings.wowDir}>
-                      {installBusy ? "Installing…" : "Install addon files"}
-                    </Button>
-                    <Button variant="ghost" onClick={() => refreshAddon()}>Refresh status</Button>
-                  </div>
-                  <div className="setup-note">
-                    <strong>One-time step.</strong> If the game is already running, restart it once so it finds the new addon folder. The app keeps it updated afterwards.
-                  </div>
-                </>
-              ) : (
-                <>
-                  <Card className="browser-note">
-                    <Badge tone="blue">Browser mode</Badge>
-                    <h3>Install the companion addon</h3>
-                    <p className="muted">Download the ZIP and extract both folders into <code>Interface/AddOns</code>. To use a guide, choose <strong>Copy addon string</strong>, then paste it into <code>/qr import</code> in game.</p>
-                  </Card>
-                  <div className="setup-inline-actions">
-                    <Button variant="secondary" onClick={() => installAddon()}>Download starter addon files</Button>
-                  </div>
-                </>
-              )}
+              <div className="status-line ok">
+                <PlugZap size={16} />
+                <span>{addon?.addonInstalled ? "Quest Relay Guide is installed." : addon?.found === false ? "Choose a valid WoW folder first." : "Ready to install the guide addon files."}</span>
+              </div>
+              <div className="setup-inline-actions">
+                <Button variant="primary" icon={<Download size={16} />} onClick={installAddon} disabled={installBusy || !settings.wowDir}>
+                  {installBusy ? "Installing…" : "Install addon files"}
+                </Button>
+                <Button variant="ghost" onClick={() => refreshAddon()}>Refresh status</Button>
+              </div>
+              <div className="setup-note">
+                <strong>One-time step.</strong> If the game is already running, restart it once so it finds the new addon folder. The app keeps it updated afterwards.
+              </div>
             </div>
           )}
 
@@ -212,7 +185,7 @@ export function SetupPage() {
               <h2>You are set.</h2>
               <p className="muted">Here is what the app knows. You can change everything later in Settings.</p>
               <div className="ready-list">
-                <div><span className="ready-check">{settings.wowDir ? <CheckCircle2 size={18} /> : <Compass size={18} />}</span><div><strong>Game folder</strong><span>{settings.wowDir || (desktop ? "Not set" : "Browser mode")}</span></div></div>
+                <div><span className="ready-check">{settings.wowDir ? <CheckCircle2 size={18} /> : <Compass size={18} />}</span><div><strong>Game folder</strong><span>{settings.wowDir || "Not set"}</span></div></div>
                 <div><span className="ready-check">{addon?.addonInstalled ? <CheckCircle2 size={18} /> : <Compass size={18} />}</span><div><strong>Addon</strong><span>{addon?.addonInstalled ? "Installed" : "Install it from the Addon page anytime"}</span></div></div>
                 <div><span className="ready-check">{character.name ? <CheckCircle2 size={18} /> : <Compass size={18} />}</span><div><strong>Character</strong><span>{character.name} · level {character.level} to {targetLevel}</span></div></div>
                 <div><span className="ready-check">{guides.length ? <CheckCircle2 size={18} /> : <Compass size={18} />}</span><div><strong>First guide</strong><span>{guides.length ? `${guides.length} guide${guides.length === 1 ? "" : "s"} ready` : "Create it next — it only takes a moment"}</span></div></div>
@@ -226,17 +199,8 @@ export function SetupPage() {
           )}
 
           <div className="setup-nav">
-            {browserWelcome ? (
-              <Button variant="ghost" onClick={() => setStep(2)}>Set up the addon</Button>
-            ) : (
-              <Button variant="ghost" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0} icon={<ChevronLeft size={16} />}>Back</Button>
-            )}
-            {browserWelcome ? (
-              <Button variant="primary" icon={<Map size={16} />} onClick={() => {
-                update({ onboardingDone: true });
-                navigate("new");
-              }}>Plan a route</Button>
-            ) : step < STEPS.length - 1 ? (
+            <Button variant="ghost" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0} icon={<ChevronLeft size={16} />}>Back</Button>
+            {step < STEPS.length - 1 ? (
               <Button variant="primary" onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>
                 Continue <ChevronRight size={16} />
               </Button>

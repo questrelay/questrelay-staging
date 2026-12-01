@@ -91,7 +91,7 @@ export function SettingsPage() {
   const clear = async () => {
     if (!await confirmAction("Delete all guides, progress, profiles, saved character locations and settings from this app? This cannot be undone.")) return;
     resetAll();
-    window.location.hash = "#/setup";
+    window.location.hash = desktop ? "#/setup" : "#/dashboard";
     window.location.reload();
   };
 

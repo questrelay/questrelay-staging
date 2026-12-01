@@ -206,7 +206,7 @@
   .setup-panel .lead { font-size: 14px; }
   .setup-panel .welcome-feature-grid, .setup-panel .ready-list { gap: 8px; margin: 14px 0; }
   .setup-panel .welcome-feature-grid > div, .setup-panel .ready-list > div { padding: 10px; }
-  .setup-panel .setup-note, .setup-panel .browser-note { margin-top: 12px; padding: 10px; }
+  .setup-panel .setup-note { margin-top: 12px; padding: 10px; }
   .setup-nav { flex: none; margin-top: 12px; padding-top: 8px; }
 }
 

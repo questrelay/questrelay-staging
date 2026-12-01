@@ -73,7 +73,7 @@ async function checkEditor(page, activate) {
 }
 
 for (const engine of [firefox, webkit]) {
-  test(`${engine.name()} shows race and class icons in setup and New guide`, async () => {
+  test(`${engine.name()} opens the web planner directly and keeps desktop setup`, async () => {
     const touch = engine === webkit;
     const browser = await engine.launch();
     try {
@@ -82,14 +82,80 @@ for (const engine of [firefox, webkit]) {
         hasTouch: touch, isMobile: touch, reducedMotion: "reduce",
       });
       const activate = locator => touch ? locator.tap() : locator.click();
+      const firstGuide = page.getByRole("button", { name: "Create my first guide" });
       await page.goto(site);
-      await activate(page.getByRole("button", { name: "Character", exact: true }));
+      await firstGuide.waitFor();
+      assert.equal(await page.getByRole("button", { name: "Finish setup" }).count(), 0);
+      assert.equal(await page.getByText("Game folder", { exact: true }).count(), 0);
+      assert.ok(await page.getByRole("link", { name: "Source code on GitHub" }).count());
+      await activate(page.getByRole("button", { name: "Get the addon" }));
+      await page.getByRole("button", { name: "Download addon files" }).waitFor();
+      await page.goBack();
+      await activate(firstGuide);
+      await page.getByRole("heading", { name: "Build your route" }).waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem("questrelay.v1.profile")), null);
       await checkEditor(page, activate);
-      await activate(page.getByRole("button", { name: "Continue", exact: true }));
-      await activate(page.getByRole("button", { name: "Create my first guide" }));
-      await checkEditor(page, activate);
+      await page.reload();
+      await page.getByRole("heading", { name: "Build your route" }).waitFor();
+      await page.goto(new URL("#/addon", site).href);
+      await page.getByRole("button", { name: "Download addon files" }).waitFor();
+      await page.goto(new URL("#/setup", site).href);
+      await firstGuide.waitFor();
+      assert.equal(new URL(page.url()).hash, "#/dashboard");
+      await page.goBack();
+      await page.getByRole("heading", { name: "Addon", exact: true }).waitFor();
+
+      const desktop = await browser.newPage({ reducedMotion: "reduce" });
+      await desktop.addInitScript(() => {
+        window.__TAURI_INTERNALS__ = {
+          invoke: async command => {
+            if (command === "detect_wow_folder") return null;
+            throw new Error(`Unexpected desktop command: ${command}`);
+          },
+        };
+      });
+      await desktop.goto(site);
+      await desktop.getByRole("button", { name: "Game folder", exact: true }).click();
+      await desktop.getByRole("heading", { name: "Where is World of Warcraft?" }).waitFor();
+      await desktop.getByRole("button", { name: "Character", exact: true }).click();
+      await checkEditor(desktop, locator => locator.click());
+      await desktop.getByRole("button", { name: "Continue", exact: true }).click();
+      await desktop.getByRole("button", { name: "Finish setup" }).click();
+      await desktop.getByRole("button", { name: "Create my first guide" }).waitFor();
     } finally {
       await browser.close();
     }
   });
 }
+
+test("a returning browser opens its saved guide even with incomplete setup", async () => {
+  const browser = await firefox.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(new URL("#/new", site).href);
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
+    const name = "Returning player's guide";
+    await page.getByRole("textbox", { name: /Guide name/ }).fill(name);
+    await page.getByRole("combobox", { name: /Route search workers/ }).selectOption("1");
+    await page.getByRole("button", { name: "Generate guide", exact: true }).click();
+    await page.getByRole("button", { name: "Save guide", exact: true }).click({ timeout: 60000 });
+    const heading = page.getByRole("heading", { name, exact: true });
+    await heading.waitFor();
+
+    // An older web visit may have saved a guide before onboarding was marked complete.
+    await page.evaluate(() => {
+      const key = "questrelay.v1.settings";
+      const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
+      localStorage.setItem(key, JSON.stringify({ ...settings, onboardingDone: false }));
+    });
+    await page.reload();
+    await heading.waitFor();
+    await page.goto("about:blank");
+    await page.goto(new URL("#/setup", site).href);
+    const openGuide = page.getByRole("button", { name: "Open guide", exact: true });
+    await openGuide.click();
+    await heading.waitFor();
+  } finally {
+    await browser.close();
+  }
+});

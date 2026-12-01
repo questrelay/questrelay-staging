@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { FarmStanding } from "../components/FarmStanding";
+import { SourceCodeLink } from "../components/SourceCodeLink";
 import {
   advanceStep,
   currentStep,
@@ -15,6 +16,7 @@ import {
 } from "../core/guide";
 import { classInfo, raceInfo, zoneName } from "../core/data";
 import { sameCharacterIdentity } from "../core/characterLocations";
+import { isDesktop } from "../core/desktop";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Ring, Stat, Tabs } from "../components/ui";
 import { LevelCurveChart, XpBreakdown } from "../components/GuideCharts";
 import {
@@ -253,17 +255,11 @@ export function DashboardPage() {
 }
 
 function EmptyDashboard() {
-  const { dataset, navigate, settings, profile, characterLocation, guides, addon } = useApp();
-  const checklist = [
-    { label: "Game folder", done: Boolean(settings.wowDir), hint: settings.wowDir ? "Ready" : "Set it in Settings or setup" },
-    { label: "Addon", done: Boolean(addon?.addonInstalled), hint: addon?.addonInstalled ? "Installed" : "Install from the Addon page" },
-    { label: "Character", done: Boolean(profile), hint: profile ? `${profile.name} · level ${profile.level} · Last known location: ${characterLocation(profile) ?? "Unknown"}` : "Create or import one" },
-    { label: "First guide", done: guides.length > 0, hint: guides.length ? `${guides.length} saved` : "Build a route next" },
-  ];
-  const done = checklist.filter((c) => c.done).length;
+  const { dataset, navigate } = useApp();
+  const desktop = isDesktop();
   return (
     <div className="page dashboard-welcome">
-      <PageHeader eyebrow="Welcome" title="Your leveling journey starts here" subtitle="A clear route, a visual map and a companion addon. No wall of settings." />
+      <PageHeader eyebrow="Welcome" title="Your leveling journey starts here" subtitle={desktop ? "A clear route, a visual map and a companion addon. No wall of settings." : "Plan your WoW Forever route online. Saved guides and progress stay in this browser."} />
       <div className="dashboard-welcome-body" role="region" aria-label="Getting started" tabIndex={0}>
       <div className="empty-dashboard">
         <Card className="empty-hero">
@@ -273,7 +269,12 @@ function EmptyDashboard() {
             <p className="lead">Pick a character and the content you care about, and Quest Relay turns the Forever quest world into a route with zones, steps and XP you can actually see.</p>
             <div className="empty-actions">
               <Button variant="primary" size="lg" onClick={() => navigate("new")} icon={<PlusCircle size={17} />}>Create my first guide</Button>
-              <Button variant="secondary" size="lg" onClick={() => navigate("setup")} icon={<Compass size={17} />}>Finish setup</Button>
+              {desktop
+                ? <Button variant="secondary" size="lg" onClick={() => navigate("setup")} icon={<Compass size={17} />}>Finish setup</Button>
+                : <>
+                    <Button variant="secondary" size="lg" onClick={() => navigate("addon")} icon={<Download size={17} />}>Get the addon</Button>
+                    <SourceCodeLink />
+                  </>}
             </div>
             <div className="empty-metrics">
               <span><strong>{dataset?.meta.counts.quests.toLocaleString()}</strong> quests</span>
@@ -286,22 +287,7 @@ function EmptyDashboard() {
             <div className="hero-rings"><span /><span /><span /></div>
           </div>
         </Card>
-        <Card className="checklist-card">
-          <div className="card-head">
-            <div><span className="eyebrow">Setup</span><h2>{done} of {checklist.length} ready</h2></div>
-            <Badge tone={done === checklist.length ? "green" : "gold"}>{Math.round((done / checklist.length) * 100)}%</Badge>
-          </div>
-          <div className="checklist">
-            {checklist.map((item) => (
-              <button key={item.label} onClick={() => navigate(item.label === "Addon" ? "addon" : "settings")} className={item.done ? "done" : ""}>
-                <span className="checklist-icon">{item.done ? <CheckCircle2 size={17} /> : <span className="checklist-empty" />}</span>
-                <span><strong>{item.label}</strong><small>{item.hint}</small></span>
-                <ChevronRight size={15} />
-              </button>
-            ))}
-          </div>
-          <p className="muted small">The browser works too. The desktop app adds the WoW folder, addon install and profile sync.</p>
-        </Card>
+        {desktop && <DesktopSetupChecklist />}
       </div>
       <div className="empty-feature-row">
         <Card><Map size={22} /><h3>See the route</h3><p className="muted small">Zones, hubs and level badges on a real map of Azeroth.</p></Card>
@@ -310,5 +296,34 @@ function EmptyDashboard() {
       </div>
       </div>
     </div>
+  );
+}
+
+function DesktopSetupChecklist() {
+  const { navigate, settings, profile, characterLocation, guides, addon } = useApp();
+  const checklist = [
+    { label: "Game folder", done: Boolean(settings.wowDir), hint: settings.wowDir ? "Ready" : "Set it in Settings or setup" },
+    { label: "Addon", done: Boolean(addon?.addonInstalled), hint: addon?.addonInstalled ? "Installed" : "Install from the Addon page" },
+    { label: "Character", done: Boolean(profile), hint: profile ? `${profile.name} · level ${profile.level} · Last known location: ${characterLocation(profile) ?? "Unknown"}` : "Create or import one" },
+    { label: "First guide", done: guides.length > 0, hint: guides.length ? `${guides.length} saved` : "Build a route next" },
+  ];
+  const done = checklist.filter((c) => c.done).length;
+  return (
+    <Card className="checklist-card">
+      <div className="card-head">
+        <div><span className="eyebrow">Setup</span><h2>{done} of {checklist.length} ready</h2></div>
+        <Badge tone={done === checklist.length ? "green" : "gold"}>{Math.round((done / checklist.length) * 100)}%</Badge>
+      </div>
+      <div className="checklist">
+        {checklist.map((item) => (
+          <button key={item.label} onClick={() => navigate(item.label === "Addon" ? "addon" : "settings")} className={item.done ? "done" : ""}>
+            <span className="checklist-icon">{item.done ? <CheckCircle2 size={17} /> : <span className="checklist-empty" />}</span>
+            <span><strong>{item.label}</strong><small>{item.hint}</small></span>
+            <ChevronRight size={15} />
+          </button>
+        ))}
+      </div>
+      <p className="muted small">The browser works too. The desktop app adds the WoW folder, addon install and profile sync.</p>
+    </Card>
   );
 }

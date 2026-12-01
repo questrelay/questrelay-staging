@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { AppProvider, useApp } from "./state";
+import { isDesktop } from "./core/desktop";
 import { Layout } from "./components/Layout";
 import { Toasts } from "./components/Toasts";
 import { SetupPage } from "./pages/SetupPage";
@@ -22,6 +23,7 @@ export default function App() {
 
 function Shell() {
   const { route, navigate, settings, dataset, dataLoading, dataProgress, dataError } = useApp();
+  const needsDesktopSetup = isDesktop() && !settings.onboardingDone;
 
   useEffect(() => {
     // The inline boot screen in index.html covers the webview's first paint.
@@ -33,12 +35,12 @@ function Shell() {
   }, [settings.theme]);
 
   useEffect(() => {
-    if (!settings.onboardingDone && route.page !== "setup") navigate("setup");
-  }, [navigate, route.page, settings.onboardingDone]);
+    if (needsDesktopSetup && route.page !== "setup") navigate("setup");
+  }, [navigate, route.page, needsDesktopSetup]);
 
   if (dataLoading) return <LoadingScreen progress={dataProgress} />;
   if (dataError || !dataset) return <ErrorScreen message={dataError ?? "The Forever dataset could not be loaded."} />;
-  if (route.page === "setup" || !settings.onboardingDone) return <SetupPage />;
+  if (route.page === "setup" || needsDesktopSetup) return <SetupPage />;
 
   return (
     <>

@@ -16,7 +16,7 @@ GPL-3.0; the app, planner and addon are new. See [NOTICE.md](NOTICE.md).
 
 ## What is in this first version
 
-- **A short setup wizard** — game folder (desktop), addon, character, done.
+- **Desktop setup** — connect your WoW folder, install the addon and choose a character.
 - **A visual dashboard** — level and XP, guide progress, current step, next
   steps, route map, XP mix and level curve.
 - **Guide generation** — character, professions, preferred/excluded zones,
@@ -49,7 +49,7 @@ GPL-3.0; the app, planner and addon are new. See [NOTICE.md](NOTICE.md).
 - **Desktop + web** — one React app; Tauri adds the WoW folder, addon install and
   automatic profile sync. The browser build works without either.
 
-![The setup welcome screen with options to plan a route or set up the addon](docs/setup.png)
+![The web planner dashboard with the Create my first guide button and optional addon download](docs/welcome.png)
 
 ![Route preferences with Honored selected as the Stormwind reputation goal](docs/preferences.png)
 
@@ -62,6 +62,8 @@ GPL-3.0; the app, planner and addon are new. See [NOTICE.md](NOTICE.md).
 ## Quick start
 
 ### Browser build
+
+On the website, choose **Create my first guide** to pick your character and route preferences. The **Addon** page has the optional in-game download.
 
 Requirements: Node.js 22+.
 
