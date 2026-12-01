@@ -293,18 +293,39 @@ function QuestRelay:DisplayStepTitle(step, fallback)
   return title
 end
 
-function QuestRelay:StepIndex(stepId)
+-- Keep the index for the currently queried itinerary. Clipboard imports and
+-- desktop replacements can have the same name and length but new steps.
+local indexedSteps, indexedLength, indexById
+local function stepIndex(steps, stepId)
   if not stepId then return nil end
-  local steps = self:Steps()
-  for index, step in ipairs(steps) do
-    if step.id == stepId then return index end
+  if steps ~= indexedSteps or #steps ~= indexedLength then
+    indexedSteps, indexedLength, indexById = steps, #steps, {}
+    for i, step in ipairs(steps) do
+      if step.id and not indexById[step.id] then indexById[step.id] = i end
+    end
+    return indexById[stepId]
   end
+  local cached = indexById[stepId]
+  if cached and steps[cached] and steps[cached].id == stepId then return cached end
+  -- An existing table can also be edited in place. Repair a changed or
+  -- missing ID without discarding all the other valid lookups.
+  for index, step in ipairs(steps) do
+    if step.id == stepId then indexById[stepId] = index; return index end
+  end
+  indexById[stepId] = nil
   return nil
 end
 
+function QuestRelay:StepIndex(stepId)
+  if not stepId then return nil end
+  return stepIndex(self:Steps(), stepId)
+end
+
 function QuestRelay:StepById(stepId)
-  local index = self:StepIndex(stepId)
-  return index and self:Steps()[index] or nil
+  if not stepId then return nil end
+  local steps = self:Steps()
+  local index = stepIndex(steps, stepId)
+  return index and steps[index] or nil
 end
 
 function QuestRelay:IsDone(stepId)
@@ -312,21 +333,29 @@ function QuestRelay:IsDone(stepId)
   return state and state.done[stepId] == true or false
 end
 
-function QuestRelay:FirstUndone()
-  local steps = self:Steps()
+local function firstUndone(steps, done)
+  -- Quest credit, manual navigation and resets can all change the live marks.
+  -- Read them directly without resolving the guide and player for every row.
   for _, step in ipairs(steps) do
-    if not self:IsDone(step.id) then return step end
+    if not done or done[step.id] ~= true then return step end
   end
   return nil
+end
+
+function QuestRelay:FirstUndone()
+  local state = self:State()
+  return firstUndone(self:Steps(), state and state.done)
 end
 
 function QuestRelay:CurrentStep()
   local state = self:State()
   if not state then return nil end
-  local step = state.current and self:StepById(state.current)
+  local steps = self:Steps()
+  local index = stepIndex(steps, state.current)
+  local step = index and steps[index]
   -- Prev/Next can browse completed steps; the normal route skips them.
-  if step and (state.browsing or not self:IsDone(step.id)) then return step end
-  step = self:FirstUndone()
+  if step and (state.browsing or state.done[step.id] ~= true) then return step end
+  step = firstUndone(steps, state.done)
   state.current = step and step.id or nil
   state.browsing = false
   return step
@@ -351,12 +380,14 @@ function QuestRelay:ResumeProgress()
 end
 
 function QuestRelay:NextSteps(count)
-  local steps = self:Steps()
   local current = self:CurrentStep()
-  local start = current and (self:StepIndex(current.id) or 0) or 0
   local out = {}
+  local state = self:State()
+  if not current and state then return out end -- CurrentStep already checked the whole itinerary.
+  local steps = self:Steps()
+  local start = current and (stepIndex(steps, current.id) or 0) or 0
   for index = start + 1, #steps do
-    if not self:IsDone(steps[index].id) then
+    if not state or state.done[steps[index].id] ~= true then
       out[#out + 1] = steps[index]
       if #out >= (count or 3) then break end
     end
@@ -368,9 +399,10 @@ function QuestRelay:Progress()
   local steps = self:Steps()
   local state = self:State()
   if not state then return 0, #steps end
+  local marks = state.done
   local done = 0
   for _, step in ipairs(steps) do
-    if state.done[step.id] == true then done = done + 1 end
+    if marks[step.id] == true then done = done + 1 end
   end
   return done, #steps
 end
