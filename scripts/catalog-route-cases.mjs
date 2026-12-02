@@ -143,6 +143,10 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
         !catalog.quests.some(q => q.turnInHelpers?.includes(quest.id) || q.objectives.some(o => o.summonQuest === quest.id)))
         yield { ...context, probe: "completed", profile: { ...profile, questsDone: [...done, quest.id] } };
       yield { ...context, probe: "excluded", profile };
+      if (quest.alternateOfferNpcs?.length) {
+        const zones = new Set(quest.alternateOfferNpcs.flatMap(id => data.npcs[id]?.locations.map(p => p.zone) ?? []));
+        yield { ...context, probe: "excluded all offers", profile, excludedZones: [...zones] };
+      }
       for (const [name, zone] of [["excluded pickup", quest.start?.zone], ["excluded hand-in", quest.end?.zone]]) {
         if (zone && zone !== quest.zone) yield { ...context, probe: name, profile, excludedZone: zone };
       }

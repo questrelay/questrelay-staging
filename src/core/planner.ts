@@ -16,6 +16,7 @@ import {
   travelEstimate,
   located,
   sameZoneWalk,
+  sameQuestCamp,
   worldDistance,
   xpForLevel,
   zoneDistance,
@@ -56,6 +57,7 @@ import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes } from "./flightRoutes";
 import { combineAuctionTrips } from "./shoppingTrips";
+import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
 import { canAcquireItem, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
 import { prerequisiteOrders } from "./reputationPrerequisites";
@@ -337,7 +339,7 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
   const character = characterAtOutdoorStart(dataset, request.character);
   // Fill known gaps for item-started quests and faction-specific turn-ins before
   // anything reads the quest table.
-  dataset = applyPlanningOverrides(dataset, character);
+  dataset = applyPlanningOverrides(dataset, character, request.preferences.excludedZones);
   const index = new PlannerQuestIndex(dataset, request);
   const flights = new FlightRoutes(dataset, character.flightPoints);
   let lastValid: Guide | undefined;
@@ -1578,7 +1580,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     }
     const walk = step.travelMinutes ?? 0;
     const elapsed = step.time! - before;
-    if (walk && located(step) && replaceTrip(step, walk, step.level)) {
+    if (walk && !step.walkOnly && located(step) && replaceTrip(step, walk, step.level)) {
       append({ ...step, travelMinutes: undefined, walkFrom: undefined }, elapsed - walk);
     } else {
       append(step, elapsed);
@@ -1587,7 +1589,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     if (quest?.timeLimit && step.kind === "accept") timers.add(quest.id);
     if (quest && step.kind === "turnin") timers.delete(quest.id);
     const knownObjective = quest?.objectives.find((o) => o.i === step.objectiveIndex)?.locations.length;
-    if (located(step) && !step.detail?.startsWith("Inside ") && (step.kind === "accept" || step.kind === "turnin" || knownObjective)) {
+    if (located(step) && !steps[i + 1]?.walkOnly && !step.detail?.startsWith("Inside ") && (step.kind === "accept" || step.kind === "turnin" || knownObjective)) {
       recordVisit(step, step.level);
     }
   }
@@ -1709,6 +1711,7 @@ function chooseJourney(state: PlannerState, from: Point, to: Location): Journey 
   const { dataset } = state;
   const walk = travelEstimate(dataset, from, to);
   const direct = { minutes: walk.minutes, walk };
+  if (to.walkOnly) return direct;
   // A missing terrain tile still leaves a usable zone-distance estimate.
   // Compare it with a flight whenever both endpoints are known and the zone
   // has two stops. Each station walk alone costs at least 0.3 minutes.
@@ -1922,7 +1925,7 @@ function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = stat
   if (heldQuestStarter(quest, state.bagItems) && from.zone != null) {
     return { zone: from.zone, x: from.x ?? 50, y: from.y ?? 50 };
   }
-  const starter = questStarterObjective(quest);
+  const starter = questStarterObjective(quest, state.bagItems, state.character);
   if (starter) {
     const scope = dungeon ? { dungeon, outdoor: outdoorCombat(state) } : undefined;
     const locations = eligibleItemLocations(state.dataset, starter, level, mode, quest.level,
@@ -1930,7 +1933,7 @@ function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = stat
     let best: Location | null = null;
     let bestMinutes = Infinity;
     for (const point of locations) {
-      if (point.source === "vendor" && !canSpeakToNpc(state, point.sourceId)) continue;
+      if ((point.source === "vendor" || point.source === "dialogue") && !canSpeakToNpc(state, point.sourceId)) continue;
       let minutes = journeyMinutes(state, from, point) + pickupMinutes(state, quest, point);
       if (minutes >= bestMinutes) continue;
       // For a direct item delivery, a cheap one-way drop into the pickup room
@@ -2000,14 +2003,25 @@ function questWork(state: PlannerState, quest: Quest, level = state.level, mode 
   const provided = quest.itemOnAccept;
   const freshTool = provided && !state.inLog.has(quest.id) && (quest.suppliedBundle ||
     quest.objectives.some(o => (o.type === "item" && o.target === provided) || o.exchangeInput?.id === provided ||
-      o.requiredTool === provided || o.actionItems?.includes(provided)));
+      o.requiredTool === provided || o.actionItems?.includes(provided) || o.farmTool?.items.includes(provided)));
+  let work: PlannedObjective[] | null;
   if (freshTool || (quest.suppliedBundle && state.bagItems.has(quest.suppliedBundle.id))) {
     const stock = new Map(state.bagItems);
     if (freshTool) receiveQuestItem(stock, provided!, quest.sourceItem);
     if (quest.suppliedBundle) unpackQuestBundle(stock, quest.suppliedBundle);
-    return state.index.workObjectives(quest, level, mode, dungeon, stock);
+    work = state.index.workObjectives(quest, level, mode, dungeon, stock, state.done, state.reputation);
+  } else {
+    work = state.index.workObjectives(quest, level, mode, dungeon, state.bagItems, state.done, state.reputation);
   }
-  return state.index.workObjectives(quest, level, mode, dungeon, state.bagItems);
+  // A lost gathering tool is unnecessary when the route already prefers the
+  // auction house. Keep that market choice after omitting the replacement trip.
+  if (!work || !quest.objectives.some(o => o.farmTool && o.target != null && canShopForQuestItem(state.dataset, o.target, true))) return work;
+  for (const pickup of work.filter(o => o.picksUpReusableTool)) {
+    const uses: PlannedObjective[] = work.filter(o => o.requiredTool === pickup.target);
+    if (!uses.length || !uses.every(o => o.farmTool && objectiveDestination(state, o, state.position, quest).purchase)) continue;
+    work = work.filter(o => o !== pickup).map(o => uses.includes(o) ? { ...o, locations: [], marketOnly: true } : o);
+  }
+  return work;
 }
 
 function canWorkQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon, withSummons = false): boolean {
@@ -2393,6 +2407,7 @@ type DeliveryPull = Location & { respawnSeconds?: number };
 function farmInputLocations(state: PlannerState, quest: Quest, record: RepeatableQuest, dungeon?: Dungeon): DeliveryPull[] {
   const objective = quest.objectives.find(o => o.type === "item" && o.target === record.farm?.item);
   if (!objective) return [];
+  if (objective.farmTool && !ownedFarmTool(objective, state.bagItems, state.character)) return [];
   const outdoor = outdoorCombat(state);
   const points = eligibleItemLocations(state.dataset, objective, state.level, dungeon ? "dungeon" : outdoor,
     quest.level, state.character.race, state.prefs.excludedZones, dungeon ? { dungeon, outdoor } : undefined, state.character.reputations, state.character.professions, state.character);
@@ -2482,6 +2497,8 @@ function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInpu
     const sources = state.dataset.items[item.id]?.sources;
     if (canShopForQuestItem(state.dataset, item.id, !!sources?.length) &&
         nearestAuctionHouse(state.dataset, state.character, state.position, state.prefs.excludedZones, undefined, state.reputation)) return true;
+    const objective = quest.objectives.find(o => o.type === "item" && o.target === item.id);
+    if (objective?.farmTool && !ownedFarmTool(objective, state.bagItems, state.character)) return false;
     if (acquiringInputs) return canAcquireItem(state.dataset, item.id, missing, state.level, outdoorCombat(state),
       quest.level, state.character.race, state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character);
     return sources?.some(source =>
@@ -2893,7 +2910,8 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
     const known = quest.objectives.find(o => o.type === "item" && o.target === item.id);
     const objective: QuestObjective = { i: 0, type: "item", target: item.id, name: item.name, text: null,
       ...known, amount: quantity, locations: known?.locations ?? [] };
-    objective.locations = eligibleItemLocations(state.dataset, objective, state.level, outdoorCombat(state), quest.level,
+    const tool = ownedFarmTool(objective, state.bagItems, state.character);
+    objective.locations = objective.farmTool && !tool ? [] : eligibleItemLocations(state.dataset, objective, state.level, outdoorCombat(state), quest.level,
       state.character.race, state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character).filter(point =>
       point.source === "vendor" || hasLootEvidence(point));
     const { location, purchase, workMinutes, xp } = objectiveDestination(state, objective, state.position, quest);
@@ -2906,7 +2924,9 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
         `${location.source === "pickpocket" ? "Pickpocket" : "Collect"} ${item.name}${quantityLabel}`;
     addStep(state, { kind: "collect",
       title: action,
-      detail: [purchase?.name ?? itemSourceHint(state.dataset, location), quest.name].filter(Boolean).join(" · "),
+      detail: [purchase?.name ?? itemSourceHint(state.dataset, location),
+        !purchase && tool && objective.farmTool?.equip ? `Wear ${state.dataset.items[tool].name} while looting.` : undefined,
+        quest.name].filter(Boolean).join(" · "),
       zone: location.zone, x: location.x, y: location.y, questId: quest.id, questName: quest.name,
       shoppingItem: { id: item.id, quantity, bagTarget }, xp: xp || undefined,
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
@@ -3776,8 +3796,21 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
     reasons.push("At level 60 this quest contributes to neither a selected dungeon nor an unfinished standing");
   const dungeon = state.index.dungeonFor(q);
   if (dungeon && state.level < dungeon.levelMin - 1) reasons.push(`Below the entry level for ${dungeon.name}`);
-  if (!state.ready.has(id) && !canWorkQuest(state, q, state.level, dungeon ? "dungeon" : outdoorCombat(state), dungeon))
-    reasons.push("Required work has no eligible source or encounter at this level");
+  if (!state.ready.has(id) && !canWorkQuest(state, q, state.level, dungeon ? "dungeon" : outdoorCombat(state), dungeon)) {
+    const length = reasons.length;
+    for (const objective of missingQuestItems(state.index.objectivesFor(q), state.bagItems)) {
+      if (objective.manualAction) reasons.push(objective.manualAction);
+      const points = objective.locations;
+      const npc = points[0]?.sourceId;
+      if (!objective.itemAction || !npc || !points.every(p => p.sourceId === npc && (p.source === "npc" || p.source === "fight"))) continue;
+      const required = Math.min(...points.map(p => minimumFightLevel(state.dataset, npc,
+        dungeon && dungeonContainsArea(dungeon, p.area ?? p.zone) ? "dungeon" : outdoorCombat(state), q.level)));
+      if (Number.isFinite(required) && required > state.level) {
+        reasons.push(`${state.dataset.npcs[npc]?.name ?? objective.name} requires player level ${required} under the selected combat settings`);
+      }
+    }
+    if (reasons.length === length) reasons.push("Required work has no eligible source or encounter at this level");
+  }
   if (!reasons.length && !timedQuestFits(state, q, state.ready.has(id))) reasons.push("Cannot reach the hand-in before the timer expires");
   if (!reasons.length && !isQuestAvailable(state, q)) {
     if (q.level < state.level - 11 && reputationGainFor(state, q) <= 0) reasons.push("Quest is grey and has no useful follow-up or selected standing");
@@ -4326,7 +4359,7 @@ function batchObjectiveLocation(state: PlannerState, item: BatchObjective, batch
         if (other === item || other.location.zone !== point.zone) continue;
         const o = other.objective;
         const sourceId = isKillObjective(o) ? o.target : o.type === "item" && other.location.source === "npc" ? other.location.sourceId : null;
-        if (sourceId !== point.sourceId || !withinBatchRadius(state.dataset, other.location, point)) continue;
+        if (sourceId !== point.sourceId || !sameQuestCamp(state.dataset, other.location, point)) continue;
         if (o.type === "item" && o.target != null) {
           // Each turn-in consumes its own items. Different items can drop on the same kill.
           const existing = drops.get(o.target);
@@ -4447,8 +4480,9 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
         candidate.location.zone === item.location.zone &&
         // A collect-only step needs a marker for a source of every listed item.
         !candidate.objectives.some(other => other.objective.type === "item" && item.objective.type === "item" &&
-          other.location.sourceId !== item.location.sourceId) &&
-        withinBatchRadius(state.dataset, candidate.location, item.location),
+          (other.location.source !== item.location.source || other.location.sourceId !== item.location.sourceId ||
+            (item.location.sourceId == null && item.objective.target !== other.objective.target))) &&
+        sameQuestCamp(state.dataset, candidate.location, item.location),
     );
     if (!stop) {
       stop = { location: item.location, objectives: [] };
@@ -4716,11 +4750,17 @@ function pickupFields(state: PlannerState, quest: Quest, location: Location, mod
   const ref = quest.start;
   const source = location.source ?? ref?.type;
   const id = location.sourceId ?? ref?.id;
-  const npc = id != null && (source === "npc" || source === "vendor") ? state.dataset.npcs[id] : undefined;
+  const npc = id != null && (source === "npc" || source === "vendor" || source === "dialogue") ? state.dataset.npcs[id] : undefined;
   const name = npc?.name ?? (source === "object" && id != null ? state.dataset.objects[id]?.name : null) ?? ref?.name;
   const marker = npc ? { npcId: npc.id, npcName: npc.name } : npcFields(ref);
+  if (source === "dialogue" && quest.sourceItem) {
+    return { title: `Accept: ${quest.name}`, detail: `Ask ${name} for the ${ref?.name}, then use it to accept the quest`,
+      sourceItem: quest.sourceItem, ...marker };
+  }
   if (quest.sourceItem) {
-    const detail = source === "npc" ? `Kill ${name ?? "the mob"}, loot the quest starter, then use it to accept the quest` :
+    const detail = ref?.chestKey ? (source === "npc" && id === ref.chestKey.holder ? `Defeat ${name} and loot the key` : undefined) :
+      ref?.afterDungeonEncounter && ref.instruction ? undefined :
+      source === "npc" ? `Kill ${name ?? "the mob"}, loot the quest starter, then use it to accept the quest` :
       `${source === "vendor" ? "Buy" : "Loot"} the quest starter from ${name ?? "the source"}, then use it to accept the quest`;
     const minCombatLevel = source === "npc" ? minimumFightLevel(state.dataset, id, mode, quest.level) : undefined;
     return { title: `Loot: ${quest.name}`, detail: [detail, ref?.instruction, location.instruction].filter(Boolean).join(" · "), sourceItem: quest.sourceItem, minCombatLevel,
@@ -4765,7 +4805,7 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
   const funded = new Map(state.bagItems);
   for (const { item, count } of supplies) funded.set(item, count);
   if (quest.itemOnAccept && !state.inLog.has(quest.id)) receiveQuestItem(funded, quest.itemOnAccept, quest.sourceItem);
-  const work = state.index.workObjectives(quest, state.level, dungeon ? "dungeon" : outdoorCombat(state), dungeon, funded);
+  const work = state.index.workObjectives(quest, state.level, dungeon ? "dungeon" : outdoorCombat(state), dungeon, funded, state.done, state.reputation);
   if (!work || (!missing.length && !work.some(o => o.summonQuest))) return;
   const trial = forkPlannerState(state);
   if (!trial.inLog.has(quest.id)) {
@@ -4872,9 +4912,13 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       title,
       detail: shop
         ? `${shop}${stock}${craftAlternative} · Quest: ${quest.name}`
-        : [kind === "collect" && !objective.itemAction ? itemSourceHint(state.dataset, location) : null, objective.instruction, `Quest: ${quest.name}`].filter(Boolean).join(" · "),
+        : [objective.picksUpReusableTool && !objective.instruction && location.sourceId && state.dataset.npcs[location.sourceId]
+          ? `Speak with ${state.dataset.npcs[location.sourceId].name}`
+          : kind === "collect" && !objective.itemAction ? itemSourceHint(state.dataset, location) : null,
+          objective.instruction, `Quest: ${quest.name}`].filter(Boolean).join(" · "),
       zone: safeZone(state.dataset, location.zone, quest.zone),
       ...(objective.followNpc ? {} : { x: location.x, y: location.y }),
+      ...(location.walkOnly ? { walkOnly: true } : {}),
       questId: quest.id,
       questName: quest.name,
       ...(location.sourceId != null && (location.source === "pickpocket" ||
@@ -5196,7 +5240,8 @@ function dungeonAcceptStops(state: PlannerState, dungeon: Dungeon, quests: Quest
     if (quest.instantTurnIn || state.inLog.has(quest.id) || state.ready.has(quest.id)) continue;
     const start = plannedQuestStart(state, quest, state.position, state.level, "dungeon", dungeon);
     if (!start) continue;
-    stops.push(dungeonStop(state, dungeon, quest, start, quest.start));
+    stops.push(heldQuestStarter(quest, state.bagItems) ? { quest, location: start, inside: false }
+      : dungeonStop(state, dungeon, quest, start, quest.start));
   }
   return stops;
 }
@@ -5432,7 +5477,7 @@ function estimateDungeonRoute(
   const turnIns = dungeonTurnInStops(state, dungeon, quests);
   // The cheap entrance-and-givers estimate misses trips such as Alterac for
   // Vorrel's ring. Price mixed runs in the same order the player will follow.
-  if (runQuests.some(quest => dungeonOutdoorWork(state, dungeon, quest).length)) {
+  if (runQuests.some(quest => quest.start?.afterDungeonEncounter || dungeonOutdoorWork(state, dungeon, quest).length)) {
     const trial = forkPlannerState(state);
     runDungeon(trial, dungeon, quests, false);
     return { xp: trial.xpTotal - state.xpTotal, minutes: trial.minutes - state.minutes,
@@ -5643,6 +5688,20 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     state.inLog.add(stop.quest.id);
   }
   const insideAccepts = accepts.filter((item) => item.inside);
+  const beforeEncounter = insideAccepts.filter(stop => !stop.quest.start?.afterDungeonEncounter);
+  const afterEncounter = insideAccepts.filter(stop => stop.quest.start?.afterDungeonEncounter);
+  const activeRunQuests = runQuests.filter(quest => !quest.start?.afterDungeonEncounter ||
+    (quest.objectives.length && state.inLog.has(quest.id)));
+  // A hunter arriving with the leaf can speak to Vartrus on the way out.
+  // A separately requested Molten Core clear still appears as its own step.
+  for (const quest of runQuests) {
+    if (!quest.start?.afterDungeonEncounter || quest.objectives.length || !state.inLog.has(quest.id)) continue;
+    const end = deliveryLocation(state, quest.end);
+    if (end && located(state.position) && withinBatchRadius(state.dataset, state.position, end) &&
+      !isInsideDungeon(dungeon, end, quest.end)) addTurnIn(state, quest);
+  }
+  const clear = activeRunQuests.length || afterEncounter.length ||
+    (runQuests.length && state.prefs.mandatoryDungeons.includes(dungeon.id));
 
   const turnIns = dungeonTurnInStops(state, dungeon, quests);
   const insideTurnIns = turnIns.filter((item) => item.inside);
@@ -5654,10 +5713,10 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       if (o.type === "item" && o.target != null) state.bagItems.set(o.target, (state.bagItems.get(o.target) ?? 0) + o.amount);
     }
   }
-  const needsInstance = runQuests.length > 0 || insideTurnIns.length > 0;
+  const needsInstance = clear || insideTurnIns.length > 0;
   if (entrance && needsInstance) moveTo(state, entrance, `Travel to ${dungeon.name}`);
 
-  for (const stop of insideAccepts) {
+  function acceptInside(stop: DungeonStop): void {
     state.minutes += pickupMinutes(state, stop.quest, stop.location);
     const fields = pickupFields(state, stop.quest, stop.location, "dungeon");
     addStep(state, {
@@ -5672,11 +5731,12 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     });
     state.inLog.add(stop.quest.id);
   }
+  for (const stop of beforeEncounter) acceptInside(stop);
 
   const outdoorWork = new Map(runQuests.map(quest => [quest.id, dungeonOutdoorWork(state, dungeon, quest)]));
-  if (runQuests.length) {
-    state.minutes += DUNGEON_VISIT_MINUTES + runQuests.length * 4;
-    const questRewards = runQuests.map((quest) => ({
+  if (clear) {
+    state.minutes += DUNGEON_VISIT_MINUTES + (activeRunQuests.length + afterEncounter.length) * 4;
+    const questRewards = activeRunQuests.map((quest) => ({
       id: quest.id,
       name: quest.name,
       xp: Math.round(quest.xp * questXpFactor(state.level, quest.level)),
@@ -5684,11 +5744,12 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     }));
     const xp = Math.round(questRewards.reduce((sum, reward) =>
       sum + reward.xp * (outdoorWork.get(reward.id)?.length ? 0.12 : 1.12), 0));
-    const insideNames = insideAccepts.map((stop) => stop.quest.name);
-    const instructions = runQuests.flatMap(quest => {
+    const insideNames = beforeEncounter.map((stop) => stop.quest.name);
+    const instructions = activeRunQuests.flatMap(quest => {
       const details = new Set(questWork(state, quest, state.level, "dungeon", dungeon)?.map(o => o.instruction).filter(Boolean));
       return [...details].map(detail => `${quest.name}: ${detail}`);
     });
+    const questSummary = activeRunQuests.length ? [`${activeRunQuests.length} quest${activeRunQuests.length === 1 ? "" : "s"}: ${activeRunQuests.map(quest => quest.name).join(", ")}${insideNames.length ? ` · pick up inside: ${insideNames.join(", ")}` : ""}`] : [];
     // A dungeon card represents a whole run with alternative spawns and drops.
     // Find the first level at which every remaining objective is feasible together.
     let minimum = Math.max(1, dungeon.levelMin - 1);
@@ -5703,7 +5764,7 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       minCombatLevel: minimum,
       dungeonId: dungeon.id,
       title: `Run ${dungeon.name}`,
-      detail: [`${runQuests.length} quest${runQuests.length === 1 ? "" : "s"}: ${runQuests.map((quest) => quest.name).join(", ")}${insideNames.length ? ` · pick up inside: ${insideNames.join(", ")}` : ""}`, ...instructions].join(" · "),
+      detail: [...questSummary, ...instructions, ...afterEncounter.map(stop => stop.quest.start!.afterDungeonEncounter!)].join(" · ") || "Complete the selected dungeon run.",
       zone: entrance?.zone ?? dungeon.entrance.zone ?? 0,
       x: entrance?.x ?? 50,
       y: entrance?.y ?? 50,
@@ -5713,13 +5774,15 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     addXp(state, xp, "dungeons");
     state.dungeonRuns += 1;
   }
+  for (const stop of afterEncounter) acceptInside(stop);
 
   // Outstanding outdoor work can still change the player's level before the reward.
-  for (const quest of runQuests) {
+  for (const quest of activeRunQuests) {
     if (!outdoorWork.get(quest.id)?.length || state.level >= 60) state.xpCounted.add(quest.id);
   }
 
   function deliver(quest: Quest): void {
+    if (state.done.has(quest.id)) return;
     const outside = outdoorWork.get(quest.id);
     if (outside?.length) {
       if (!addOutdoorObjectives(state, quest, outside, true)) return;
@@ -5727,10 +5790,29 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     }
     addTurnIn(state, quest, dungeon);
   }
+  // A released prisoner can no longer accept other hand-ins for this run.
+  function deliverInOrder(group: Quest[]): void {
+    let ordered = group;
+    for (const quest of group) {
+      const contact = quest.end;
+      if (!quest.dismissesDungeonContact || contact?.type !== "npc") continue;
+      const others = ordered.filter(q => !q.dismissesDungeonContact && q.end?.type === "npc" && q.end.id === contact.id);
+      const lastOther = others.at(-1);
+      if (!lastOther) continue;
+      const last = ordered.indexOf(lastOther);
+      const from = ordered.indexOf(quest);
+      if (last > from) {
+        ordered = [...ordered];
+        ordered.splice(from, 1);
+        ordered.splice(last, 0, quest);
+      }
+    }
+    ordered.forEach(deliver);
+  }
   if (hasDungeonDeliveryConditions(state, quests)) {
-    for (const quest of quests) deliver(quest);
+    deliverInOrder(quests);
   } else {
-    for (const stop of insideTurnIns) deliver(stop.quest);
+    deliverInOrder(insideTurnIns.map(stop => stop.quest));
     const outside = nearestStops(state, turnIns.filter(item => !item.inside), state.position);
     const last = outside.at(-1);
     // Ready quests can grant XP at individual turn-ins. Preserve that progression.

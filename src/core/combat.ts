@@ -20,7 +20,8 @@ export function dungeonContainsArea(dungeon: Dungeon, area?: number | null): boo
 /** Only a documented encounter, source, or action can earn unpinned dungeon credit. */
 export function canDoUnmappedInstanceObjective(dataset: Dataset, dungeon: Dungeon, objective: QuestObjective, level: number,
   questLevel: number, race: number, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[], character?: LootCharacter): boolean {
-  if (objective.instanceArea != null) return dungeonContainsArea(dungeon, objective.instanceArea);
+  if (objective.instanceArea != null) return dungeonContainsArea(dungeon, objective.instanceArea) &&
+    level >= (objectiveFightLevel(dataset, objective, null, "dungeon", questLevel) ?? 0);
   const target = objective.target;
   if (target == null) return false;
   if (objective.type === "creature" || objective.type === "talk") {
@@ -87,7 +88,8 @@ export function objectiveFightLevel(dataset: Dataset, objective: QuestObjective,
     objective.groupRecommended ? objective.eventCombatLevel + (mode === "solo" ? 3 : 0) :
       minimumFightLevel(dataset, null, mode, objective.eventCombatLevel);
   if (isKillObjective(objective)) return Math.max(eventLevel ?? 0, minimumFightLevel(dataset, objective.target, mode, questLevel));
-  if (objective.type === "item" && (point?.source === "npc" || point?.source === "fight")) return minimumFightLevel(dataset, point.sourceId, mode, questLevel);
+  if (objective.type === "item" && (point?.source === "npc" || point?.source === "fight"))
+    return Math.max(eventLevel ?? 0, minimumFightLevel(dataset, point.sourceId, mode, questLevel));
   return eventLevel;
 }
 
@@ -108,12 +110,20 @@ export function eligibleCombatLocations(dataset: Dataset, objective: QuestObject
   return available.length === objective.locations.length ? objective.locations : available;
 }
 
-export function questStarterObjective(quest: Quest): QuestObjective | null {
+export function questStarterObjective(quest: Quest, stock?: ReadonlyMap<number, number>, character?: Pick<CharacterProfile, "class" | "professions">): QuestObjective | null {
   const start = quest.start;
   if (!start) return null;
   const itemId = start.type === "item" ? start.id : quest.sourceItem;
   if (itemId == null || (start.type !== "item" && !start.locations.some(point => point.source))) return null;
-  return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null, locations: start.locations };
+  if (start.chestKey) {
+    const lock = start.chestKey;
+    // Forever's SpellTotems row for Pick Lock (1804) requires Thieves' Tools.
+    const canOpen = stock?.has(lock.item) || (character?.class === 4 && stock?.has(5060) && canGather(character.professions, 633, lock.pickRank));
+    return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null,
+      locations: canOpen ? start.locations : lock.locations, itemAction: start.instruction };
+  }
+  return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null, locations: start.locations,
+    itemAction: start.afterDungeonEncounter ?? start.itemAction };
 }
 
 export function itemHasKnownSources(dataset: Dataset, objective: QuestObjective): boolean {
@@ -139,7 +149,7 @@ export function canLootNpc(dataset: Dataset, id: number | null | undefined, leve
 function usableItemSource(dataset: Dataset, source: string | undefined, id: number | undefined, stock: number | undefined,
   amount: number, level: number, mode: CombatMode, questLevel: number, race: number, reputations?: readonly ReputationState[],
   professions?: readonly ProfessionState[], scriptedEncounter = false, fishingSkill = 1, character?: LootCharacter): boolean {
-  if (source === "vendor") {
+  if (source === "vendor" || source === "dialogue") {
     const faction = raceInfo(dataset, race)?.faction[0];
     return Boolean(id != null && faction && dataset.npcs[id]?.friendly?.includes(faction)) && (stock == null || stock >= amount);
   }
@@ -196,6 +206,8 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
     if (objective.requiresNonGrey && (dataset.npcs[point.sourceId ?? 0]?.level ?? 0) <= grayMobLevel(playerLevel)) return false;
     const at = encounterMode(dataset, point, mode, scope);
     if (at == null || excludedZones.includes(point.zone) || (at !== "dungeon" && !dataset.zoneById.has(point.zone))) return false;
+    if (objective.eventCombatLevel != null && point.source !== "vendor" &&
+      playerLevel < (objectiveFightLevel(dataset, objective, point, at, questLevel) ?? 0)) return false;
     // Some older objectives have only coordinates. Once the catalog knows
     // their sources, use those records to identify the actual encounter.
     if (!point.source && sources.length) return false;

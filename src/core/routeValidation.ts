@@ -1,10 +1,35 @@
-import { hasClass, hasRace } from "./data";
+import { hasClass, hasRace, sameQuestCamp } from "./data";
+import { eligibleItemLocations } from "./combat";
 import { carriedQuestId, questLogReady } from "./questInventory";
 import type { PlannerQuestIndex } from "./plannerIndex";
 import type { CharacterProfile, Dataset, GuideStep, Quest } from "./types";
 
 export const QUEST_LOG_CAPACITY = 40;
 export class InvalidRouteError extends Error {}
+
+/** Recheck the final marker against each row, including the loot source shared by item objectives. */
+function sharedStopProblem(world: Dataset, player: CharacterProfile, index: PlannerQuestIndex, step: GuideStep, level: number): string | undefined {
+  if (!step.group?.startsWith("batch:") || !step.objectiveRefs || step.objectiveRefs.length < 2) return;
+  if (step.x == null || step.y == null) return "shared stop has no map position";
+  const pin = { zone: step.zone, x: step.x, y: step.y, z: step.z };
+  let sharedSources: Set<string> | undefined;
+  for (const ref of step.objectiveRefs) {
+    const quest = world.questById.get(ref.questId);
+    const objective = quest && index.objectivesFor(quest).find(o => o.i === ref.index);
+    if (!quest || !objective) return `shared stop has no objective ${ref.questId}/${ref.index}`;
+    const item = objective.type === "item";
+    const locations = item ? eligibleItemLocations(world, objective, level, "group", quest.level, player.race,
+      [], undefined, player.reputations, player.professions, player) : objective.locations;
+    const atPin = locations.filter(p => sameQuestCamp(world, pin, p));
+    if (!atPin.length) return `shared stop is outside the camp for quest ${quest.id}, objective ${ref.index}`;
+    if (item) {
+      const sources = new Set(atPin.map(p => p.sourceId == null ? `item/${objective.target}` : `${p.source}/${p.sourceId}`));
+      if (!sharedSources) sharedSources = sources;
+      else for (const source of sharedSources) if (!sources.has(source)) sharedSources.delete(source);
+      if (!sharedSources.size) return "shared stop lists items from different sources";
+    }
+  }
+}
 
 /** Replay the player-visible sequence after grouping, travel and dungeon optimization. */
 export function validateRoute(world: Dataset, player: CharacterProfile, index: PlannerQuestIndex,
@@ -86,6 +111,8 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
         if (!held.has(ref.questId) && !source.instantTurnIn && !(s.kind === "collect" && s.shoppingItem && ref.questId === q.id))
           return problem(`objective quest ${ref.questId} missing from log`);
       }
+      const misplaced = sharedStopProblem(world, player, index, s, s.level);
+      if (misplaced) return problem(misplaced);
     }
     if (!q) continue;
     const inline = s.kind === "reputation" && deliveries.has(q.id);

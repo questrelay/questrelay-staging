@@ -117,9 +117,15 @@ def main():
                   if s["type"] in ("npc", "pickpocket") and s["locations"]
                   and (s["chance"] or s.get("observedLoot") or s.get("documentedLoot"))}
     candidates.update(mob["creatureId"] for mob in reputation)
+    pickups = {s["id"] for item in items.values() for s in item["sources"]
+               if s["type"] in ("object", "fishing") and s["locations"]
+               and (s["chance"] or s.get("observedLoot") or s.get("documentedLoot"))}
     with sqlite3.connect(args.world.resolve().as_uri() + "?mode=ro", uri=True) as db:
         farms, event_objects, events = outdoor_event_farms(db, candidates, set(map(int, objects)))
         names = dict(db.execute("SELECT entry,name FROM creature_template"))
+        templates = {i for i, in db.execute("SELECT DISTINCT entry FROM gameobject_template")}
+        permanent = {i for i, in db.execute("""SELECT DISTINCT id FROM gameobject
+            WHERE 10 BETWEEN patch_min AND patch_max AND spawntimesecsmin>=0""")}
     with args.out.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(("npc", "name", "events", "spawn_guids", "inherited_pool_guids", "controllers"))
@@ -128,6 +134,14 @@ def main():
                              " | ".join(events[i] for i in ids)))
     for obj, (ids, guids, pooled) in sorted(event_objects.items()):
         print(f"{objects[str(obj)]['name']} ({obj}): {guids} event GUIDs, {pooled} inherited, {ids}")
+    for obj in sorted(pickups - permanent):
+        if obj not in templates:
+            reason = "outside the reference catalog"
+        elif objects[str(obj)].get("requiresActivation"):
+            reason = "requires a documented player action or event"
+        else:
+            reason = "review: no normal spawn in the reference catalog"
+        print(f"{objects[str(obj)]['name']} ({obj}): {reason}")
 
 
 if __name__ == "__main__":

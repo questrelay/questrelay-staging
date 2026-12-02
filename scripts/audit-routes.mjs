@@ -49,7 +49,7 @@ try {
   let trials = 0, handIns = 0;
   const outcomes = new Map();
   const source = singleQuest ? catalogCases(data, hasRace, hasClass, applyPlanningOverrides, onlyIds) : scenarios;
-  for (const { race, cls, start, target, dungeons, seed, profile, goals, quest, catalog = data, probe, side, excludedZone } of source) {
+  for (const { race, cls, start, target, dungeons, seed, profile, goals, quest, catalog = data, probe, side, excludedZone, excludedZones } of source) {
     const character = { ...emptyCharacter(race, cls, start), ...profile };
     character.professions = profile?.professions ?? [{ id: 185, name: "Cooking", skill: 25, max: 75 }];
     const prefs = defaultPreferences(target);
@@ -60,8 +60,10 @@ try {
       prefs.dungeons = prefs.mandatoryDungeons = catalog.dungeons.filter(d => d.quests.length).map(d => d.id);
       prefs.allowGroupQuests = true;
     }
-    const world = applyPlanningOverrides(catalog, character);
-    if (probe === "excluded" || excludedZone) prefs.excludedZones = [excludedZone ?? world.questById.get(quest.id).zone];
+    if (excludedZones) prefs.excludedZones = excludedZones;
+    else if (probe === "excluded" || excludedZone) prefs.excludedZones = [excludedZone ??
+      applyPlanningOverrides(catalog, character).questById.get(quest.id).zone];
+    const world = applyPlanningOverrides(catalog, character, prefs.excludedZones);
     const request = { character, preferences: prefs };
     const index = new PlannerQuestIndex(world, request);
     const row = quest && (outcomes.get(quest.id) ?? { id: quest.id, name: quest.name, probes: {}, diagnostic: {} });
@@ -92,7 +94,10 @@ try {
         const state = trace.checkpoints[0]?.state ?? finishedLeveling;
         if (state) (row.diagnostic[side] ??= {})[probe] = inspectQuestCandidate(state, quest.id);
       }
-      if (["excluded", "failed", "completed", "wrong race", "wrong class"].includes(probe) && relevant.length) {
+      // Multi-city trainers share a quest ID. Blocking one city can relocate
+      // the whole offer; every actual action is also checked against the excluded zones below.
+      const excludedQuest = probe === "excluded" && prefs.excludedZones.includes(world.questById.get(quest.id).zone);
+      if ((excludedQuest || ["excluded all offers", "failed", "completed", "wrong race", "wrong class"].includes(probe)) && relevant.length) {
         issues.push({ quest: quest.id, race, probe, reason: "quest scheduled despite explicit block" });
       }
       if (probe === "lost parcel" && delivered) issues.push({ quest: quest.id, race, probe, reason: "delivered a missing courier item" });

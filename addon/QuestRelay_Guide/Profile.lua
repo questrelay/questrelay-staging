@@ -16,7 +16,7 @@ local PROFESSION_IDS = {
   alchemy = 171, blacksmithing = 164, enchanting = 333, engineering = 202,
   herbalism = 182, inscription = 773, jewelcrafting = 755, leatherworking = 165,
   mining = 186, skinning = 393, tailoring = 197, cooking = 185, fishing = 356,
-  ["first aid"] = 129,
+  ["first aid"] = 129, lockpicking = 633,
 }
 
 local function jsonString(value)
@@ -149,6 +149,13 @@ function QuestRelay:Professions()
     local localized = _G[name:upper():gsub(" ", "_")]
     if type(localized) == "string" then ids[localized:lower()] = id end
   end
+  -- The class skill in the Skills panel has a different localized name than
+  -- the Pick Lock spell. Use the localized skill line when the API exists.
+  local rogue = UnitClass and select(2, UnitClass("player")) == "ROGUE"
+  if rogue and C_TradeSkillUI and C_TradeSkillUI.GetTradeSkillDisplayName then
+    local ok, name = pcall(C_TradeSkillUI.GetTradeSkillDisplayName, 633)
+    if ok and type(name) == "string" and name ~= "" then ids[name:lower()] = 633 end
+  end
   local function add(name, rank, maxRank, id, bonus)
     if type(name) ~= "string" or name == "" then return end
     local key = name:lower()
@@ -196,7 +203,7 @@ function QuestRelay:Professions()
     if ExpandSkillHeader and CollapseSkillHeader then
       for index = count(), 1, -1 do
         local ok, name, header, expanded = pcall(GetSkillLineInfo, index)
-        if ok and header and not expanded and (name == professionHeader or name == secondaryHeader)
+        if ok and header and not expanded and (rogue or name == professionHeader or name == secondaryHeader)
           and pcall(ExpandSkillHeader, index) then opened[#opened + 1] = index end
       end
     end
@@ -377,8 +384,8 @@ function QuestRelay:PlayerReady()
   return true
 end
 
--- Only the backpack and equipped bags travel with the character. An unreadable
--- slot invalidates the snapshot so a loading screen cannot look like empty bags.
+-- The Classic keyring also travels with the character. Its empty slots cannot
+-- hold quest loot. An unreadable occupied slot invalidates the whole snapshot.
 function QuestRelay:BagItems(countsOnly)
   local slots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
   local modern = C_Container and C_Container.GetContainerItemInfo
@@ -386,10 +393,14 @@ function QuestRelay:BagItems(countsOnly)
   local items = {}
   local getFree = C_Container and C_Container.GetContainerNumFreeSlots or GetContainerNumFreeSlots
   local freeSlots = not countsOnly and getFree and 0 or nil
-  for bag = 0, NUM_BAG_SLOTS or 4 do
+  local lastBag = NUM_BAG_SLOTS or 4
+  local keyring = (Enum and Enum.BagIndex and Enum.BagIndex.Keyring) or KEYRING_CONTAINER or (GetKeyRingSize and -2)
+  local hasKeyring = type(keyring) == "number" and keyring < 0
+  for index = 0, lastBag + (hasKeyring and 1 or 0) do
+    local bag = index > lastBag and keyring or index
     local count = slots(bag)
     if not count or (bag == 0 and count == 0) then return nil end
-    if freeSlots and count > 0 then
+    if freeSlots and bag ~= keyring and count > 0 then
       local ok, free, family = pcall(getFree, bag)
       if not ok or type(free) ~= "number" or free < 0 or free > count or (bag ~= 0 and type(family) ~= "number") then
         freeSlots = nil
@@ -498,6 +509,17 @@ function QuestRelay:HearthCooldownSeconds()
   return math.max(0, math.ceil(start + duration - GetTime()))
 end
 
+function QuestRelay:EquippedTrinkets()
+  if not GetInventoryItemID then return nil end
+  local items = {}
+  for slot = 13, 14 do
+    local ok, item = pcall(GetInventoryItemID, "player", slot)
+    if not ok then return nil end
+    if type(item) == "number" and item > 0 then items[#items + 1] = item end
+  end
+  return items
+end
+
 function QuestRelay:BuildProfile()
   local zoneName, x, y = self:PlayerPos()
   local level = UnitLevel("player") or 1
@@ -533,6 +555,7 @@ function QuestRelay:BuildProfile()
     questLog = self:QuestLog(),
     professions = self:Professions(),
     bagItems = bagsOk and bagItems or nil,
+    equippedTrinkets = self:EquippedTrinkets(),
     bagFreeSlots = bagFreeSlots,
     bagStackSizes = bagStackSizes,
     reputations = reputations,
@@ -593,6 +616,7 @@ function QuestRelay:ProfileJSON()
     parts[#parts + 1] = '"' .. field .. '":{' .. table.concat(counts, ",") .. "},"
   end
   appendCounts("bagItems", profile.bagItems)
+  if profile.equippedTrinkets then parts[#parts + 1] = '"equippedTrinkets":[' .. table.concat(profile.equippedTrinkets, ",") .. "]," end
   appendCounts("bagStackSizes", profile.bagStackSizes)
   if profile.bagFreeSlots then parts[#parts + 1] = '"bagFreeSlots":' .. profile.bagFreeSlots .. "," end
   if profile.knownSpells then parts[#parts + 1] = '"knownSpells":[' .. table.concat(profile.knownSpells, ",") .. "]," end

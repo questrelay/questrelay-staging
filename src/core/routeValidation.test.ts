@@ -1,13 +1,13 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { loadDataset } from "./data";
+import { loadDataset, sameQuestCamp } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { createRoutePlanner, planRoute } from "./planner";
 import { PlannerQuestIndex } from "./plannerIndex";
 import { validateRoute } from "./routeValidation";
 import * as validation from "./routeValidation";
 import * as shoppingTrips from "./shoppingTrips";
-import type { CharacterProfile, Dataset, GuideStep, StepKind } from "./types";
+import type { CharacterProfile, Dataset, GuideStep, Location, StepKind } from "./types";
 
 let data: Dataset;
 beforeAll(async () => {
@@ -58,6 +58,26 @@ it("replays real client offer gates and preserves a quest already taken while th
   const engineer = { professions: [{ id: 202, name: "Engineering", skill: 300, max: 300 }], questsDone: [3639] };
   expect(replay([step(3644, "accept")], engineer)).toMatch(/spell/i);
   expect(replay([step(3644, "accept")], { ...engineer, knownSpells: [20222] })).toBeUndefined();
+});
+
+it("rejects shared loot markers when one quest can only be farmed elsewhere", () => {
+  const quests = [617, 95773].map(id => data.questById.get(id)!);
+  const refs = quests.map(q => ({ questId: q.id, index: 1 }));
+  const questLog = quests.map(q => ({ title: q.name, questId: q.id }));
+  for (const q of quests) {
+    const pin = q.objectives[0].locations[0];
+    expect(replay([step(q.id, "collect", 1, { ...pin, group: "batch:617:0", objectiveRefs: refs })],
+      { questLog })).toMatch(/shared stop/i);
+  }
+});
+
+it("separates nearby markers across a one-way cliff and checks height with missing terrain", () => {
+  const a = { zone: 33, x: 26, y: 62, z: 75 }, b = { ...a, x: 26.1, z: 60 };
+  const cliff = { ...data, terrain: { distance: (from: Location) => from.z === 75 ? 22 : 450, path: () => undefined } };
+  expect(sameQuestCamp(cliff, a, b)).toBe(false);
+  expect(sameQuestCamp(cliff, b, a)).toBe(false);
+  expect(sameQuestCamp({ ...data, terrain: undefined }, a, b)).toBe(true);
+  expect(sameQuestCamp({ ...data, terrain: undefined }, a, { ...b, z: 220 })).toBe(false);
 });
 
 it("permits an inline repeatable delivery and checks that it really is eligible", () => {

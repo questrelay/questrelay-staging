@@ -16,7 +16,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 576,Keep An Eye Out,objective,Horde,3897,Dizzy's Eye,1562,Bloodsail Mage,33,Stranglethorn Vale,27.39,69.72,6,0.1,
 635,Crystal in the Mountains,pickup,Alliance,4614,Pendant of Myzrael,4461,Murkgill Warrior,33,Stranglethorn Vale,34.21,22.49,12,0.002,
 635,Crystal in the Mountains,pickup,Horde,4614,Pendant of Myzrael,4461,Murkgill Warrior,33,Stranglethorn Vale,34.21,22.49,12,0.002,
-715,Liquid Stone,objective,Horde,929,Healing Potion,3783,Shadethicket Raincaller,331,Ashenvale,33.29,68.18,15,0.06467200000000001,
 1023,Raene's Cleansing,objective,Alliance,5463,Glowing Gem,3742,Saltspittle Oracle,331,Ashenvale,20.48,43.25,5,0.1,
 1153,A New Ore Sample,objective,Horde,5842,Unrefined Ore Sample,4116,Gravelsnout Surveyor,400,Thousand Needles,64.05,46.9,1,0.53,
 1366,Centaur Bounty,objective,Horde,6067,Centaur Ear,4636,Kolkar Battle Lord,405,Desolace,72.93,46.68,11,0.4182275,
@@ -67,7 +66,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 4449,Caught!,objective,Alliance,4306,Silk Cloth,4657,Maraudine Windchaser,405,Desolace,30.71,56.84,14,0.600627,
 4449,Caught!,objective,Alliance,4306,Silk Cloth,221292,Dreamhunter Hound,331,Ashenvale,92.6,38.4,15,0.60241,
 4449,Caught!,objective,Horde,4306,Silk Cloth,4657,Maraudine Windchaser,405,Desolace,30.71,56.84,14,0.600627,
-4449,Caught!,objective,Horde,4306,Silk Cloth,221292,Dreamhunter Hound,331,Ashenvale,92.6,38.4,15,0.60241,
 4463,Libram of Rumination,objective,Alliance,11754,Black Diamond,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.058373999999999995,370
 4463,Libram of Rumination,objective,Horde,11754,Black Diamond,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.058373999999999995,370
 4481,Libram of Constitution,objective,Alliance,11754,Black Diamond,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.058373999999999995,370
@@ -78,8 +76,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 4483,Libram of Resilience,objective,Horde,11754,Black Diamond,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.058373999999999995,370
 4484,Libram of Voracity,objective,Alliance,11754,Black Diamond,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.058373999999999995,370
 4484,Libram of Voracity,objective,Horde,11754,Black Diamond,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.058373999999999995,370
-4802,Winterfall E'ko,objective,Alliance,12431,Winterfall E'ko,7441,Winterfall Totemic,618,Winterspring,39.75,42.66,8,0.15,
-4802,Winterfall E'ko,objective,Horde,12431,Winterfall E'ko,7441,Winterfall Totemic,618,Winterspring,39.75,42.66,8,0.15,
 5083,Winterfall Firewater,pickup,Alliance,12771,Empty Firewater Flask,7441,Winterfall Totemic,618,Winterspring,39.75,42.66,8,0.1,
 5083,Winterfall Firewater,pickup,Horde,12771,Empty Firewater Flask,7441,Winterfall Totemic,618,Winterspring,39.75,42.66,8,0.1,
 5202,A Strange Red Key,pickup,Alliance,13140,Blood Red Key,14523,Ulathek,361,Felwood,37.805,52.779,,0.030488,300
@@ -100,8 +96,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 5218,Felstone Field Cauldron,objective,Horde,14047,Runecloth,7037,Thaurissan Firewalker,46,Burning Steppes,63.92,40.91,6,0.6513519999999999,
 5218,Felstone Field Cauldron,objective,Horde,14047,Runecloth,7115,Jaedenar Adept,361,Felwood,38.25,61.45,5,0.61055,
 5218,Felstone Field Cauldron,objective,Horde,14047,Runecloth,11881,Twilight Geolord,1377,Silithus,24.82,38.48,14,0.530396,
-5221,Dalson's Tears Cauldron,objective,Alliance,13356,Somatic Intensifier,1795,Searing Ghoul,28,Western Plaguelands,45.39,68.82,17,0.5,
-5221,Dalson's Tears Cauldron,objective,Horde,13356,Somatic Intensifier,1795,Searing Ghoul,28,Western Plaguelands,45.39,68.82,17,0.5,
 5221,Dalson's Tears Cauldron,objective,Alliance,14047,Runecloth,1795,Searing Ghoul,28,Western Plaguelands,45.39,68.82,17,0.24012,
 5221,Dalson's Tears Cauldron,objective,Alliance,14047,Runecloth,1804,Wailing Death,28,Western Plaguelands,62.47,57.9,21,0.336736,
 5221,Dalson's Tears Cauldron,objective,Alliance,14047,Runecloth,4472,Haunting Vision,28,Western Plaguelands,63.64,58.57,20,0.332373,
@@ -118,8 +112,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 5221,Dalson's Tears Cauldron,objective,Horde,14047,Runecloth,7037,Thaurissan Firewalker,46,Burning Steppes,63.92,40.91,6,0.6513519999999999,
 5221,Dalson's Tears Cauldron,objective,Horde,14047,Runecloth,7115,Jaedenar Adept,361,Felwood,38.25,61.45,5,0.61055,
 5221,Dalson's Tears Cauldron,objective,Horde,14047,Runecloth,11881,Twilight Geolord,1377,Silithus,24.82,38.48,14,0.530396,
-5224,Writhing Haunt Cauldron,objective,Alliance,13356,Somatic Intensifier,1795,Searing Ghoul,28,Western Plaguelands,45.39,68.82,17,0.5,
-5224,Writhing Haunt Cauldron,objective,Horde,13356,Somatic Intensifier,1795,Searing Ghoul,28,Western Plaguelands,45.39,68.82,17,0.5,
 5224,Writhing Haunt Cauldron,objective,Alliance,14047,Runecloth,1795,Searing Ghoul,28,Western Plaguelands,45.39,68.82,17,0.24012,
 5224,Writhing Haunt Cauldron,objective,Alliance,14047,Runecloth,1804,Wailing Death,28,Western Plaguelands,62.47,57.9,21,0.336736,
 5224,Writhing Haunt Cauldron,objective,Alliance,14047,Runecloth,4472,Haunting Vision,28,Western Plaguelands,63.64,58.57,20,0.332373,
@@ -136,8 +128,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 5224,Writhing Haunt Cauldron,objective,Horde,14047,Runecloth,7037,Thaurissan Firewalker,46,Burning Steppes,63.92,40.91,6,0.6513519999999999,
 5224,Writhing Haunt Cauldron,objective,Horde,14047,Runecloth,7115,Jaedenar Adept,361,Felwood,38.25,61.45,5,0.61055,
 5224,Writhing Haunt Cauldron,objective,Horde,14047,Runecloth,11881,Twilight Geolord,1377,Silithus,24.82,38.48,14,0.530396,
-5227,Gahrron's Withering Cauldron,objective,Alliance,13354,Ectoplasmic Resonator,4472,Haunting Vision,28,Western Plaguelands,63.64,58.57,20,0.5,
-5227,Gahrron's Withering Cauldron,objective,Horde,13354,Ectoplasmic Resonator,4472,Haunting Vision,28,Western Plaguelands,63.64,58.57,20,0.5,
 5227,Gahrron's Withering Cauldron,objective,Alliance,14047,Runecloth,1795,Searing Ghoul,28,Western Plaguelands,45.39,68.82,17,0.24012,
 5227,Gahrron's Withering Cauldron,objective,Alliance,14047,Runecloth,1804,Wailing Death,28,Western Plaguelands,62.47,57.9,21,0.336736,
 5227,Gahrron's Withering Cauldron,objective,Alliance,14047,Runecloth,4472,Haunting Vision,28,Western Plaguelands,63.64,58.57,20,0.332373,
@@ -166,12 +156,16 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 7667,Material Assistance,objective,Horde,18335,Pristine Black Diamond,228610,Blackrock Bootlegger,51,Searing Gorge,58.57,87.29,1,0.002755,
 7737,Gaining Acceptance,objective,Alliance,18945,Dark Iron Residue,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.267659,370
 7737,Gaining Acceptance,objective,Horde,18945,Dark Iron Residue,8890,Anvilrage Warden,51,Searing Gorge,27.07,84.69,,0.267659,370
+7793,A Donation of Silk,objective,Alliance,4306,Silk Cloth,4657,Maraudine Windchaser,405,Desolace,30.71,56.84,14,0.600627,
 7793,A Donation of Silk,objective,Alliance,4306,Silk Cloth,221292,Dreamhunter Hound,331,Ashenvale,92.6,38.4,15,0.60241,
 7796,Additional Runecloth,objective,Alliance,14047,Runecloth,6199,Blood Elf Reclaimer,16,Azshara,56.39,28.85,11,0.646596,
+7798,A Donation of Silk,objective,Alliance,4306,Silk Cloth,4657,Maraudine Windchaser,405,Desolace,30.71,56.84,14,0.600627,
 7798,A Donation of Silk,objective,Alliance,4306,Silk Cloth,221292,Dreamhunter Hound,331,Ashenvale,92.6,38.4,15,0.60241,
 7801,Additional Runecloth,objective,Alliance,14047,Runecloth,6199,Blood Elf Reclaimer,16,Azshara,56.39,28.85,11,0.646596,
+7803,A Donation of Silk,objective,Alliance,4306,Silk Cloth,4657,Maraudine Windchaser,405,Desolace,30.71,56.84,14,0.600627,
 7803,A Donation of Silk,objective,Alliance,4306,Silk Cloth,221292,Dreamhunter Hound,331,Ashenvale,92.6,38.4,15,0.60241,
 7806,Additional Runecloth,objective,Alliance,14047,Runecloth,6199,Blood Elf Reclaimer,16,Azshara,56.39,28.85,11,0.646596,
+7808,A Donation of Silk,objective,Alliance,4306,Silk Cloth,4657,Maraudine Windchaser,405,Desolace,30.71,56.84,14,0.600627,
 7808,A Donation of Silk,objective,Alliance,4306,Silk Cloth,221292,Dreamhunter Hound,331,Ashenvale,92.6,38.4,15,0.60241,
 7812,Additional Runecloth,objective,Alliance,14047,Runecloth,6199,Blood Elf Reclaimer,16,Azshara,56.39,28.85,11,0.646596,
 7819,Additional Runecloth,objective,Horde,14047,Runecloth,6199,Blood Elf Reclaimer,16,Azshara,56.39,28.85,11,0.646596,
@@ -186,7 +180,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 8256,The Ichor of Undeath,objective,Horde,7972,Ichor of Undeath,1804,Wailing Death,28,Western Plaguelands,62.47,57.9,21,0.083427,
 8256,The Ichor of Undeath,objective,Horde,7972,Ichor of Undeath,4472,Haunting Vision,28,Western Plaguelands,63.64,58.57,20,0.08747999999999999,
 8256,The Ichor of Undeath,objective,Horde,7972,Ichor of Undeath,6117,Highborne Lichling,16,Azshara,17.28,68.55,8,0.084475,
-8414,Dispelling Evil,objective,Alliance,12840,Minion's Scourgestone,1804,Wailing Death,28,Western Plaguelands,62.47,57.9,21,0.5,
 8419,An Imp's Request,objective,Alliance,14256,Felcloth,6201,Legashi Rogue,16,Azshara,61.24,23.41,6,0.09005,
 8419,An Imp's Request,objective,Alliance,14256,Felcloth,7110,Jadefire Shadowstalker,361,Felwood,37.13,67.29,7,0.085069,
 8419,An Imp's Request,objective,Horde,14256,Felcloth,6201,Legashi Rogue,16,Azshara,61.24,23.41,6,0.09005,
@@ -230,7 +223,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 93788,Borrowed Blades,objective,Horde,263972,Woodworker's Axe,256434,Turner's Mill Lumberjack,16591,Riverglades,42.7,57.91,1,,
 94003,The Skybreaker Bulwark,objective,Alliance,263993,Skybreaker Bulwark,257196,Zaal Stormshield,16593,Zephras Isle,56.63,50.37,1,,
 94003,The Skybreaker Bulwark,objective,Horde,263993,Skybreaker Bulwark,257196,Zaal Stormshield,16593,Zephras Isle,56.63,50.37,1,,
-94213,Craftsman's Writ: Lesser Mana Potion,objective,Horde,3385,Lesser Mana Potion,15814,Qiraji Lieutenant Jo-rel,17,The Barrens,45.4,73.8,,0.6056,
 94488,The Ties That Bind,objective,Alliance,265475,Commander Haalien's Severed Head,253622,Commander Haalien,16593,Zephras Isle,65.53,36.32,1,,
 94488,The Ties That Bind,objective,Horde,265475,Commander Haalien's Severed Head,253622,Commander Haalien,16593,Zephras Isle,65.53,36.32,1,,
 94533,Snargl's Snout,objective,Horde,265357,Snargl's Snout,255906,Snargl,16591,Riverglades,16.5,72.7,,,
@@ -417,4 +409,5 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 98427,Ceasing Operations,objective,Horde,281048,Clearcutter Key,272173,Venture Co. Clearclutter,215,Mulgore,56.76,42.75,1,,
 99052,Threat from Below,objective,Horde,286009,Aggor's Belt,275666,Aggor the Young,14,Durotar,59.22,17.6,1,,
 99161,Rime's Wrath,objective,Alliance,286325,Avala's Core,276009,Avala,1,Dun Morogh,58.34,42.06,1,,
+99192,A Donation of Silk,objective,Alliance,4306,Silk Cloth,4657,Maraudine Windchaser,405,Desolace,30.71,56.84,14,0.600627,
 99192,A Donation of Silk,objective,Alliance,4306,Silk Cloth,221292,Dreamhunter Hound,331,Ashenvale,92.6,38.4,15,0.60241,

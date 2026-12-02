@@ -71,6 +71,8 @@ export interface Zone {
 
 export interface Location {
   zone: number;
+  /** An accompanying NPC must follow the player on foot to this objective. */
+  walkOnly?: boolean;
   /** The source is inside this instance. The coordinates lead to its entrance. */
   instanceEntrance?: boolean;
   area?: number | null;
@@ -112,6 +114,12 @@ export interface EntityRef {
   locations: Location[];
   /** Directions from a mapped approach to the actual contact. */
   instruction?: string;
+  /** Encounter that creates an item starter's loot source inside its dungeon. */
+  afterDungeonEncounter?: string;
+  /** A documented interaction supplies the quest-starting item. */
+  itemAction?: string;
+  /** The item is inside a locked chest. Its key holder is a separate encounter. */
+  chestKey?: { item: number; pickRank: number; holder: number; locations: Location[] };
 }
 
 export type ObjectiveType =
@@ -154,6 +162,8 @@ export interface QuestObjective {
   requiredSkillValue?: number;
   /** Reusable quest item needed for this action. */
   requiredTool?: number;
+  /** One of these items permits personal loot. Alternatives from trade can still pay the hand-in. */
+  farmTool?: { items: number[]; equip?: boolean; providers?: [npc: number, ...qualifyingQuestIds: number[]][] };
   /** Verified place to collect a missing reusable tool before its first use. */
   toolPickup?: Location[];
   /** Lead one target here before fetching the next. */
@@ -173,7 +183,7 @@ export interface QuestObjective {
   /** Repeatable offering that summons the target for this objective. */
   summonQuest?: number;
   /** Ingredient spent per unit received in a quest-specific exchange. */
-  exchangeInput?: { id: number; perItem: number; action?: string; locations?: Location[] };
+  exchangeInput?: { id: number; perItem: number; action?: string; locations?: Location[]; instruction?: string; instanceArea?: number };
   /** Collect one of each before assembling the quest item or using its object. */
   assemblyParts?: number[];
   /** Verified quest-specific containers for the required items. */
@@ -281,6 +291,8 @@ export interface ClassRequirementLink {
 
 export interface Quest {
   id: number;
+  /** NPCs independently verified to offer this shared quest ID in different cities. */
+  alternateOfferNpcs?: number[];
   name: string;
   level: number;
   minLevel: number;
@@ -298,6 +310,8 @@ export interface Quest {
   routeRestriction?: string;
   /** An exchange offered and completed at the NPC without entering the quest log. */
   instantTurnIn?: boolean;
+  /** The recipient leaves this instance after the hand-in. */
+  dismissesDungeonContact?: boolean;
   /** Later objectives depend on earlier conversations or interactions in the log. */
   orderedObjectives?: boolean;
   /** Entrance to the wing containing this quest's encounter. */
@@ -579,6 +593,8 @@ export interface CharacterProfile {
   name: string;
   /** Quantities in carried bags. Absent on older or unavailable snapshots. */
   bagItems?: Record<number, number>;
+  /** The two worn trinket slots are independent of the consumable bag inventory. */
+  equippedTrinkets?: number[];
   /** Free general-purpose slots across the backpack and equipped bags. */
   bagFreeSlots?: number;
   /** Known stack limits by carried item ID. */
@@ -690,6 +706,8 @@ export interface GuideStep {
   group?: string;
   /** Walking time included before this action when no travel card was needed. */
   travelMinutes?: number;
+  /** A quest follower must accompany the player for this walk. */
+  walkOnly?: boolean;
   /** Starting position of the walk to this action or boarding point. */
   walkFrom?: Location;
   /** Verified approach and onward walks packed in outdoor map coordinates for the addon. */

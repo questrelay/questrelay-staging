@@ -2,12 +2,13 @@ import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
 import { canDoUnmappedInstanceObjective, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
 import { canShopForQuestItem } from "./foreverData";
 import { buildReputationCamps, type ReputationCamp } from "./reputationCamps";
+import { prepareFarmObjective } from "./questFarmTools";
 import { carriedQuestId, completedQuestHistory, isNamedEvent, missingQuestItems, questMaterialCosts, questObjectiveProgress, questsNamed, summonReagentCosts } from "./questInventory";
 import type { Dataset, Dungeon, MobReputation, PlanRequest, Quest, QuestObjective } from "./types";
 
 export type PlannedObjective = QuestObjective & {
   unverifiedKills?: boolean; componentOf?: string; componentBagTarget?: number; containerContents?: QuestObjective[];
-  picksUpReusableTool?: boolean;
+  picksUpReusableTool?: boolean; marketOnly?: boolean;
 };
 
 /** Cities and their surrounding leveling zones form a single planning region. */
@@ -36,9 +37,19 @@ export class PlannerQuestIndex {
   }
 
   /** Position-independent work and source choices, shared by every search variation. */
-  workObjectives(quest: Quest, level: number, mode: CombatMode, dungeon?: Dungeon, stock?: ReadonlyMap<number, number>): PlannedObjective[] | null {
+  workObjectives(quest: Quest, level: number, mode: CombatMode, dungeon?: Dungeon, stock?: ReadonlyMap<number, number>,
+    done = this.completedAtStart, reputation?: ReadonlyMap<number, number>): PlannedObjective[] | null {
     const raw = this.objectivesFor(quest);
     let remaining = stock ? missingQuestItems(raw, stock) : raw;
+    if (remaining.some(o => o.farmTool)) {
+      const prepared: PlannedObjective[] = [];
+      for (const o of remaining) {
+        const work = prepareFarmObjective(o, this.dataset, this.request, stock, done, reputation);
+        if (!work) return null;
+        prepared.push(work);
+      }
+      remaining = prepared;
+    }
     if (remaining.some(o => o.manualAction)) return null;
     if (remaining.some(o => o.summonReagents)) {
       for (const [id, needed] of summonReagentCosts(remaining)) if ((stock?.get(id) ?? 0) < needed) return null;
@@ -56,7 +67,10 @@ export class PlannerQuestIndex {
         const contact = npc && o.toolPickup.every(p => p.source === "interact" && p.sourceId === npc)
           ? this.dataset.npcs[npc]?.name : undefined;
         return [{ i: o.i, type: "item", target: tool, amount: 1, name: this.dataset.items[tool]?.name ?? null,
-          text: null, locations: o.toolPickup, instruction: contact ? `Speak with ${contact}` : undefined,
+          text: null, locations: o.toolPickup, instruction: [
+            contact ? `Speak with ${contact}` : undefined,
+            o.farmTool && !o.farmTool.equip ? "If your copy is in the bank, withdraw it." : undefined,
+          ].filter(Boolean).join(" · ") || undefined,
           componentOf: o.name ?? quest.name, componentBagTarget: 1, picksUpReusableTool: true }, o];
       });
     }
@@ -84,6 +98,7 @@ export class PlannerQuestIndex {
         return missing <= 0 ? [objective] : [{
           i: objective.i, type: "item", target: input.id, name: this.dataset.items[input.id]?.name ?? null,
           amount: missing, text: null, itemAction: input.action, locations: input.locations ?? [],
+          instruction: input.instruction, instanceArea: input.instanceArea,
           componentOf: objective.name ?? quest.name, componentBagTarget: needed,
         }, objective];
       });
@@ -119,6 +134,7 @@ export class PlannerQuestIndex {
       }
       let locations;
       if (objective.type === "item") {
+        if (objective.marketOnly) continue;
         locations = eligibleItemLocations(this.dataset, objective, level, mode, quest.level,
           this.request.character.race, this.request.preferences.excludedZones, scope, this.request.character.reputations, this.request.character.professions, this.request.character);
         const containers = objective.componentObjects;
@@ -190,6 +206,7 @@ export class PlannerQuestIndex {
         if (objective.exchangeInput) required.add(objective.exchangeInput.id);
         if (objective.bagContainer) required.add(objective.bagContainer);
         if (objective.requiredTool) required.add(objective.requiredTool);
+        for (const id of objective.farmTool?.items ?? []) required.add(id);
         for (const id of objective.actionItems ?? []) required.add(id);
       }
       if (quest.sourceItem) required.add(quest.sourceItem);

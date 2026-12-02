@@ -9,10 +9,10 @@ const server = await createServer({ server: { middlewareMode: true, hmr: false }
 const originalFetch = globalThis.fetch;
 try {
   globalThis.fetch = async url => new Response(await readFile(new URL("../public/data/forever/" + String(url).split("/").at(-1), import.meta.url)));
-  const { loadDataset, hasRace, hasClass } = await server.ssrLoadModule("/src/core/data.ts");
+  const { loadDataset, hasRace, hasClass, raceInfo, raceMaskIncludes } = await server.ssrLoadModule("/src/core/data.ts");
   const { emptyCharacter } = await server.ssrLoadModule("/src/core/guide.ts");
   const { applyPlanningOverrides } = await server.ssrLoadModule("/src/core/planningOverrides.ts");
-  const { canShopForQuestItem } = await server.ssrLoadModule("/src/core/foreverData.ts");
+  const { canShopForQuestItem, ENGINEERING_SUMMONS } = await server.ssrLoadModule("/src/core/foreverData.ts");
   const { canDoUnmappedInstanceObjective, hasLootEvidence } = await server.ssrLoadModule("/src/core/combat.ts");
   const catalog = await loadDataset();
   const rows = [], evidenceCounts = new Map(), covered = new Set();
@@ -46,20 +46,41 @@ try {
       const locations = [...o.locations.filter(mapped)];
       const sources = o.itemAction ? [] : item?.sources ?? [];
       for (const s of sources) {
-        if (s.locations?.some(mapped)) locations.push({ ...s, source: s.type, sourceId: s.id });
+        const point = s.locations?.find(mapped);
+        if (point) locations.push({ ...point, ...s, source: s.type, sourceId: s.id, catalogSource: true });
       }
       for (const p of locations) {
+        if (p.source === "object" && !p.catalogSource && !o.itemAction && item?.objectLootScope) {
+          const current = sources.find(s => s.type === "object" && s.id === p.sourceId);
+          if (!current?.locations?.some(point => point.zone === p.zone &&
+              (item.objectLootScope === "source" || (point.x === p.x && point.y === p.y)))) {
+            notes.add("unused-object-placement");
+            continue;
+          }
+        }
         if (p.source === "npc" && !o.itemAction) {
           const entry = sources.find(s => s.type === "npc" && s.id === p.sourceId);
-          notes.add(hasLootEvidence(p) || (entry && hasLootEvidence(entry)) ? "confirmed-npc" : "unused-unconfirmed-npc");
+          const npc = world.npcs[p.sourceId];
+          const peace = npc?.forcedPeace ?? npc?.ambientPeace;
+          if (ENGINEERING_SUMMONS.has(p.sourceId)) notes.add("unused-engineering-summon");
+          else if (npc?.eventControlledRespawn || npc?.requiresSummon) notes.add("unused-event-or-summon");
+          else if (!hasLootEvidence(p) && !hasLootEvidence(entry ?? {})) notes.add("unused-unconfirmed-npc");
+          else if (peace && raceMaskIncludes(peace[1], race)) notes.add(peace[0] ? "npc-requires-hostile-standing" : "unused-friendly-npc");
+          else if (p.skinningSkill || entry?.skinningSkill) notes.add("skinning-rank-" + (p.skinningSkill || entry.skinningSkill));
+          else notes.add("confirmed-npc");
         } else if (p.randomLoot && !hasLootEvidence(p)) notes.add("unused-unconfirmed-chest");
+        else if (p.source === "object" && world.objects[p.sourceId]?.requiresActivation)
+          notes.add(o.itemAction ? "scripted-object" : "unused-triggered-object");
         else if (p.source === "object" && world.objects[p.sourceId]?.gathering) notes.add("gathering-skill");
-        else if (p.source === "vendor") notes.add("vendor");
+        else if (p.source === "vendor") notes.add(world.npcs[p.sourceId]?.friendly?.includes(raceInfo(world, race)?.faction[0]) ?
+          "vendor" : "unused-inaccessible-vendor");
+        else if (p.source === "dialogue") notes.add(world.npcs[p.sourceId]?.friendly?.includes(raceInfo(world, race)?.faction[0]) ?
+          "item-from-dialogue" : "unused-inaccessible-dialogue");
         else if (p.source === "object") notes.add("mapped-object");
         else if (p.source === "pickpocket") notes.add("rogue-pickpocket");
         else if (["fishing", "interact", "fight", "search"].includes(p.source) || o.itemAction) notes.add("mapped-action");
       }
-      if (canShopForQuestItem(world, o.target, false)) notes.add("auction-if-accessible");
+      if (!o.itemAction && canShopForQuestItem(world, o.target, false)) notes.add("auction-if-accessible");
     } else if (o.locations.some(mapped)) notes.add("mapped-action");
     if (![...notes].some(n => !n.startsWith("unused"))) {
       const instances = world.dungeons.filter(d => d.quests.includes(q.id) &&
@@ -91,6 +112,8 @@ try {
       if (o.requiredTool) evidence.push("requires-tool-" + o.requiredTool);
       if (o.actionItems?.length) evidence.push("action-items-" + o.actionItems.join("+"));
       if (o.exchangeInput) evidence.push("exchange-input-" + o.exchangeInput.id);
+      if (o.exchangeInput?.instanceArea) evidence.push("ingredient-instance-" + o.exchangeInput.instanceArea);
+      if (o.farmTool) evidence.push((o.farmTool.equip ? "equip-to-loot-" : "carry-to-loot-") + o.farmTool.items.join("+"));
       if (o.requiredSkillValue) evidence.push("requires-skill-rank-" + o.requiredSkillValue);
       if (o.requiresNonGrey) evidence.push("requires-non-grey-target");
       if (o.groupRecommended) evidence.push("group-encounter");

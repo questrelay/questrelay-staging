@@ -22,6 +22,60 @@ def action(obj, title, instruction, points=None, **fields):
 def apply(q, raw, items, npcs, spawns):
     qid = q["id"]
     item = raw["source_item_id"]
+    if qid in (1526, 1527, 94467, 94468):
+        # The same brazier object and fire spirit IDs exist on both continents.
+        # Each trainer sends the shaman up their own mountain.
+        zone = 14 if qid in (1526, 1527) else 38
+        contact = q["end"] if qid in (1526, 94467) else q["start"]
+        sites = [p for p in contact["locations"] if p["zone"] == zone]
+        contact.update(**sites[0], locations=sites)
+        if qid in (1527, 94468):
+            q["zone"] = zone
+    if qid in (63, 1526, 94467, 94502):
+        fire = qid in (1526, 94467)
+        sapta, parcel = (6636, 6653) if fire else (6637, 7811)
+        assert item == parcel
+        q["itemOnAccept"] = q["requiredParcel"] = parcel
+        drink = "Fire Sapta" if fire else "Water Sapta"
+        spirit = "Minor Manifestation of Fire" if fire else "Corrupt Minor Manifestation of Water"
+        source = 5893 if fire else 5894
+        zone = q["end"]["zone"]
+        if qid == 94502:
+            # Forever's manual objective supplies a Westfall search area. The
+            # Classic creature spawn is in Silverpine, so do not borrow its pin.
+            points = [{"zone": zone, "x": 47.5, "y": 60.4, "source": "search"}]
+        else:
+            points = [{**p, "source": "npc", "sourceId": source, "chance": 1}
+                      for p in spawns["npc", source] if p["zone"] == zone]
+        objective = q["objectives"][0]
+        objective.update(type="item", target=6655 if fire else 7812, name="Glowing Ember" if fire else "Corrupt Manifestation's Bracers",
+                         text=None, amount=1, locations=points, eventCombatLevel=12 if fire else 22,
+                         itemAction=f"Defeat the {spirit}",
+                         instruction=f"Drink the {drink} at the shrine, then defeat the spirit and take its {'ember' if fire else 'bracers'} to the shrine.",
+                         exchangeInput={"id": sapta, "perItem": 1, "action": f"Get another {drink} from {q['start']['name']}",
+                                        "locations": [{**p, "source": "interact", "sourceId": q["start"]["id"]} for p in q["start"]["locations"]]})
+    if qid in (94466, 94467, 94473, 94501, 94616) and len(q["rewardItems"]) == 1:
+        # These hand-ins award the sapta or lit torch used on the next quest.
+        q["rewardItems"][0]["choice"] = False
+    if qid == 7583:
+        assert item == 18601
+        q["itemOnAccept"] = q["requiredParcel"] = item
+        objective = q["objectives"][0]
+        objective.update(requiredTool=item, itemAction="Imprison a living Doomguard Commander",
+                         instruction="Channel the Glowing Crystal Prison on a living commander in the Tainted Scar. Survive the channel, then collect the crystal it leaves.",
+                         locations=[{**p, "source": "interact", "sourceId": 12396}
+                                    for p in spawns["npc", 12396] if p["zone"] == 4])
+    if qid == 97257:
+        assert item == 277329
+        q.update(itemOnAccept=item, orderedObjectives=True)
+        for obj in q["objectives"]:
+            if obj["target"] == 268762:
+                action(obj, "Complete the ritual with Olariaan", "Wait at the Brazier of Offering for the spirits to light your torch.",
+                       requiredTool=item)
+                obj["name"] = "Complete the Ritual with Olariaan"
+            elif obj["target"] == 268679:
+                action(obj, "Light the Brazier of Eternal Flame", "Carry the lit torch to Valanaar, light the brazier and speak with Sessaria before the six-minute timer expires.")
+                obj["name"] = "Light the Brazier of Eternal Flame"
     if qid in (1517, 1520, 1518, 1521):
         # The same elemental NPC has spawns on three starter maps. These two
         # rites and their follow-ups use the rock named by the local trainer.

@@ -440,6 +440,8 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     flightPoints: normalizeFlightKnowledge(profile.flightPoints, dataset.flightPoints,
       dataset.meta.races.find(r => r.id === race)?.faction === "Horde" ? 2 : 1),
     bagItems: sanitizeItemCounts(profile.bagItems),
+    equippedTrinkets: Array.isArray(profile.equippedTrinkets)
+      ? profile.equippedTrinkets.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, 2) : undefined,
     bagFreeSlots: profile.bagFreeSlots != null && Number.isSafeInteger(profile.bagFreeSlots) && profile.bagFreeSlots >= 0
       ? profile.bagFreeSlots : undefined,
     bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),

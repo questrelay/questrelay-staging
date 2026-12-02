@@ -34,7 +34,11 @@ def apply(quest, row, spawns):
         return [{**point, "source": mode, "sourceId": npc, **({"chance": chance} if chance else {})}
                 for npc in ids for point in spawns["npc", npc] if point["zone"] == zone]
 
-    if qid == 1027:
+    if qid == 1026:
+        objectives[5464].update(itemAction="Unlock the Worn Chest for the Iron Shaft",
+                                exchangeInput={"id": 5475, "perItem": 1})
+        quest["orderedObjectives"] = True
+    elif qid == 1027:
         # 75% of slime deaths summon a chest; the chest has a 13% quest roll.
         objectives[5519].update(itemAction="Kill Rotting Slimes and open their Rusty Chests",
                                 instruction="Search the chests left by Rotting Slimes at Dor'danil Barrow Den for the Iron Pommel.",

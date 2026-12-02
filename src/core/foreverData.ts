@@ -25,6 +25,8 @@ const MARKET_SUPPLIES = new Set([
   11135, 17028, 4600, 4470, 4471, 12360, 14344, 12238, 13422,
   // Unbound leathers and scales. The ability to buy them is independent of training.
   2318, 2319, 4234, 4304, 8165, 8170, 12607, 15408, 15416, 17012,
+  // These drops require an item to loot personally, but are unbound and can be traded.
+  12430, 12431, 12432, 12433, 12434, 12435, 12436, 20384,
 ]);
 
 export function canShopForQuestItem(dataset: Dataset, itemId: number, hasSource: boolean): boolean {

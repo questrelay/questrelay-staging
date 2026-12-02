@@ -40,6 +40,7 @@ import reviewed_local_loot
 import forever_quest_requirements as reviewed
 import reviewed_events
 import reviewed_contact_approaches
+import reviewed_regional_contacts
 import reviewed_focus_items
 import reviewed_interactions
 import reviewed_instance_objectives
@@ -47,7 +48,10 @@ import reviewed_recipient_names
 import reviewed_spell_actions
 import reviewed_source_materials
 import reviewed_summoned_loot
+import reviewed_instance_caches
+import reviewed_creature_actions
 import reviewed_triggered_objects
+import reviewed_object_keys
 import reviewed_text_objectives
 import reviewed_paladin
 import reviewed_pickpockets
@@ -353,6 +357,10 @@ def load_spawns(con: sqlite3.Connection) -> tuple[dict, dict]:
             # Players report kiting Emeraldon Boughguard into Orgrimmar.
             # All 21 reference spawns and all eight Questie spawns are at Bough Shadow.
             continue
+        if (r["entity_type"], r["entity_id"], z, x, y, r["sources"]) == ("npc", 15341, 1377, 29.06, 93.59, "vmangos"):
+            # General Rajaxx: GUID 112998 requires opening event 65. The
+            # independent raid spawn (90871) still supplies the Ruins quests.
+            continue
         if r["entity_type"] == "npc" and r["entity_id"] == 9046:
             if (z, x, y, r["sources"]) == (33, 54.6, 3.6, "wowhead"):
                 continue  # Players kited the Scarshield Quartermaster to Stranglethorn.
@@ -465,6 +473,8 @@ def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], 
 def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: int | None = None) -> dict:
     key = (kind, entity_id)
     locations = spawns.get(key, [])
+    if key in reviewed_regional_contacts.CONTACT_ZONES:
+        locations = [p for p in locations if p["zone"] == reviewed_regional_contacts.CONTACT_ZONES[key]]
     chosen = loc(locations, prefer_zone)
     ref = {
         "type": kind,
@@ -517,8 +527,8 @@ def add_cartel_deliveries(records, quest_by_id, pulls):
         1878: (8483, "Collect Wastewander Water Pouches in Tanaris.", None),
         5525: (18250, "With a group in Dire Maul North, obtain a Gordok Shackle Key and free Knot.", 10022),
         7429: (18250, "With a group in Dire Maul North, obtain a Gordok Shackle Key and free Knot.", 10022),
-        5518: (18240, "Bring the cloth, leather and thread to Dire Maul North and collect Ogre Tannin with your group.", 10022),
-        5519: (18240, "Bring the cloth, leather and thread to Dire Maul North and collect Ogre Tannin with your group.", 10022),
+        5518: (18240, "Bring the cloth, leather and thread to Dire Maul North. Loot the Ogre Tannin Basket upstairs and deliver the suit materials before freeing Knot.", 10022),
+        5519: (18240, "Bring the cloth, leather and thread to Dire Maul North. Loot the Ogre Tannin Basket upstairs and deliver the suit materials before freeing Knot.", 10022),
         7003: (18956, "Use Zorbin's Ultra-Shrinker on the Feralas shore giants, then collect Miniaturization Residue.", None),
         7725: (18956, "Use Zorbin's Ultra-Shrinker on the Feralas shore giants, then collect Miniaturization Residue.", None),
         7721: (18958, "Collect Water Elemental Cores from the elementals on the Feralas shore.", None),
@@ -617,6 +627,10 @@ def dungeon_contact_data(con, dungeons, quests, items, maps_dir, quest_relations
                 candidates[(area, 0, 0)].append((x, y))
         if home_area:
             observed_areas.add(home_area)
+        allowed_area = reviewed_regional_contacts.DUNGEON_CONTACTS.get((kind, eid))
+        if allowed_area is not None:
+            candidates = {key: value for key, value in candidates.items() if key[0] == allowed_area}
+            observed_areas.intersection_update({allowed_area})
         if (kind, eid) == ("npc", 14566):
             # The Ancient Equine Spirit appears where Tendris Warpwood dies
             # in Dire Maul West. Discard the unrelated capital sighting.
@@ -1674,12 +1688,17 @@ def main() -> None:
         forever_chain_gates.apply(q, books)
         reviewed_prerequisites.apply(q, r)
         negolash.apply_quest(q, spawns)
+        # Regional contacts can also supply the location of a scripted objective.
+        reviewed_regional_contacts.apply(q, start_refs, end_refs, choose_entity)
         reviewed_text_objectives.apply(q, r, spawns, choose_entity, starter_items)
         forever_couriers.apply(q, r["source_item_id"], starter_items, courier_parcels)
         reviewed_spell_actions.apply(q, r)
         reviewed_source_materials.apply(q, r, spawns)
         reviewed_summoned_loot.apply(q, r, spawns)
+        reviewed_instance_caches.apply(q, r)
+        reviewed_creature_actions.apply(q, r, spawns)
         reviewed_triggered_objects.apply(q, r, spawns)
+        reviewed_object_keys.apply(q, r, spawns)
         reviewed_contact_approaches.apply_quest(q)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
@@ -1930,6 +1949,10 @@ def main() -> None:
             elif q["start"] and q["start"].get("area") in areas:
                 dq.append(q)
             elif q["end"] and q["end"].get("area") in areas:
+                dq.append(q)
+            elif any(o.get("exchangeInput", {}).get("instanceArea") in areas for o in q["objectives"]):
+                # An outdoor giver can accept a carried ingredient or send the
+                # party into this instance for it. Keep both routes available.
                 dq.append(q)
         if not dq:
             continue
@@ -2272,6 +2295,7 @@ def main() -> None:
     object_ids = set()
     item_ids = set()
     for q in quests:
+        npc_ids.update(q.get("alternateOfferNpcs", []))
         for ref in (q["start"], q["end"]):
             if ref and ref["type"] == "npc":
                 npc_ids.add(ref["id"])
@@ -2279,7 +2303,7 @@ def main() -> None:
                 object_ids.add(ref["id"])
             elif ref and ref["type"] == "item":
                 item_ids.add(ref["id"])
-                npc_ids.update(p["sourceId"] for p in ref["locations"] if p.get("source") in ("npc", "pickpocket"))
+                npc_ids.update(p["sourceId"] for p in ref["locations"] if p.get("source") in ("npc", "pickpocket", "dialogue"))
         for o in q["objectives"]:
             if o["target"] is None:
                 continue
@@ -2417,7 +2441,7 @@ def main() -> None:
             "zone": o["zone_id"],
             "locations": spawns.get(("object", oid), [])[:8],
         }
-        if oid in reviewed_triggered_objects.OBJECTS:
+        if oid in reviewed_triggered_objects.OBJECTS or oid in reviewed_object_keys.INCIDENTAL_CHESTS:
             object_out[str(oid)]["requiresActivation"] = True
         if oid in gathering_nodes:
             object_out[str(oid)]["gathering"] = gathering_nodes[oid]

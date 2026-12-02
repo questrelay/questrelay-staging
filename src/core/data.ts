@@ -306,6 +306,16 @@ export function sameZoneWalk(dataset: Dataset, from: Location, to: Location): nu
   return dataset.terrain?.distance(from, to) ?? zoneDistance(dataset, to.zone, from, to);
 }
 
+/** Either objective at a shared marker must be reachable when the player does it first. */
+export function sameQuestCamp(dataset: Dataset, a: Location, b: Location): boolean {
+  if (a.zone !== b.zone) return false;
+  const yards = zoneDistance(dataset, a.zone, a, b);
+  const height = a.z != null && b.z != null ? a.z - b.z : 0;
+  if (Math.hypot(yards, height) > 120) return false;
+  if (!dataset.terrain || (yards === 0 && a.z === b.z)) return true;
+  return (dataset.terrain.distance(a, b) ?? yards) <= 120 && (dataset.terrain.distance(b, a) ?? yards) <= 120;
+}
+
 /** Straight-line fallback in a shared world coordinate system when the terrain is incomplete. */
 export function worldDistance(dataset: Pick<Dataset, "zoneById">, from: Location, to: Location): number | undefined {
   const a = terrainWorldPoint(dataset.zoneById.get(from.zone), from);

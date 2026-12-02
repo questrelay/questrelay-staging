@@ -489,7 +489,7 @@ local function trackerData(self, guide, step)
   data.kind = string.upper(step.kind or "step") .. (step.optional and "  ·  optional" or "")
   local needed, actual = self:CombatLevelWait(step)
   if needed then data.kind = string.format("Level %d needed  ·  You are level %d", needed, actual) end
-  if step.shoppingItem then data.kind = "Shopping  ·  " .. self:ShoppingProgressText(step) end
+  if step.shoppingItem then data.kind = data.kind .. "  ·  " .. self:ShoppingProgressText(step) end
   data.title = self:DisplayStepTitle(step, "Next step")
   data.standing = self:FarmStandingText(step)
   if data.standing and self.FarmRateText then
@@ -508,7 +508,12 @@ local function trackerData(self, guide, step)
     -- The planner also lists these names in detail; the expanded reward rows
     -- supply them individually, with their XP and money.
     if data.detail:match("^%d+ quests?:") then
-      data.detail = data.detail:match(" · (pick up inside:.+)$") or ""
+      local names = {}
+      for i, reward in ipairs(data.rewards) do names[i] = reward.name or "" end
+      local summary = string.format("%d %s: %s", #names, #names == 1 and "quest" or "quests", table.concat(names, ", "))
+      local prefix = summary .. " · "
+      if data.detail == summary then data.detail = ""
+      elseif data.detail:sub(1, #prefix) == prefix then data.detail = data.detail:sub(#prefix + 1) end
     end
     if money > 0 then data.money = moneyText(money) end
   elseif step.kind == "reputation" and step.killTargets then

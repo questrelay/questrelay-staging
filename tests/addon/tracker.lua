@@ -226,6 +226,14 @@ assert(visible("Dungeon quest 40"), "last reward remains in scroll content")
 QuestRelay.TrackerScroll:RunScript("OnMouseWheel", -1)
 assert(QuestRelay.TrackerScroll:GetVerticalScroll() > 0, "scroll wheel moves through reward rows")
 assert(QuestRelay.Buttons.done:IsVisible() and QuestRelay.Buttons.settings:IsVisible(), "controls stay available")
+local vaultDirections = "The Heart of the Mountain: Open the twelve coffer doors, defeat Doomgrip and loot the safe."
+step = { id = "vault", kind = "dungeon", title = "Run Blackrock Depths",
+  rewards = {{id = 4123, name = "The Heart of the Mountain"}}, detail = "1 quest: The Heart of the Mountain · " .. vaultDirections }
+QuestRelay:RefreshUI()
+assert(visible(vaultDirections), "instructions for an outside pickup remain visible inside the dungeon")
+step.detail = "1 quest: The Heart of the Mountain"
+QuestRelay:RefreshUI()
+assert(not visible(step.detail), "duplicate dungeon quest list is omitted")
 step = { id = "legacy-run", kind = "dungeon", title = "Run Uldaman", xp = 360 }
 QuestRelay:RefreshUI()
 assert(visible("Checklist") and visible("+360 XP") and not QuestRelay.QuestLabel:IsShown(), "an older run without rewards still opens its checklist and never claims zero planned quests")
@@ -523,6 +531,11 @@ QuestRelay:CompleteQuestSteps(2)
 assert(not state.done[collect.id], "separate fulfilled quest counters do not prove the combined purchase is in bags")
 QuestRelay:RefreshUI()
 assert(QuestRelay.StepKind:GetText():find("2/4 in bags", 1, true))
+assert(QuestRelay.StepKind:GetText():find("COLLECT", 1, true), "a bag-tracked quest ingredient retains its current action")
+playerLevel = 49
+QuestRelay:RefreshUI()
+assert(QuestRelay.StepKind:GetText():find("Level 50 needed", 1, true), "an item counter must preserve the fight-level warning")
+playerLevel = 50
 GetContainerNumSlots = nil
 eventFrame:RunScript("OnEvent", "BAG_UPDATE")
 assert(not state.done[collect.id] and QuestRelay.StepKind:GetText():find("Done", 1, true), "missing bag API allows manual confirmation")

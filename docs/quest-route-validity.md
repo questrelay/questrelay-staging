@@ -4,22 +4,28 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 ## December 2 route replay
 
-The per-quest run exercised 60,820 scenarios and replayed 81,502 emitted steps across 4,770 quest IDs and 6,288 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 60,864 scenarios and replayed 81,607 emitted steps across 4,770 quest IDs and 6,288 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,721 |
-| Starting with the needed materials | 617 |
+| Starting at pickup with the required character eligibility | 3,729 |
+| Starting with the needed materials | 620 |
 | Starting with the quest already active | 19 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 203 |
-| No hand-in in the tested scenarios | 207 |
+| Starting with an explicit client-ready hand-in | 193 |
+| No hand-in in the tested scenarios | 206 |
 
-The 207 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
+The 206 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 48,134 steps covering 1,483 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 48,360 steps covering 1,434 distinct quests. It found zero violations of the checked rules.
 
 ## December 2 contact and fishing checks
+
+The Horde and dwarf shaman fire chains use separate shrines even though both maps share the same spirit and brazier IDs. The water chains also use their respective Silverpine and Westfall sites. The Westfall waypoint is the Forever quest's search area. A shaman who already has the bracers can bring them and the remaining pure water straight to the shrine. [Dwarf fire chain](https://www.wowhead.com/forever/quest=94467/call-of-fire) · [Dwarf water chain](https://www.wowhead.com/forever/quest=94502/call-of-water)
+
+For *Raene's Cleansing*, either Ashenvale ancient can supply the Wooden Key for the Worn Chest at 54.42, 35.40. The next quest in the chain uses a separate chest that appears when a Rotting Slime dies. [Wooden Key](https://www.wowhead.com/forever/item=5475/wooden-key) · [Iron Shaft quest](https://www.wowhead.com/forever/quest=1026/raenes-cleansing)
+
+The Blackrock Depths vault step explains the party's twelve coffer keys and Doomgrip encounter. The Lower Blackrock Spire guide includes the Roughshod Pike, Omokk's Head and the tribute pile that summons Urok. The Dire Maul East guide collects a Felvine Shard after Alzzin and seals it for Rabine in Moonglade. A player who already has the shard can seal it with the supplied reliquary in Moonglade. [Vault script](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/instance_blackrock_depths.cpp#L844) · [Urok Doomhowl](https://www.wowhead.com/forever/quest=4867/urok-doomhowl) · [Shards of the Felvine](https://www.wowhead.com/forever/quest=5526/shards-of-the-felvine)
 
 The terrain check compared 2,367 distinct mapped pickup and hand-in positions across 4,769 quests with up to eight nearby quest, flight or inn locations in the same zone. Twelve positions had a one-way barrier against every tested neighbor. Of 21 quests using those positions, 14 failed to generate from a nearby town or tunnel with terrain enabled and completed with terrain disabled. All 14 now generate from those same starting positions with terrain enabled. Three level-60 warlock exchanges remained unavailable under both settings. That comparison does not establish their offer or disguise requirements.
 
@@ -42,6 +48,22 @@ Of 196,630 Forever spawn records, 178,673 name a zone with its own map. None of 
 Deadwind Pass has a Forever map and outdoor spawns, even though no route quest lists it as its home zone. The planner can now start in the pass and compare its camps for quests from other zones. A character carrying three Buzzard Wings can finish *Barbecued Buzzard Wings* at the Sky Shadow camp near 43.2, 44.9. [Forever map and zone level ranges](https://www.wowhead.com/forever/classicplus-world-map-outro)
 
 Two off-map destinations illustrate the limit of a zone pin. VMaNGOS places Mistress Natalia next to the Hive'Regal crystal beyond the southern edge of the Silithus map. *Into the Maw of Madness* marks the southwest tunnel at 55, 87 and identifies the final chamber. The outdoor combat limit still applies to the level-62 elite. The dirt for *Draconic for Dummies* and *rAnS0m* lies on the southernmost island across fatigue water. The collector remains unpinned because the island is outside the Tanaris map. Meridith offers her swim-speed song after *Love Song for Narain*. [Into the Maw of Madness](https://www.wowhead.com/classic/quest=8306/into-the-maw-of-madness) · [Freshly Dug Dirt](https://www.wowhead.com/classic/object=180652/freshly-dug-dirt) · [Scepter quest guide](https://www.wowhead.com/classic/guide/scepter-of-the-shifting-sands-scarab-lord-legendary-mount)
+
+## Dungeon loot that requires an encounter
+
+For *Blueleaf Tubers*, both factions collect the crate, manual and command stick from Mebok’s tables in Ratchet before entering Razorfen Kraul. The dungeon step explains how to summon the gopher, command it to dig and loot six tubers. A character carrying some supplies only collects what is missing. [Forever quest instructions](https://www.wowhead.com/forever/quest=1221/blueleaf-tubers)
+
+For *The Ancient Leaf*, the hunter’s raid first makes Majordomo Executus surrender by defeating his guards. The next step tells the hunter to use the leaf if the cache awards it. The group’s loot allocation and a subsequent raid reset can affect when the player obtains it. For Narain’s goggles, ordinary Molten Core enemies also supply the item. [Majordomo encounter](https://www.wowhead.com/classic/guide/majordomo-executus-molten-core-strategy-wow-classic) · [Molten Core cache script](https://github.com/vmangos/core/blob/development/src/scripts/eastern_kingdoms/burning_steppes/molten_core/instance_molten_core.cpp#L447-L453) · [Narain’s goggles](https://www.wowhead.com/forever/item=20951/narains-scrying-goggles)
+
+In Dire Maul North, the suit materials include tannin from the basket upstairs. The player gives Knot those materials before using the shackle key to release him. The release removes his quest-giver flag. Gordok Tribute becomes available when the tribute encounter is complete, so potion writs use ordinary sources when that encounter is unscheduled. [Ogre Tannin Basket](https://www.wowhead.com/classic/object=179499/ogre-tannin-basket) · [Knot’s release script](https://github.com/vmangos/core/blob/development/src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp#L987-L1000) · [Gordok Tribute script](https://github.com/vmangos/core/blob/development/src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp#L332-L349)
+
+## Dialogue, followers and scripted creature objectives
+
+The December 2 review screened all 820 creature objectives and three kill-credit objectives in the starting catalog, comparing the stored counters with Forever quest instructions, client dialogue objectives and available Classic scripts. It corrected 27 quests. A creature ID can record credit for finishing a conversation, examining a body, protecting someone, or reaching a landmark. The Stone Watcher and Great Bear Spirit now have dialogue steps. *Lost in Battle* directs the player to examine the Beaten Corpse. *Get the Scoop* explains how to beckon to Plucky in chicken form. [The Stone Watcher](https://www.wowhead.com/forever/quest=2954/the-stone-watcher) · [Lost in Battle](https://www.wowhead.com/forever/quest=4921/lost-in-battle) · [Plucky's scripted transformation](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/scripts/kalimdor/thousand_needles/thousand_needles.cpp#L236-L269)
+
+In Tanaris, the player leads Tooga to Torta on foot. In Darkshore, the player inserts Gyromast's key, leads the machine to Gelkak, and fights it when it turns hostile. These follower legs stay on foot even when the player can hearth close to the destination. For *Mother's Milk*, the group engages Mother Smolderweb in Lower Blackrock Spire before the player asks Ragged John to remove the poison outside. [Tooga's follower script](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/scripts/kalimdor/tanaris/tanaris.cpp#L125-L189) · [Gyromast's machine](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/scripts/kalimdor/darkshore/darkshore.cpp#L368-L420) · [Mother's Milk](https://www.wowhead.com/forever/quest=4866/mothers-milk)
+
+For *The Manor, Ravenholdt*, rogues can ask Mathias Shaw in Stormwind or Shenthul in Orgrimmar for the Elegant Letter. Inside the tunnel, they approach the trapped chest and leave it closed. In Mulgore, Kyle takes Tender Strider Meat and a player carrying it can go straight to the dog. On the Scourge Invasion caravan, the player presents the writ to Field Marshal Chambers for his signature. Its current availability depends on the live caravan. For Ardin Grassman in Excavation Site: Wetlands, the guide describes his platform by the Relic Guardian. His exact floor coordinates remain unverified. [Ravenholdt letter and chest](https://www.wowhead.com/forever/quest=6681/the-manor-ravenholdt) · [Kyle's Gone Missing!](https://www.wowhead.com/forever/quest=99411/kyles-gone-missing) · [Writ of Safe Passage](https://www.wowhead.com/forever/quest=9165/writ-of-safe-passage) · [Ardin's location](https://www.wowhead.com/forever/quest=95647/lost-in-the-thicket-things)
 
 ## Check a particular quest
 

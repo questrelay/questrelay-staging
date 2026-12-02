@@ -62,12 +62,13 @@ it("counts one respawn and shared kills when skinning the hounds for two Felwood
   const guide = await planRoute(data, { character, preferences: { ...defaultPreferences(56), professions: [393] } });
   const step = guide.steps[0];
   expect(step).toMatchObject({ kind: "kill", group: expect.stringContaining("batch:"), detail: expect.stringContaining("Skin Jaedenar Hound") });
-  expect(step.objectiveRefs).toHaveLength(5);
-  // Twenty Jaedenar quest kills (four hounds), six additional hounds, ten
-  // skins. Before the next five hounds spawn, the first cast and the other
-  // four fight/skin cycles overlap the measured 840-second timer.
+  expect(step.objectiveRefs).toHaveLength(4);
+  // The guardians are 54 yards downhill but 129 yards back, outside the
+  // shared marker. Sixteen quest kills, six additional hounds and ten skins
+  // belong here. The first skin and four fight/skin cycles overlap the reset.
+  expect(guide.steps[1].title).toBe("Kill Jaedenar Guardian ×4");
   const idle = 840 - 3 - 4 * (8 + 3);
-  expect(step.time! * 60).toBeCloseTo(26 * 8 + 10 * 3 + idle, 6);
+  expect(step.time! * 60).toBeCloseTo(22 * 8 + 10 * 3 + idle, 6);
 });
 
 it("requires Skinning at the creature's level for leather and scales", () => {

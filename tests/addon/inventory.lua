@@ -35,6 +35,14 @@ GetContainerItemInfo = function() return nil end
 assert(next(QuestRelay:BagItems()) == nil, "known empty bags have a valid empty snapshot")
 
 local profile = { questsDone = {}, questLog = {}, professions = {}, reputations = {} }
+assert(QuestRelay:EquippedTrinkets() == nil)
+GetInventoryItemID = function(unit, slot)
+  assert(unit == "player" and (slot == 13 or slot == 14))
+  return slot == 14 and 19812 or nil
+end
+profile.equippedTrinkets = QuestRelay:EquippedTrinkets()
+assert(#profile.equippedTrinkets == 1 and profile.equippedTrinkets[1] == 19812)
+GetInventoryItemID = nil
 UnitRace = function() return "Skyborne", "Skyborne" end
 UnitFactionGroup = function() return "Horde" end
 assert(QuestRelay:RaceID() == 96, "older race API identifies a Windshaper by faction")
@@ -43,6 +51,7 @@ assert(QuestRelay:RaceID() == 95, "older race API identifies a High Order Skybor
 UnitRace = function() return "localized", "Skyborne", 96 end
 assert(QuestRelay:RaceID() == 96, "prefer the numeric client race ID")
 function QuestRelay:BuildProfile() return profile end
+assert(QuestRelay:ProfileJSON():find('"equippedTrinkets":[19812]', 1, true))
 profile.moneyCopper = 0
 assert(QuestRelay:ProfileJSON():find('"moneyCopper":0', 1, true))
 profile.moneyCopper = 123456
@@ -169,4 +178,41 @@ do
   assert(QuestRelay:QuestLog()[1].timeLeftSeconds == 4)
   GetQuestLogTimeLeft = nil
   assert(QuestRelay:QuestLog()[1].timeLeftSeconds == nil)
+end
+-- A Classic keyring travels with the character, but its empty slots cannot hold loot.
+do
+  local savedContainer, savedEnum, savedSlots, savedTime = C_Container, Enum, NUM_BAG_SLOTS, GetTime
+  NUM_BAG_SLOTS, Enum, GetTime = 0, { BagIndex = { Keyring = -1 } }, nil
+  C_Container = {
+    GetContainerNumSlots = function(id) assert(id == 0 or id == -1); return id == 0 and 2 or 3 end,
+    GetContainerNumFreeSlots = function(id) assert(id == 0, "a keyring cannot supply ordinary free slots"); return 1, 0 end,
+    GetContainerItemInfo = function(id, slot)
+      if slot == 1 then return { itemID = 4882, stackCount = id == 0 and 1 or 2 } end
+    end,
+  }
+  local held, capacity = QuestRelay:BagItems()
+  assert(held[4882] == 3 and capacity == 1 and QuestRelay:BagItemCount(4882) == 3)
+  C_Container.GetContainerItemInfo = function(id) if id == -1 then return { stackCount = 1 } end end
+  assert(QuestRelay:BagItems() == nil and QuestRelay:BagItemCount(4882) == nil, "a partial keyring is not an empty inventory")
+  C_Container, Enum, NUM_BAG_SLOTS, GetTime = savedContainer, savedEnum, savedSlots, savedTime
+end
+
+do
+  local savedClass, savedTrade = UnitClass, C_TradeSkillUI
+  local savedNum, savedLine, savedOpen, savedClose = GetNumSkillLines, GetSkillLineInfo, ExpandSkillHeader, CollapseSkillHeader
+  local open = false
+  UnitClass = function() return "Voleur", "ROGUE", 4 end
+  C_TradeSkillUI = { GetTradeSkillDisplayName = function(id) assert(id == 633); return "Crochetage" end }
+  GetNumSkillLines = function() return open and 3 or 1 end
+  GetSkillLineInfo = function(index)
+    if index == 1 then return "Compétences de classe", true, open end
+    if index == 2 then return "Crochetage", false, nil, 95, 0, 5, 150 end
+    return "Other skill", false, nil, 50, 0, 0, 100
+  end
+  ExpandSkillHeader = function(i) assert(i == 1); open = true end
+  CollapseSkillHeader = function(i) assert(i == 1); open = false end
+  local skills = QuestRelay:Professions()
+  assert(not open and #skills == 1 and skills[1].id == 633 and skills[1].skill == 95 and skills[1].bonus == 5)
+  UnitClass, C_TradeSkillUI, GetNumSkillLines, GetSkillLineInfo = savedClass, savedTrade, savedNum, savedLine
+  ExpandSkillHeader, CollapseSkillHeader = savedOpen, savedClose
 end

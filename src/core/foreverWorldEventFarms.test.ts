@@ -37,6 +37,8 @@ it("excludes ordinary invasion and holiday farms without suppressing patrols or 
     expect(canLootNpc(world, id, 60, "group", 60, 1)).toBe(false);
   }
   for (const id of [572, 11447]) expect(world.npcs[id].eventControlledRespawn).toBeUndefined();
+  expect(world.npcs[15341].eventControlledRespawn).toBeUndefined();
+  expect(world.items[20884].sources.find(s => s.type === "npc" && s.id === 15341)?.locations?.map(p => p.zone)).toEqual([3429]);
   expect(canLootNpc(world, 3475, 60, "group", 60, 2, [], true)).toBe(true); // Echeyakee's Horn
   for (const id of [9260, 9261, 9262, 9263, 9264, 9265]) {
     const q = world.questById.get(id)!;

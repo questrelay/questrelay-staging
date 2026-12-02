@@ -1,9 +1,31 @@
-import { bestLocation, raceInfo } from "./data";
+import { bestLocation, raceInfo, travelEstimate } from "./data";
 import { applyCommonQuestOverrides, QUEST_OVERRIDES } from "./foreverData";
 import type { CharacterProfile, Dataset, EntityRef, Quest } from "./types";
 
 // Each book donation and library reward uses the same quest ID in both capitals.
 const LIBRARIANS = { Horde: 211022, Alliance: 211033 } as const;
+
+function chooseFactionOffer(dataset: Dataset, quest: Quest, character: CharacterProfile,
+  side: string, excludedZones: readonly number[]): Quest {
+  if (!quest.alternateOfferNpcs || !side) return quest;
+  let start: EntityRef | null = null;
+  let minutes = Infinity;
+  for (const id of quest.alternateOfferNpcs) {
+    const npc = dataset.npcs[id];
+    if (!npc?.friendly?.includes(side)) continue;
+    const locations = npc.locations.filter(p => !excludedZones.includes(p.zone));
+    for (const point of locations) {
+      const cost = travelEstimate(dataset, character, point).minutes;
+      if (start && cost >= minutes) continue;
+      minutes = cost;
+      start = { type: "npc", id, name: npc.name, ...point, locations };
+    }
+  }
+  // Class/sort quests without an activity area inherit the original giver's
+  // city during extraction. Keep that fallback consistent after choosing the actual trainer.
+  const zone = start && quest.area == null && quest.zone === quest.start?.zone ? start.zone ?? quest.zone : quest.zone;
+  return { ...quest, start, zone };
+}
 
 function correctQuestStarter(dataset: Dataset, quest: Quest, character: CharacterProfile): Quest {
   const start = quest.start;
@@ -36,7 +58,7 @@ function correctQuestStarter(dataset: Dataset, quest: Quest, character: Characte
  * quest becomes "go to the drop source, loot, then turn in" instead of a
  * fabricated zone-center marker.
  */
-export function applyPlanningOverrides(dataset: Dataset, character: CharacterProfile): Dataset {
+export function applyPlanningOverrides(dataset: Dataset, character: CharacterProfile, excludedZones: readonly number[] = []): Dataset {
   dataset = applyCommonQuestOverrides(dataset);
   const faction = raceInfo(dataset, character.race)?.faction;
   const side = faction === "Horde" ? 2 : faction === "Alliance" ? 1 : 3;
@@ -93,7 +115,9 @@ export function applyPlanningOverrides(dataset: Dataset, character: CharacterPro
         changed = true;
       }
     }
-    const corrected = correctQuestStarter(dataset, next, character);
+    const offered = chooseFactionOffer(dataset, next, character, innSide, excludedZones);
+    if (offered !== next) changed = true;
+    const corrected = correctQuestStarter(dataset, offered, character);
     if (corrected !== next) changed = true;
     return corrected;
   });

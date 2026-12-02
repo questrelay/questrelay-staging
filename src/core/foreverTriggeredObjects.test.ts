@@ -3,7 +3,7 @@ import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { eligibleItemLocations, questStarterObjective } from "./combat";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
-import { planRoute } from "./planner";
+import { inspectQuestCandidate, planRoute } from "./planner";
 import { PlannerQuestIndex } from "./plannerIndex";
 import type { Dataset } from "./types";
 
@@ -69,4 +69,14 @@ it.each([[7810, 18706, 1], [7838, 18706, 12], [5804, 14610, 1]])("hands in a gen
   const guide = await planRoute(small, { character, preferences: defaultPreferences(60) });
   expect(guide.steps.some(s => s.questId === id && s.kind === "turnin")).toBe(true);
   expect(guide.steps.some(s => s.questId === id && s.kind === "collect")).toBe(false);
+});
+
+it("explains when an actual encounter exceeds the selected party's level", async () => {
+  const q = data.questById.get(5804)!;
+  const world = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 1, 59), zone: 28, x: 45, y: 69, questLog: [{ questId: q.id, title: q.name }] };
+  let reasons: string[] = [];
+  await planRoute(world, { character, preferences: { ...defaultPreferences(60), allowGroupQuests: true } },
+    { onLevelingComplete: state => { reasons = inspectQuestCandidate(state, q.id); } });
+  expect(reasons).toContain("Araj the Summoner requires player level 61 under the selected combat settings");
 });

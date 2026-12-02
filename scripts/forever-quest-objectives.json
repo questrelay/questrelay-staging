@@ -279,6 +279,7 @@
     "item/10690": {"name": "Empty Vial Labeled #4", "itemLevel": 1, "auctionRestricted": true},
     "item/11135": {"name": "Greater Mystic Essence", "itemLevel": 35},
     "item/11511": {"name": "Cenarion Beacon", "itemLevel": 0, "auctionRestricted": true},
+    "item/13370": {"name": "Vitreous Focuser", "itemLevel": 1, "auctionRestricted": true},
     "item/13459": {"name": "Greater Shadow Protection Potion", "itemLevel": 58, "requiredLevel": 48},
     "item/17028": {"name": "Holy Candle", "itemLevel": 48},
     "item/19482": {"name": "LeCraft Rabbit Pelt", "itemLevel": 1, "auctionRestricted": true},

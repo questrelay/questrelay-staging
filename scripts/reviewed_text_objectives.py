@@ -25,7 +25,6 @@ COLLECTORS = {
     **{qid: (11406, 1537) for qid in range(5634, 5639)},  # Dwarf priest referrals to Rohan in Ironforge
     94778: (376, 1519),  # Ironforge referral to Laurena, Cathedral of Light
     95349: (259119, 215),  # Alaana Stormwalker at the skycutter landing
-    97287: (269127, 36),  # Horde collector outside Dalaran
 }
 
 # Forever-specific courier records without a Classic template. The source item

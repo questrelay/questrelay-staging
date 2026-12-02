@@ -11,17 +11,36 @@ TABLES = ("creature", "gameobject", "reference", "fishing", "skinning", "pickpoc
           "disenchant", "mail")
 
 
-def required_items(quests):
-    ids = {o["target"] for q in quests for o in q["objectives"] if o["type"] == "item"}
-    ids.update(q.get("sourceItem") for q in quests)
-    ids.update(q["start"]["id"] for q in quests if (q.get("start") or {}).get("type") == "item")
-    ids.update(i for q in quests for o in q["objectives"] for i in o.get("assemblyParts", []))
+def required_items(quests, repeatables):
+    ids = set()
+    for q in quests:
+        ids.update(q.get(k) for k in ("sourceItem", "itemOnAccept", "requiredParcel", "requiredWrit"))
+        ids.update(q.get("alternateStarterItems", []))
+        starter = q.get("start") or {}
+        if starter.get("type") == "item":
+            ids.add(starter["id"])
+        if key := starter.get("chestKey"):
+            ids.add(key["item"])
+        if bundle := q.get("suppliedBundle"):
+            ids.update((bundle["id"], bundle.get("item")))
+            ids.update(i["id"] for i in bundle.get("contents", []))
+        for objective in q["objectives"]:
+            if objective["type"] == "item":
+                ids.add(objective["target"])
+            ids.update(objective.get(k) for k in ("bagContainer", "requiredTool"))
+            ids.add(objective.get("exchangeInput", {}).get("id"))
+            ids.update(objective.get("farmTool", {}).get("items", []))
+            for field in ("assemblyParts", "actionItems", "summonReagents"):
+                ids.update(objective.get(field, []))
+    for record in repeatables:
+        ids.update(i["id"] for i in record["requiredItems"])
+        ids.add(record.get("farm", {}).get("item"))
     ids.discard(None)
     return ids
 
 
-def audit(forever, classic, quests):
-    required = required_items(quests)
+def audit(forever, classic, quests, repeatables):
+    required = required_items(quests, repeatables)
     refs = defaultdict(list)
     for entry, item, amount in classic.execute("""
         SELECT entry,item,mincountOrRef FROM reference_loot_template WHERE patch_min<=10 AND patch_max>=10
@@ -108,7 +127,10 @@ if __name__ == "__main__":
     parser.add_argument("forever", type=Path)
     parser.add_argument("vmangos", type=Path)
     parser.add_argument("--quests", type=Path, default=Path(__file__).resolve().parents[1] / "public/data/forever/quests.json")
+    parser.add_argument("--repeatables", type=Path, help="Default: repeatables.json alongside the quests file")
     args = parser.parse_args()
     with sqlite3.connect(args.forever.resolve().as_uri() + "?mode=ro", uri=True) as forever, \
             sqlite3.connect(args.vmangos.resolve().as_uri() + "?mode=ro", uri=True) as classic:
-        print(json.dumps(audit(forever, classic, json.loads(args.quests.read_bytes())), indent=2))
+        repeatables = args.repeatables or args.quests.with_name("repeatables.json")
+        print(json.dumps(audit(forever, classic, json.loads(args.quests.read_bytes()),
+                               json.loads(repeatables.read_bytes())), indent=2))
