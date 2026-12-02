@@ -102,6 +102,7 @@ export class FlightRoutes {
   private readonly neighbors = new Map<number, TravelLeg[]>();
   private readonly forcedConnections = new Map<string, boolean>();
   private discoveries?: Map<number, WeakRef<FlightRoutes>>;
+  private equivalentKnowledge?: Map<string, WeakRef<FlightRoutes>>;
   readonly unavailable: ReadonlySet<number>;
   private readonly known?: ReadonlySet<number>;
   private readonly blocked = new Map<number, Set<number>>();
@@ -157,18 +158,28 @@ export class FlightRoutes {
     return this.known != null && !this.known.has(id) && !this.unavailable.has(id);
   }
 
-  /** New route state for a physical visit. Other search branches retain their own graph. */
+  /** A physical visit learns this stop without changing the earlier flight knowledge. */
   discover(id: number): FlightRoutes {
     if (!this.unavailable.has(id)) return this;
     const cached = this.discoveries?.get(id)?.deref();
     if (cached) return cached;
-    const network = new FlightRoutes(this.dataset, {
-      known: [...(this.known ?? []), id],
-      unavailable: [...this.unavailable].filter(other => other !== id),
-      availableFrom: this.availableFrom,
-      unavailableFrom: [...this.blocked].flatMap(([from, stops]) => [...stops].map((to): [number, number] => [from, to])),
-    }, this.taxiMenu);
-    // Reuse branches that discover the same stop without retaining speculative networks.
+    // Within one character's original capture, visiting A then B yields the
+    // same offers as B then A. Removing stops preserves their original order.
+    const remaining = [...this.unavailable].filter(other => other !== id);
+    const key = remaining.join(",");
+    const states = this.equivalentKnowledge ??= new Map();
+    let network = states.get(key)?.deref();
+    if (!network) {
+      network = new FlightRoutes(this.dataset, {
+        known: [...(this.known ?? []), id],
+        unavailable: remaining,
+        availableFrom: this.availableFrom,
+        unavailableFrom: [...this.blocked].flatMap(([from, stops]) => [...stops].map((to): [number, number] => [from, to])),
+      }, this.taxiMenu);
+      network.equivalentKnowledge = states;
+      if (states.size >= 256) states.clear();
+      states.set(key, new WeakRef(network));
+    }
     (this.discoveries ??= new Map()).set(id, new WeakRef(network));
     return network;
   }

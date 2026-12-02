@@ -59,6 +59,19 @@ describe("saved character locations", () => {
     expect(importBackup(text).characterLocations).toEqual(locations);
   });
 
+  it("retains separate sightings for recreated characters through reload and backup import", () => {
+    const key = '["mara","forever"]';
+    const locations = { [key]: [
+      { zoneName: "Durotar", race: 2, class: 1, playerGuid: "Player-1-AAA" },
+      { zoneName: "Thunder Bluff", race: 6, class: 1, playerGuid: "Player-1-BBB" },
+    ] };
+    saveCharacterLocations(locations);
+    expect(loadCharacterLocations()).toEqual(locations);
+    const backup = JSON.parse(exportBackup(defaultSettings(), [], null, {}, null, locations));
+    backup.characterLocations[key].push({ zoneName: "Orgrimmar", playerGuid: "malformed" });
+    expect(importBackup(JSON.stringify(backup)).characterLocations).toEqual(locations);
+  });
+
   it("salvages usable locations from a backup", () => {
     const backup = { ...JSON.parse(exportBackup(defaultSettings(), [], null, {}, null)), characterLocations: damagedLocations };
     expect(importBackup(JSON.stringify(backup)).characterLocations).toEqual(salvagedLocations);

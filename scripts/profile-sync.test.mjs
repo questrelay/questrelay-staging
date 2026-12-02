@@ -134,6 +134,32 @@ const savedGuide = {
     levelCurve: [], xpBreakdown: { quests: 0 } },
 };
 
+test("My guides keeps each character's last known location when a name is reused", async () => {
+  const first = { ...savedCharacter, playerGuid: "Player-1-A1" };
+  const replacement = { ...first, playerGuid: "Player-1-B2", zone: 1638, zoneName: "Thunder Bluff", updatedAt: "2026-02-03T12:00:00Z" };
+  const moved = { ...first, zoneName: "Tanaris", zone: 440, updatedAt: "2026-01-05T12:00:00Z" };
+  const guides = [{ ...savedGuide, name: "First journey", character: first },
+    { ...savedGuide, id: "replacement", name: "Second journey", character: replacement }];
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript(({ guides, moved }) => {
+      if (localStorage.getItem("questrelay.v1.guides")) return;
+      for (const [key, value] of Object.entries({ guides, profile: moved, settings: { onboardingDone: true } })) {
+        localStorage.setItem("questrelay.v1." + key, JSON.stringify(value));
+      }
+    }, { guides, moved });
+    await page.goto(server.resolvedUrls.local[0] + "#/guides");
+    const card = name => page.getByRole("article").filter({ has: page.getByRole("link", { name }) });
+    async function checkLocations() {
+      await card("First journey").getByText("Last known location: Tanaris", { exact: true }).waitFor({ timeout: 4000 });
+      await card("Second journey").getByText("Last known location: Thunder Bluff", { exact: true }).waitFor({ timeout: 4000 });
+    }
+    await checkLocations();
+    await page.reload();
+    await checkLocations();
+  } finally { await page.close(); }
+});
+
 async function openSavedWizard(route, profile, original = savedGuide) {
   const page = await browser.newPage();
   await page.addInitScript(({ guide, profile }) => {
@@ -252,3 +278,57 @@ async function checkExpiredNewGuide(queuedSave) {
 
 test("an expired delivery in a paused preview is recalculated before the player can save it", () => checkExpiredNewGuide(false));
 test("a new guide that expires while waiting to save is recalculated before entering the library", () => checkExpiredNewGuide(true));
+
+test("Reputation keeps the synced character's goals when another guide is active", async () => {
+  const reputation = (id, name) => ({ id, name, standing: 5, min: 3000, max: 9000, value: 3600 });
+  const horde = { ...savedCharacter, name: "Rowan", realm: "Ember", race: 6, class: 1, playerGuid: "Player-1-A1",
+    reputations: [reputation(81, "Thunder Bluff"), reputation(21, "Booty Bay")] };
+  const alliance = { ...horde, realm: "Ash", race: 1, class: 8, playerGuid: "Player-2-B2",
+    reputations: [reputation(72, "Stormwind"), reputation(21, "Booty Bay")] };
+  const ambiguous = { ...horde, realm: undefined, playerGuid: undefined };
+  const thirdRealm = { ...horde, realm: "Cinder", playerGuid: "Player-3-D4" };
+  const recreated = { ...horde, playerGuid: "Player-1-C3" };
+  const guide = (id, name, character, factionId) => ({ ...savedGuide, id, name, character,
+    preferences: { ...savedGuide.preferences, reputationGoals: [{ factionId, target: "exalted" }] } });
+  const guides = [guide("horde", "Ember deliveries", horde, 81), guide("alliance", "Ash deliveries", alliance, 72)];
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript(({ guides, profile }) => {
+      for (const [key, value] of Object.entries({ guides, profile, active: "horde", settings: { onboardingDone: true } })) {
+        localStorage.setItem("questrelay.v1." + key, JSON.stringify(value));
+      }
+      window.__TAURI_INTERNALS__ = { invoke: async command => command === "read_profile" ? window.diskResult : null };
+    }, { guides, profile: horde });
+    await page.goto(server.resolvedUrls.local[0] + "#/guides");
+    const otherGuide = page.getByRole("article").filter({ has: page.getByRole("link", { name: "Ash deliveries" }) });
+    await otherGuide.getByRole("button", { name: "Follow this guide" }).click();
+    await otherGuide.getByRole("button", { name: "Active" }).waitFor();
+    await page.goto(server.resolvedUrls.local[0] + "#/reputation");
+    const filter = page.getByRole("button", { name: "Only goals" });
+    await filter.click();
+    const results = page.getByRole("region", { name: "Faction results" });
+    assert.deepEqual(await results.locator("strong").allTextContents(), ["Thunder Bluff"]);
+    await page.getByRole("tab", { name: "Guide goals" }).click();
+    await page.getByRole("heading", { name: "Ember deliveries" }).waitFor({ timeout: 3000 });
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.active"))), "alliance");
+
+    async function sync(character) {
+      await page.evaluate(profile => { window.diskResult = JSON.stringify(profile); }, character);
+      await page.getByRole("button", { name: "Sync now" }).click();
+      await page.waitForFunction(expected => {
+        const profile = JSON.parse(localStorage.getItem("questrelay.v1.profile"));
+        return (profile.realm ?? "") === (expected.realm ?? "") && (profile.playerGuid ?? "") === (expected.playerGuid ?? "");
+      }, character);
+    }
+    await sync(alliance);
+    await page.getByRole("heading", { name: "Ash deliveries" }).waitFor();
+    for (const character of [recreated, thirdRealm, ambiguous]) {
+      await sync(character);
+      await page.getByText("No matching guide", { exact: true }).waitFor({ timeout: 3000 });
+      assert.equal(await page.getByRole("tab", { name: "Guide goals" }).count(), 0);
+      assert.equal(await filter.isDisabled(), true);
+      assert.equal(await filter.getAttribute("aria-pressed"), "false");
+      assert.deepEqual(await results.locator("strong").allTextContents(), ["Booty Bay", "Thunder Bluff"]);
+    }
+  } finally { await page.close(); }
+});

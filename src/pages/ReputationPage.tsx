@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useApp } from "../state";
+import { guideForProfile, useApp } from "../state";
 import {
   reputationPointsLabel,
   reputationProgress,
@@ -14,22 +14,24 @@ import { RefreshCw, Star, Swords, Target, TrendingUp } from "lucide-react";
 const STANDING_ORDER = [8, 7, 6, 5, 4, 3, 2, 1];
 
 export function ReputationPage() {
-  const { dataset, profile, activeGuide, syncProfile, navigate } = useApp();
+  const { dataset, profile, guides, activeId, syncProfile, navigate } = useApp();
   const [query, setQuery] = useState("");
   const [onlyGoals, setOnlyGoals] = useState(false);
   const [section, setSection] = useState<"standings" | "goals">("standings");
 
   const reputations = profile?.reputations ?? [];
-  const goals = activeGuide?.preferences.reputationGoals ?? [];
+  const guide = useMemo(() => profile && guideForProfile(guides, profile, activeId), [guides, profile, activeId]);
+  const goals = guide?.preferences.reputationGoals ?? [];
+  const filterGoals = onlyGoals && goals.length > 0;
   const goalById = useMemo(() => new Map(goals.map((goal) => [goal.factionId, goal])), [goals]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return reputations
       .filter((reputation) => !q || reputation.name.toLowerCase().includes(q))
-      .filter((reputation) => !onlyGoals || goalById.has(reputation.id))
+      .filter((reputation) => !filterGoals || goalById.has(reputation.id))
       .sort((a, b) => b.standing - a.standing || a.name.localeCompare(b.name));
-  }, [goalById, onlyGoals, query, reputations]);
+  }, [goalById, filterGoals, query, reputations]);
 
   const grouped = useMemo(() => {
     const map = new Map<number, ReputationState[]>();
@@ -73,7 +75,7 @@ export function ReputationPage() {
     <div className="page reputation-page">
       <PageHeader
         title="Reputation"
-        subtitle={`${profile.name} · Level ${profile.level}`}
+        subtitle={[profile.name, profile.realm, `Level ${profile.level}`].filter(Boolean).join(" · ")}
         actions={<Button variant="secondary" onClick={() => syncProfile()} icon={<RefreshCw size={16} />}>Sync now</Button>}
       />
 
@@ -94,7 +96,7 @@ export function ReputationPage() {
             <Stat label="Exalted" value={exalted} tone="gold" />
             <Stat label="Revered or better" value={revered} tone="purple" />
             <Stat label="At war" value={atWar} tone="red" />
-            <Stat label="Guide goals" value={goals.length} tone="green" />
+            <Stat label="Guide goals" value={goals.length} hint={guide ? undefined : "No matching guide"} tone="green" />
           </div>
           {goalRows.length > 0 && <Tabs value={section} onChange={setSection} idPrefix="reputation" label="Reputation sections"
             options={[{ value: "standings", label: "Faction standings" }, { value: "goals", label: "Guide goals" }]} />}
@@ -103,7 +105,7 @@ export function ReputationPage() {
               className="management-panel goals-panel">
             <Card className="reputation-card">
               <div className="card-head">
-                <div><span className="eyebrow">Active guide</span><h2>{activeGuide?.name}</h2></div>
+                <div><span className="eyebrow">Saved guide</span><h2>{guide?.name}</h2></div>
                 <Badge tone="green">{goalsReached} / {goalRows.length} reached</Badge>
               </div>
               <div className="reputation-results" tabIndex={0} role="region" aria-label="Reputation goals">
@@ -141,7 +143,7 @@ export function ReputationPage() {
           <div className="library-toolbar">
             <SearchInput value={query} onChange={setQuery} placeholder="Find a faction…" />
             <div className="reputation-filters">
-              <Button size="sm" variant={onlyGoals ? "primary" : "ghost"} aria-pressed={onlyGoals} onClick={() => setOnlyGoals(!onlyGoals)} icon={<Target size={14} />} disabled={goals.length === 0}>
+              <Button size="sm" variant={filterGoals ? "primary" : "ghost"} aria-pressed={filterGoals} onClick={() => setOnlyGoals(!onlyGoals)} icon={<Target size={14} />} disabled={goals.length === 0}>
                 Only goals
               </Button>
               <span className="muted small">{filtered.length} of {reputations.length} factions</span>

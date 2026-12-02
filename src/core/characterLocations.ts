@@ -1,12 +1,15 @@
 import { dungeonForArea, profileZoneName } from "./data";
 import type { CharacterProfile, Dataset } from "./types";
 
-interface CharacterLocation {
+export interface CharacterLocation {
   zoneName: string;
   updatedAt?: string;
+  race?: number;
+  class?: number;
+  playerGuid?: string;
 }
 
-export type CharacterLocations = Record<string, CharacterLocation>;
+export type CharacterLocations = Record<string, CharacterLocation | CharacterLocation[]>;
 
 export function characterLocationKey(name: string, realm?: string): string | undefined {
   if (typeof name !== "string" || !name.trim() || (realm != null && typeof realm !== "string")) return undefined;
@@ -37,14 +40,9 @@ function captureTime(value?: string): number {
   return Number.isFinite(time) ? time : -Infinity;
 }
 
-function latestLocation(
-  saved: CharacterLocation | undefined, character: CharacterProfile, dataset: Dataset,
-): CharacterLocation | undefined {
-  const zoneName = observedZone(character, dataset);
-  if (!zoneName) return saved;
-  const time = captureTime(character.updatedAt);
-  if (saved && time <= captureTime(saved.updatedAt)) return saved;
-  return Number.isFinite(time) ? { zoneName, updatedAt: character.updatedAt } : { zoneName };
+function locationHistory(locations: CharacterLocations, key: string): CharacterLocation[] {
+  const saved = locations[key];
+  return Array.isArray(saved) ? saved : saved ? [saved] : [];
 }
 
 export function recordCharacterLocation(
@@ -52,15 +50,38 @@ export function recordCharacterLocation(
 ): CharacterLocations {
   const key = characterLocationKey(character?.name, character?.realm);
   if (!key) return locations;
-  const saved = locations[key];
-  const next = latestLocation(saved, character, dataset);
-  if (!next || next === saved) return locations;
-  return { ...locations, [key]: next };
+  const zoneName = observedZone(character, dataset);
+  if (!zoneName) return locations;
+  const history = locationHistory(locations, key);
+  const saved = history.find(entry => entry.race === character.race && entry.class === character.class &&
+    entry.playerGuid === character.playerGuid);
+  if (saved && captureTime(character.updatedAt) <= captureTime(saved.updatedAt)) return locations;
+  const next = { zoneName, updatedAt: character.updatedAt, race: character.race, class: character.class, playerGuid: character.playerGuid };
+  const others = history.filter(entry => entry !== saved);
+  return { ...locations, [key]: others.length ? [...others, next] : next };
 }
 
 export function lastCharacterLocation(
   locations: CharacterLocations, character: CharacterProfile, dataset: Dataset,
 ): string | undefined {
   const key = characterLocationKey(character?.name, character?.realm);
-  return key ? latestLocation(locations[key], character, dataset)?.zoneName : undefined;
+  if (!key) return;
+  const history = locationHistory(locations, key);
+  const matchesClass = (entry: CharacterLocation) => entry.race === character.race && entry.class === character.class;
+  const sameClass = history.filter(matchesClass);
+  const guids = new Set(sameClass.map(entry => entry.playerGuid).filter(Boolean));
+  if (character.playerGuid) guids.add(character.playerGuid);
+  let candidates = guids.size > 1
+    ? sameClass.filter(entry => character.playerGuid && entry.playerGuid === character.playerGuid)
+    : sameClass;
+  // Legacy backups only recorded name and realm. Use them while the known identities agree.
+  if (guids.size <= 1 && history.every(entry => entry.race == null || matchesClass(entry))) {
+    candidates = [...candidates, ...history.filter(entry => entry.race == null)];
+  }
+  let best: CharacterLocation | undefined;
+  for (const entry of candidates) {
+    if (!best || captureTime(entry.updatedAt) > captureTime(best.updatedAt)) best = entry;
+  }
+  const zoneName = observedZone(character, dataset);
+  return zoneName && (!best || captureTime(character.updatedAt) > captureTime(best.updatedAt)) ? zoneName : best?.zoneName;
 }

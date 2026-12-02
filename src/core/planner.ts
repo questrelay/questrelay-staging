@@ -104,6 +104,8 @@ interface PlannerState {
   dataset: Dataset;
   index: PlannerQuestIndex;
   flights: FlightRoutes;
+  /** Flight knowledge before the first guide step, for replay after reordering. */
+  initialFlights: FlightRoutes;
   request: PlanRequest;
   prefs: PlanPreferences;
   character: CharacterProfile & Pick<Location, "z">;
@@ -721,6 +723,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     dataset,
     index,
     flights,
+    initialFlights: flights,
     request,
     prefs: {
       ...request.preferences,
@@ -1711,7 +1714,7 @@ interface InnVisit {
 function flightKnowledgeAtSteps(state: PlannerState): FlightRoutes[] | undefined {
   if (!state.character.flightPoints?.unavailable?.length ||
       !state.steps.some(step => step.kind === "talk" && step.flightTo != null)) return;
-  let flights = new FlightRoutes(state.dataset, state.character.flightPoints, state.flights.taxiMenu);
+  let flights = state.initialFlights;
   return state.steps.map(step => {
     const before = flights;
     if (step.kind === "talk" && step.flightTo != null) flights = flights.discover(step.flightTo);

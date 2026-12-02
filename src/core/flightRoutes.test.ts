@@ -151,3 +151,25 @@ it("uses directional ride time independently of the copper fare", () => {
   expect(graph.path(18, 20)?.[0].minutes).toBe(outbound[3]);
   expect(graph.path(20, 18)?.[0].minutes).toBe(inbound[3]);
 });
+
+it("reuses equivalent discoveries while isolating the original character and boarding restrictions", () => {
+  const flightById = new Map([1, 2, 3, 4].map(id => [id, { id, name: String(id), zone: id, x: 50, y: 50 }]));
+  const data = { flightById, flightEdges: new Map([[2, [{ to: 3, cost: 15, rideMinutes: 0.6 }]]]), flightTransports: new Map() };
+  const capture = { known: [1], unavailable: [3, 2], unavailableFrom: [[1, 3] as [number, number]] };
+  const opening = new FlightRoutes(data, capture);
+  const first = opening.discover(2);
+  const second = opening.discover(3);
+  const complete = first.discover(3);
+  expect(second.discover(2)).toBe(complete);
+  expect(first.canBook(2, 3)).toBe(false);
+  expect(second.canBook(2, 3)).toBe(true);
+  expect(complete.canBook(2, 3)).toBe(true);
+  expect(complete.canBook(1, 3)).toBe(false);
+  expect(complete.path(2, 3, 15)?.[0].fareCopper).toBe(15);
+  expect(complete.path(2, 3, 14)).toBeNull();
+  expect(complete.unobserved(4)).toBe(true);
+  expect(opening.canBook(2, 3)).toBe(false);
+  const other = new FlightRoutes(data, { ...capture, unavailableFrom: [] }).discover(3).discover(2);
+  expect(other).not.toBe(complete);
+  expect(other.canBook(1, 3)).toBe(true);
+});

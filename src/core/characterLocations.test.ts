@@ -80,6 +80,29 @@ describe("last reported character locations", () => {
     expect(recordCharacterLocation(locations, character({ ...newer, zoneName: "Unknown" }), dataset)).toBe(locations);
   });
 
+  it("keeps separate sightings when a name and realm are reused, even for the same race and class", () => {
+    const first = character({ playerGuid: "Player-1-AAA", zoneName: "Durotar", updatedAt: "2026-01-01T00:00:00Z" });
+    const moved = { ...first, zoneName: "Tanaris", updatedAt: "2026-01-02T00:00:00Z" };
+    const replacement = { ...first, playerGuid: "Player-1-BBB", zoneName: "Moonglade", updatedAt: "2026-01-03T00:00:00Z" };
+    const sightings = [replacement, first, moved].reduce((known, profile) => recordCharacterLocation(known, profile, dataset), {});
+    expect(lastCharacterLocation(sightings, first, dataset)).toBe("Tanaris");
+    expect(lastCharacterLocation(sightings, replacement, dataset)).toBe("Moonglade");
+    expect(lastCharacterLocation(sightings, character(), dataset)).toBeUndefined();
+    expect(lastCharacterLocation(sightings, character({ zoneName: "The Barrens" }), dataset)).toBe("The Barrens");
+  });
+
+  it("uses legacy locations while the available character identities agree", () => {
+    const unidentified = { '["mara","forever"]': { zoneName: "Westfall", updatedAt: "2026-02-01T00:00:00Z" } };
+    const first = character({ zoneName: "Durotar" });
+    const tauren = character({ race: 6, zoneName: "Mulgore" });
+    const old = recordCharacterLocation(unidentified, first, dataset);
+    expect(lastCharacterLocation(old, first, dataset)).toBe("Westfall");
+    expect(lastCharacterLocation(old, tauren, dataset)).toBe("Mulgore");
+    const both = recordCharacterLocation(old, tauren, dataset);
+    expect(lastCharacterLocation(both, first, dataset)).toBe("Durotar");
+    expect(lastCharacterLocation(both, tauren, dataset)).toBe("Mulgore");
+  });
+
   it("uses undated observations until a dated observation is available", () => {
     const legacy = character({ zoneName: "Dun Morogh" });
     const dated = character({ zoneName: "Ironforge", updatedAt: "2025-05-08T09:30:00Z" });

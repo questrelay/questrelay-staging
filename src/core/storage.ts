@@ -1,6 +1,6 @@
 import type { AppSettings, CharacterProfile, Guide, GuideProgress } from "./types";
 import { makeId } from "./guide";
-import { characterLocationKey, type CharacterLocations } from "./characterLocations";
+import { characterLocationKey, type CharacterLocation, type CharacterLocations } from "./characterLocations";
 import { isRecord, isStoredProfile, readGuideFile } from "./guideFile";
 import { clearPlannerValues, isStoredProgress, isStoredSettings, readPlannerValue, writePlannerValue, writePlannerValues, STORAGE_PREFIX } from "./storageMigration";
 
@@ -87,16 +87,32 @@ function isCharacterLocationKey(key: string): boolean {
   }
 }
 
+function readLocation(value: unknown): CharacterLocation | undefined {
+  if (!isRecord(value) || typeof value.zoneName !== "string") return;
+  const zoneName = value.zoneName.trim();
+  if (!zoneName || zoneName.toLowerCase() === "unknown") return;
+  const entry: CharacterLocation = { zoneName };
+  if (typeof value.updatedAt === "string" && Number.isFinite(Date.parse(value.updatedAt))) entry.updatedAt = value.updatedAt;
+  if (value.race !== undefined || value.class !== undefined || value.playerGuid !== undefined) {
+    if (typeof value.race !== "number" || !Number.isInteger(value.race) || value.race <= 0 ||
+        typeof value.class !== "number" || !Number.isInteger(value.class) || value.class <= 0) return;
+    entry.race = value.race;
+    entry.class = value.class;
+    if (value.playerGuid !== undefined) {
+      if (typeof value.playerGuid !== "string" || !/^Player-\d+-[0-9a-f]+$/i.test(value.playerGuid)) return;
+      entry.playerGuid = value.playerGuid;
+    }
+  }
+  return entry;
+}
+
 function sanitizeCharacterLocations(value: unknown): CharacterLocations {
   const locations: CharacterLocations = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return locations;
-  for (const [key, entry] of Object.entries(value)) {
-    if (!isCharacterLocationKey(key) || typeof entry?.zoneName !== "string") continue;
-    const zoneName = entry.zoneName.trim();
-    if (!zoneName || zoneName.toLowerCase() === "unknown") continue;
-    const updatedAt = entry.updatedAt;
-    locations[key] = typeof updatedAt === "string" && Number.isFinite(Date.parse(updatedAt))
-      ? { zoneName, updatedAt } : { zoneName };
+  for (const [key, raw] of Object.entries(value)) {
+    if (!isCharacterLocationKey(key)) continue;
+    const entries = (Array.isArray(raw) ? raw : [raw]).map(readLocation).filter((e): e is CharacterLocation => !!e);
+    if (entries.length) locations[key] = entries.length === 1 ? entries[0] : entries;
   }
   return locations;
 }
