@@ -117,6 +117,11 @@ function guideLevel(value: number | string | undefined): number | undefined {
   return Number.isInteger(level) && level >= 1 && level <= 60 ? level : undefined;
 }
 
+function deliveryCount(kind: string, quest: number | undefined, count: number | undefined): number | undefined {
+  return kind === "reputation" && quest != null && quest > 0 && count != null && Number.isSafeInteger(count) && count > 0
+    ? count : undefined;
+}
+
 function routePayment(step: GuideStep): number | undefined {
   const handIn = (step.kind === "turnin" || step.kind === "reputation") && step.handInCopper != null && step.handInCopper < 0
     ? -step.handInCopper * (step.deliveryCount ?? 1) : undefined;
@@ -229,6 +234,7 @@ export function encodeGuideText(guide: Guide): string {
       step.shoppingItem?.perObjectiveCredit ?? "",
       step.kind === "fly" && step.observedFare ? step.fareCopper ?? "" : "",
       step.kind === "fly" && step.observedFare ? "" : routePayment(step) ?? "",
+      deliveryCount(step.kind, step.questId, step.deliveryCount) ?? "",
     ];
     while (fields.length > 20 && fields.at(-1) === "") fields.pop();
     return fields.join("~");
@@ -298,6 +304,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
         detail: detail || undefined,
         xp: Number(xp) || undefined,
         optional: optional === "1",
+        deliveryCount: /^\d+$/.test(fields[32] ?? "") ? deliveryCount(kind, Number(questId), Number(fields[32])) : undefined,
         routePaymentCopper: quote != null && Number.isSafeInteger(quote) && quote < 2147483648 ? quote :
           /^\d+$/.test(fields[31] ?? "") && Number.isSafeInteger(Number(fields[31])) ? Number(fields[31]) : undefined,
         flightTo: Number(flightTo) || undefined,
@@ -416,6 +423,8 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
       const groupField = killGroups ? `killGroups={${killGroups.map(g =>
         `{repPerKill=${g.repPerKill},npcs={${g.npcIds.join(",")}}}`).join(",")}}, ` : "";
       const payment = step.kind === "fly" && step.observedFare ? undefined : routePayment(step);
+      const deliveries = deliveryCount(step.kind, step.questId, step.deliveryCount);
+      const deliveryField = deliveries ? `deliveryCount=${deliveries}, ` : "";
       const paymentField = payment != null ? `routePaymentCopper=${payment}, ` : "";
       const shoppingField = shopping ? `shoppingItem={id=${luaNumber(shopping.id)},bagTarget=${luaNumber(shopping.bagTarget)}${shopping.quantity ? ",quantity=" + luaNumber(shopping.quantity) : ""}${shopping.perObjectiveCredit ? ",perObjectiveCredit=" + luaNumber(shopping.perObjectiveCredit) : ""}}, ` : "";
       const objectives = refs.length ? `objectives={${refs.map(ref =>
@@ -425,7 +434,7 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
         ? `rewards={${dungeonRewards.map((reward) => `{id=${luaNumber(reward.id)},name=${luaString(reward.name)},xp=${luaNumber(reward.xp)},money=${luaNumber(reward.money)}}`).join(",")}}, `
         : "";
       lines.push(
-        `      { id=${luaString(step.id)}, kind=${luaString(step.kind)}, zone=${luaNumber(step.zone)}, zoneName=${luaString(step.zoneName)}, x=${mapCoordinate(step.x) ?? "nil"}, y=${mapCoordinate(step.y) ?? "nil"}, quest=${luaNumber(step.questId)}, questName=${luaString(step.questName ?? "")}, npc=${luaNumber(step.npcId)}, npcName=${luaString(step.npcName ?? "")}, item=${luaNumber(step.sourceItem ?? 0)}, title=${luaString(step.title)}, detail=${luaString(stepTravelDetail(step))}, flightTo=${luaNumber(step.flightTo ?? 0)}, level=${guideLevel(step.level) ?? "nil"}, minCombatLevel=${guideLevel(step.minCombatLevel) ?? "nil"}, ${walkFields}${shoppingField}${paymentField}${killField}${groupField}${repField}${objectives}${rewards}xp=${luaNumber(step.xp)}, optional=${step.optional ? "true" : "false"}, done=${done.has(step.id) ? "true" : "false"} },`,
+        `      { id=${luaString(step.id)}, kind=${luaString(step.kind)}, zone=${luaNumber(step.zone)}, zoneName=${luaString(step.zoneName)}, x=${mapCoordinate(step.x) ?? "nil"}, y=${mapCoordinate(step.y) ?? "nil"}, quest=${luaNumber(step.questId)}, questName=${luaString(step.questName ?? "")}, npc=${luaNumber(step.npcId)}, npcName=${luaString(step.npcName ?? "")}, item=${luaNumber(step.sourceItem ?? 0)}, title=${luaString(step.title)}, detail=${luaString(stepTravelDetail(step))}, flightTo=${luaNumber(step.flightTo ?? 0)}, level=${guideLevel(step.level) ?? "nil"}, minCombatLevel=${guideLevel(step.minCombatLevel) ?? "nil"}, ${walkFields}${shoppingField}${deliveryField}${paymentField}${killField}${groupField}${repField}${objectives}${rewards}xp=${luaNumber(step.xp)}, optional=${step.optional ? "true" : "false"}, done=${done.has(step.id) ? "true" : "false"} },`,
       );
     }
     lines.push("    },");
@@ -447,7 +456,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.63";
+export const GUIDE_ADDON_VERSION = "0.0.64";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide

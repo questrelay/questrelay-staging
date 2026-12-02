@@ -2,6 +2,7 @@ import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { beforeAll, expect, it, vi } from "vitest";
 import { hasClass, isClassQuest, loadDataset } from "./data";
 import { defaultPreferences } from "./guide";
+import { decodeGuide, encodeGuideText, guideToLua } from "./addon";
 import { planRoute } from "./planner";
 import { PlannerQuestIndex } from "./plannerIndex";
 import type { Dataset } from "./types";
@@ -57,7 +58,8 @@ it("retains conflicting or unconfirmed turn-ins and counts already resolved cart
 
 it.each([
   [7796, 72, 1, 8], [7801, 69, 4, 11], [7806, 47, 3, 2], [7812, 54, 7, 9],
-])("lets an Alliance character reach Exalted with two runecloth donations for quest %i", async (id, faction, race, classId) => {
+  [7819, 68, 5, 8], [7825, 81, 6, 1], [7832, 76, 2, 1], [7837, 530, 8, 7],
+])("lets a capital reach Exalted with two runecloth donations for quest %i", async (id, faction, race, classId) => {
   const quest = world.questById.get(id)!;
   const record = world.repeatables.find(r => r.id === id);
   const data = { ...world, quests: [quest], questById: new Map([[id, quest]]), children: new Map(),
@@ -69,6 +71,10 @@ it.each([
       reputationGoals: [{ factionId: faction, target: "exalted" as const }] } };
   const route = await planRoute(data, request, { background: true });
   expect(route.summary.reputations[0]).toMatchObject({ reached: true });
+  const deliveries = route.steps.filter(s => s.kind === "reputation" && s.questId === id);
+  expect(deliveries.map(s => s.deliveryCount)).toEqual([2]);
+  expect(decodeGuide(encodeGuideText(route)).steps.find(s => s.id === deliveries[0].id)?.deliveryCount).toBe(2);
+  expect(guideToLua([route], route.id)).toContain("deliveryCount=2,");
   if (id === 7796) {
     const short = await planRoute(data, { ...request, character: { ...request.character, bagItems: { 14047: 7 } } }, { background: true });
     const collection = short.steps.find(s => s.shoppingItem?.id === 14047);
@@ -76,8 +82,13 @@ it.each([
     expect(data.items[14047].sources.some(source => source.locations?.some(p =>
       p.zone === collection!.zone && p.x === collection!.x && p.y === collection!.y))).toBe(true);
     expect(short.summary.reputations[0].reached).toBe(true);
+    // Two partially filled stacks already occupy two ordinary slots.
+    const split = await planRoute(data, { ...request, character: { ...request.character,
+      bagItems: { 14047: 7 }, bagFreeSlots: 0, bagSplitStacks: { 14047: 2 } } }, { background: true });
+    expect(split.steps.flatMap(s => s.shoppingItem?.id === 14047 ? [s.shoppingItem.quantity] : [])).toEqual([33]);
+    expect(split.summary.reputations[0].reached).toBe(true);
   }
-  for (const change of [{ race: 6, class: 1 }, { questsDone: [] }]) {
+  for (const change of [{ race: [1, 3, 4, 7].includes(race) ? 6 : 1, class: 1 }, { questsDone: [] }]) {
     const unavailable = await planRoute(data, { ...request, character: { ...request.character, ...change } }, { background: true });
     expect(unavailable.summary.reputations.some(r => r.reached)).toBe(false);
     expect(unavailable.steps.some(s => s.title.includes("Additional Runecloth"))).toBe(false);
@@ -92,6 +103,26 @@ it("recognizes the other Morrowgrain and Scourgestone turn-ins and requires thei
       requiredItems: [{ amount }], rewards: [{ amount: reward }] });
     expect(record!.preAny).toEqual(world.questById.get(id)!.preAny);
   }
+});
+
+it.each([[7796, 72, 3], [7825, 81, 6]])("uses the space freed by a mageweave donation for later cloth trips (%i)", async (id, faction, race) => {
+  const repeat = world.questById.get(id)!;
+  const first = world.questById.get(repeat.preAny[0])!;
+  const mageweave = first.preAll.map(prerequisite => world.questById.get(prerequisite)!)
+    .find(quest => quest.objectives.some(o => o.target === 4338))!;
+  const quests = [mageweave, first, repeat];
+  const ids = new Set(quests.map(q => q.id));
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), children: new Map(),
+    repeatables: world.repeatables.filter(r => ids.has(r.id)), mobReputation: [], dungeons: [] };
+  const guide = await planRoute(data, { character: { name: "Donor", source: "addon", race, class: 1,
+    level: 60, xp: 0, zone: mageweave.end!.zone!, x: mageweave.end!.x!, y: mageweave.end!.y!,
+    questsDone: first.preAll.filter(q => q !== mageweave.id), questLog: [], professions: [],
+    bagItems: { 4338: 60 }, bagFreeSlots: 0,
+    reputations: [{ id: faction, name: "City", value: 41600, standing: 7, min: 21000, max: 42000 }] },
+    preferences: { ...defaultPreferences(60), reputationGoals: [{ factionId: faction, target: "exalted" }] } });
+  expect(guide.summary.reputations[0]).toMatchObject({ reached: true, earned: 42000 });
+  expect(guide.steps.filter(s => s.questId === id && s.shoppingItem?.id === 14047)
+    .map(s => s.shoppingItem!.bagTarget)).toEqual([40]);
 });
 
 it("recognizes journal class quests for the class option and preserves shared Ravenholdt deliveries", () => {

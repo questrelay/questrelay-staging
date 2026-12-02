@@ -43,12 +43,17 @@ it("checks a purchase against the current branch after split stacks are emptied 
     bagStackSizes: { 13724: 10 }, bagSplitStacks: { 13724: 3 } };
   const space = new BagSpace(world, player);
   const carried = new Map([[13724, 17], [2548, 1], [18663, 1]]);
+  expect(space.quantityLimit(carried, 13724)).toBe(30);
   expect(space.fitsAddition(carried, 13724, 13)).toBe(true);
   expect(space.fitsAddition(carried, 13724, 14)).toBe(false);
   const next = new Map(carried);
   next.set(13724, 1);
   expect(space.fitsAddition(next, 18670, 2)).toBe(true);
   next.delete(13724);
+  expect(space.quantityLimit(next, 13724)).toBe(30);
+  next.delete(18663);
+  expect(space.quantityLimit(next, 13724)).toBe(40);
+  next.set(18663, 1);
   expect(space.fitsAddition(next, 18670, 3)).toBe(true);
   expect(space.fitsAddition(next, 18670, 4)).toBe(false);
   expect(carried.get(13724)).toBe(17);

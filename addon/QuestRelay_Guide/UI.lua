@@ -525,6 +525,8 @@ local function trackerData(self, guide, step)
       elseif data.detail:sub(1, #prefix) == prefix then data.detail = data.detail:sub(#prefix + 1) end
     end
     if money > 0 then data.money = moneyText(money) end
+  elseif self:DeliveryCount(step) then
+    data.focused = self:StepObjectives(step)
   elseif step.kind == "reputation" and step.killTargets then
     data.focused = self:StepObjectives(step)
     data.combined = true

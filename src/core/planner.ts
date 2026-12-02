@@ -3588,6 +3588,10 @@ function deliveryBatchLimit(state: PlannerState, quest: Quest, record: Repeatabl
   if (state.ready.has(quest.id) || record.requiredItems.length !== 1 || record.requiredItems[0].id !== RUNECLOTH)
     return Math.max(1, carried);
   if (state.character.bagFreeSlots == null) return Infinity;
+  const limit = state.bagSpace.quantityLimit(state.bagItems, RUNECLOTH);
+  if (limit != null) return Math.floor(limit / record.requiredItems[0].amount);
+  // Older profiles and catalogs can supply a slot count without an inventory
+  // or ordinary item sizes. Keep their snapshot-based cloth estimate.
   const stack = state.character.bagStackSizes?.[RUNECLOTH] || 20;
   const original = state.character.bagItems?.[RUNECLOTH] ?? 0;
   const slots = Math.ceil(original / stack) + state.character.bagFreeSlots;

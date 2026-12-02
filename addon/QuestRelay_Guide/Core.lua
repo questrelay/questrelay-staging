@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.63"
+QuestRelay.VERSION = "0.0.64"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -668,6 +668,8 @@ function QuestRelay:Unmark(stepId)
   local state = self:State()
   if not state or not stepId then return end
   state.done[stepId] = nil
+  local counts = state.deliveries and state.deliveries[self:CharacterKey()]
+  if counts then counts[stepId] = nil end
   state.current = stepId
   self:RefreshAll()
   if self.OnProgressChanged then self.OnProgressChanged() end
@@ -1068,6 +1070,61 @@ local function creditExchangeShopping(self, questId, current, state)
   return false
 end
 
+-- Both planner exports formerly omitted the count but wrote this exact title.
+function QuestRelay:DeliveryCount(step)
+  if not step or step.kind ~= "reputation" or type(step.quest) ~= "number" or step.quest <= 0 then return end
+  local count = step.deliveryCount
+  if count == nil then
+    if type(step.questName) ~= "string" or step.questName == "" or type(step.title) ~= "string" then return end
+    local prefix = "Turn in " .. step.questName
+    if step.title == prefix then return 1 end
+    if step.title:sub(1, #prefix) ~= prefix then return end
+    local digits = step.title:sub(#prefix + 1):match("^ ×(%d+)$")
+    count = digits and tonumber(digits)
+  end
+  if type(count) == "number" and count > 0 and count <= 9007199254740991 and count == math.floor(count) then return count end
+end
+
+function QuestRelay:DeliveryProgress(step)
+  local target = self:DeliveryCount(step)
+  if not target then return end
+  local state = self:State()
+  local counts = state and state.deliveries and state.deliveries[self:CharacterKey()]
+  local entry = counts and counts[step.id]
+  return entry and entry.quest == step.quest and entry.target == target and entry.have or 0, target
+end
+
+local function creditDelivery(self, questId, state, current)
+  -- Previewing a later visit must never consume its receipts ahead of time.
+  local step = state.browsing and self:FirstUndone() or current
+  local heading
+  if step and step.kind == "reputation" and (step.quest or 0) == 0 and not step.reputationTarget
+      and (step.title or ""):match("^Level %d+ reputation: .+ to %a+$") and (step.detail or ""):find(" reputation.", 1, true) then
+    -- The planner puts a faction summary immediately before its first action.
+    -- A matching receipt proves the player already started that first exchange.
+    heading = step
+    local index = self:StepIndex(step.id)
+    step = index and self:Steps()[index + 1]
+  end
+  if not step or step.quest ~= questId or state.done[step.id] then return false end
+  local have, target = self:DeliveryProgress(step)
+  local character = target and self:CharacterKey()
+  if not character then return false end
+  state.deliveries = state.deliveries or {}
+  state.deliveries[character] = state.deliveries[character] or {}
+  state.deliveries[character][step.id] = {quest = questId, target = target, have = have + 1}
+  if heading then
+    state.done[heading.id] = true
+    if not state.browsing then state.current = step.id end
+  end
+  if have + 1 >= target then
+    state.done[step.id] = true
+    if not state.browsing then state.current = nil end
+  end
+  if self.OnProgressChanged then self:OnProgressChanged() end
+  return true
+end
+
 function QuestRelay:CompleteQuestSteps(questId)
   if not questId then return end
   local state = self:State()
@@ -1075,6 +1132,7 @@ function QuestRelay:CompleteQuestSteps(questId)
   state.turnedIn = state.turnedIn or {}
   if not (self.RepeatableQuests and self.RepeatableQuests[questId]) then state.turnedIn[questId] = true end
   local current = self:CurrentStep()
+  if creditDelivery(self, questId, state, current) then return end
   local steps = self:Steps()
   local first, last = 1, 0
   if self.SummonParents and self.SummonParents[questId] and self.RepeatableQuests and self.RepeatableQuests[questId] then
@@ -1634,6 +1692,10 @@ end
 function QuestRelay:StepObjectives(step)
   local focused, other = {}, {}
   if not step then return focused, other, {} end
+  local have, target = self:DeliveryProgress(step)
+  if target then
+    return {{namedInTitle = true, objective = {label = "Deliveries", have = have, need = target, done = have >= target}}}, other, {}
+  end
   if step.kind == "reputation" and step.killTargets then
     local alternatives, mixed = farmKillGroups(self, step)
     local current, goal = self:ReputationFarmProgress(step)
@@ -1708,7 +1770,7 @@ function QuestRelay:StepObjectives(step)
 end
 
 function QuestRelay:CompassObjectives(step)
-  if step and step.kind == "reputation" and step.killTargets then return self:StepObjectives(step) end
+  if step and step.kind == "reputation" and (step.killTargets or self:DeliveryCount(step)) then return self:StepObjectives(step) end
   if step and actionKinds[step.kind] and not step.shoppingItem then
     local hasQuest = (step.quest and step.quest > 0) or (step.questName and step.questName ~= "")
       or (step.objectives and #step.objectives > 0)
@@ -1910,6 +1972,7 @@ function QuestRelay:ResetProgress()
   state.turnedIn = nil
   local character = self:CharacterKey()
   if character and state.grindKills then state.grindKills[character] = nil end
+  if character and state.deliveries then state.deliveries[character] = nil end
   state.current = nil
   state.started = time()
   self:RefreshAll()

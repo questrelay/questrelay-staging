@@ -198,6 +198,7 @@ function QuestRelay:EncodeGuideText(guide, omitPayments)
       shopping and shopping.perObjectiveCredit or "",
       step.kind == "fly" and step.quotedFare or "",
       not omitPayments and not (step.kind == "fly" and step.quotedFare) and step.routePaymentCopper or "",
+      self:DeliveryCount(step) or "",
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -286,6 +287,7 @@ function QuestRelay:ImportGuideString(text)
       seen[fields[1]] = true
       local refs = {}
       local item, target, quantity = (fields[20] or ""):match("^(%d+):(%d+):?(%d*)$")
+      local deliveries = fields[2] == "reputation" and (tonumber(fields[7]) or 0) > 0 and tonumber((fields[33] or ""):match("^(%d+)$") or "")
       local perCredit = tonumber(fields[30])
       local payment = tonumber((fields[32] or ""):match("^(%d+)$") or "")
       local quote = fields[2] == "fly" and tonumber((fields[31] or ""):match("^%d+$") or "")
@@ -324,6 +326,7 @@ function QuestRelay:ImportGuideString(text)
         xp = tonumber(fields[11]) or 0,
         optional = fields[12] == "1",
         routePaymentCopper = payment and payment <= 9007199254740991 and payment or nil,
+        deliveryCount = deliveries and deliveries > 0 and deliveries <= 9007199254740991 and deliveries or nil,
         flightTo = tonumber(fields[13]) or 0,
         quotedFare = quote and quote < 2147483648 and quote or nil,
         npc = tonumber(fields[14]) or 0,
@@ -368,6 +371,7 @@ function QuestRelay:ImportGuideString(text)
     -- Adding a price to an unchanged itinerary must keep its completion marks.
     for i, step in ipairs(guide.steps) do
       if step.routePaymentCopper ~= nil then previous.steps[i].routePaymentCopper = step.routePaymentCopper end
+      if step.deliveryCount then previous.steps[i].deliveryCount = step.deliveryCount end
     end
     previous.importSignature = signature
   else

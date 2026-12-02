@@ -56,4 +56,15 @@ export class BagSpace {
     const count = stock.get(id) ?? 0;
     return this.fits(stock, this.occupied(id, count + quantity) - this.occupied(id, count));
   }
+
+  /** Total units that fit after reserving slots for everything else on this branch. */
+  quantityLimit(stock: ReadonlyMap<number, number>, id: number): number | undefined {
+    const size = this.opening.get(id)?.size ?? this.sizes[id];
+    if (!size || this.capacity === Infinity) return undefined;
+    let slots = this.capacity;
+    for (const [other, count] of stock) {
+      if (other !== id) slots -= this.occupied(other, count);
+    }
+    return Math.max(stock.get(id) ?? 0, slots * size);
+  }
 }
