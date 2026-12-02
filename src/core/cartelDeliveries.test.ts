@@ -3,6 +3,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { loadDataset } from "./data";
 import { defaultPreferences } from "./guide";
 import { planRoute } from "./planner";
+import { replayRewards } from "./replayRewards";
 import type { CharacterProfile, Dataset, PlanPreferences } from "./types";
 
 let world: Dataset;
@@ -24,10 +25,49 @@ async function route(id: number, value: number, profile: Partial<CharacterProfil
     reputationGoals: [{ factionId: 369, target: "exalted" }], ...prefs } }, { background: true });
 }
 
+it("pairs dungeon summaries with their turn-in, including zero XP, without consuming repeat deliveries", () => {
+  const gold = world.questById.get(7725)!; // 21s per repeat.
+  const step = { zone: 357, zoneName: "Feralas", title: gold.name };
+  const grouped = { id: gold.id, name: gold.name, xp: 400, money: gold.rewardMoney };
+  const steps = [
+    { ...step, id: "clear", kind: "dungeon" as const, questRewards: [grouped, grouped], xp: 800 },
+    { ...step, id: "handin", kind: "turnin" as const, questId: gold.id, xp: 0 },
+    { ...step, id: "again", kind: "reputation" as const, questId: gold.id, deliveryCount: 3 },
+    { ...step, id: "another", kind: "turnin" as const, questId: gold.id, xp: 10 },
+    { ...step, id: "grind", kind: "reputation" as const, questId: gold.id, title: "Grind for Gadgetzan", xp: 100 },
+  ];
+  const ledger = replayRewards(steps, world);
+  expect(ledger.rewards.map(r => [r.stepIndex, r.count, r.xp, r.money])).toEqual([[1,1,0,2100], [2,3,0,6300], [3,1,10,2100]]);
+  expect(ledger.totals).toMatchObject({ handins: 5, xp: 910, money: 10500 });
+  expect(ledger.rewardXp).toBe(10);
+  expect(replayRewards(steps.slice(0,1), world).rewardXp).toBe(400);
+  const repeatRun = { ...steps[0], id: "another-dungeon-run" };
+  expect(replayRewards([steps[0], steps[1], repeatRun], world).rewards.map(r => r.stepIndex)).toEqual([1,2]);
+  expect(replayRewards([steps[0], {...steps[1], xp: undefined}], world).rewardXp).toBe(400);
+  const cashIn = { ...steps[1], xp: undefined };
+  const priorDelivery = { ...cashIn, id: "before-the-run" };
+  expect(replayRewards([priorDelivery, steps[0], cashIn], world).rewards.map(r => r.xp)).toEqual([0, 400]);
+});
+
+it("shows paid fees apart from gold earned and the possible number of choice items", () => {
+  const steps = [2953, 61, 8].map(id => ({ id: String(id), kind: "turnin" as const, title: "Turn in",
+    zone: 0, zoneName: "", questId: id }));
+  const ledger = replayRewards(steps, world);
+  expect(ledger.stepTotals[0].fees).toBe(300);
+  const grant = world.questById.get(2953)!.rewardItems.filter(i => !i.choice).reduce((sum,i) => sum+i.count,0);
+  expect(ledger.totals).toMatchObject({ handins: 3, fees: 300, itemsMin: grant + 7, itemsMax: grant + 20 });
+});
+
 it("pays ten Gadgetzan per five pouches beyond fifty turn-ins, stopping at the estimated Honored ceiling", async () => {
   const guide = await route(1878, 20389, { bagItems: { 8483: 305 } });
   const steps = guide.steps.filter(s => s.reputationFarm);
   expect(steps.map(s => s.reputationFarm?.gain)).toEqual([610]);
+  const ledger = replayRewards(guide.steps, world);
+  expect(ledger.rewards).toHaveLength(1);
+  expect(ledger.rewards[0]).toMatchObject({ questId: 1878, count: 61, xp: 0, items: [{ id: 8484, count: 1 }] });
+  expect(ledger.totals).toMatchObject({ handins: 61, itemsMin: 61, itemsMax: 61 });
+  const old = guide.steps.map(step => ({ ...step, deliveryCount: undefined }));
+  expect(replayRewards(old, world).totals).toEqual(ledger.totals);
   expect(steps[0].reputationTarget?.points).toBe(20999);
   expect(steps[0].detail).toMatch(/Honored/);
   expect(guide.steps.at(-1)?.detail).toMatch(/Water Pouch Bounty.*Revered/);

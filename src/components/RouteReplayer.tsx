@@ -1,26 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Dataset, Guide, GuideStep, Quest } from "../core/types";
+import type { Dataset, Guide, GuideStep } from "../core/types";
+import { replayRewards, type ReplayItem } from "../core/replayRewards";
 import { formatDuration, formatXp } from "../core/guide";
 import { Badge, Button, Card, EmptyState, ProgressBar, Select, Stat } from "./ui";
 import { ChevronLeft, ChevronRight, Map as MapIcon, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
-
-interface ReplayItem {
-  id: number;
-  name: string;
-  count: number;
-  choice: boolean;
-}
-
-interface ReplayReward {
-  questId: number;
-  questName: string;
-  stepId: string;
-  stepIndex: number;
-  stepKind: GuideStep["kind"];
-  xp: number;
-  money: number;
-  items: ReplayItem[];
-}
 
 interface RouteReplayerProps {
   guide: Guide;
@@ -65,26 +48,19 @@ function formatMoney(copper: number): string {
   return `${total < 0 ? "-" : ""}${parts.join(" ")}`;
 }
 
-function itemName(dataset: Dataset, id: number): string {
-  return dataset.items[String(id)]?.name ?? `Item ${id}`;
+function itemRange(min: number, max: number): string {
+  return min === max ? min.toLocaleString() : `${min.toLocaleString()}–${max.toLocaleString()}`;
 }
 
-function questItems(dataset: Dataset, quest: Quest | undefined): ReplayItem[] {
-  return (quest?.rewardItems ?? []).map((item) => ({
-    id: item.id,
-    name: itemName(dataset, item.id),
-    count: item.count,
-    choice: item.choice,
-  }));
+function itemLabel(item: ReplayItem, handins: number): string {
+  const count = item.choice ? item.count : item.count * handins;
+  const role = item.choice ? (handins > 1 ? " (choice per hand-in)" : " (choice)") : "";
+  return `${item.name}${count > 1 ? ` ×${count}` : ""}${role}`;
 }
 
-function itemLabel(item: ReplayItem): string {
-  return `${item.name}${item.count > 1 ? ` ×${item.count}` : ""}${item.choice ? " (choice)" : ""}`;
-}
-
-function itemSummary(items: ReplayItem[]): string {
+function itemSummary(items: ReplayItem[], handins: number): string {
   if (!items.length) return "No item rewards";
-  const shown = items.slice(0, 2).map(itemLabel);
+  const shown = items.slice(0, 2).map(i => itemLabel(i, handins));
   return shown.join(", ") + (items.length > 2 ? ` +${items.length - 2}` : "");
 }
 
@@ -97,7 +73,7 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
   useEffect(() => {
     setIndex(0);
     setPlaying(false);
-  }, [guide.id, guide.steps.length]);
+  }, [guide.id, guide.routeRevision, guide.steps.length]);
 
   useEffect(() => {
     if (!playing || !steps.length) return;
@@ -112,87 +88,7 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
     return () => window.clearTimeout(timer);
   }, [playing, index, speed, steps.length]);
 
-  const { rewards, rewardsByStep, totals, stepTotals, rewardXp } = useMemo(() => {
-    const seen = new Set<number>();
-    const entries: ReplayReward[] = [];
-    const byStep = new Map<number, ReplayReward[]>();
-    const turnInIndex = new Map<number, number>();
-    guide.steps.forEach((step, stepIndex) => {
-      if (step.kind === "turnin" && step.questId && !turnInIndex.has(step.questId)) {
-        turnInIndex.set(step.questId, stepIndex);
-      }
-    });
-
-    const add = (reward: ReplayReward) => {
-      if (!reward.questId || seen.has(reward.questId)) return;
-      seen.add(reward.questId);
-      entries.push(reward);
-      const list = byStep.get(reward.stepIndex) ?? [];
-      list.push(reward);
-      byStep.set(reward.stepIndex, list);
-    };
-
-    guide.steps.forEach((step, stepIndex) => {
-      if (step.kind === "turnin" && step.questId) {
-        const quest = dataset.questById.get(step.questId);
-        add({
-          questId: step.questId,
-          questName: step.questName || quest?.name || `Quest ${step.questId}`,
-          stepId: step.id,
-          stepIndex,
-          stepKind: step.kind,
-          xp: step.xp ?? 0,
-          money: quest?.rewardMoney ?? 0,
-          items: questItems(dataset, quest),
-        });
-      } else if (step.kind === "dungeon") {
-        for (const reward of step.questRewards ?? []) {
-          const quest = dataset.questById.get(reward.id);
-          const turnInAt = turnInIndex.get(reward.id);
-          add({
-            questId: reward.id,
-            questName: reward.name || quest?.name || `Quest ${reward.id}`,
-            stepId: turnInAt != null ? guide.steps[turnInAt].id : step.id,
-            stepIndex: turnInAt ?? stepIndex,
-            stepKind: turnInAt != null ? "turnin" : step.kind,
-            xp: reward.xp ?? 0,
-            money: reward.money ?? quest?.rewardMoney ?? 0,
-            items: questItems(dataset, quest),
-          });
-        }
-      }
-    });
-
-    entries.sort((a, b) => a.stepIndex - b.stepIndex);
-
-    let xp = 0;
-    let money = 0;
-    let items = 0;
-    let quests = 0;
-    const cumulative = guide.steps.map((step, stepIndex) => {
-      xp += step.xp ?? 0;
-      const here = byStep.get(stepIndex) ?? [];
-      for (const reward of here) {
-        // Negative reward money is a quest cost (attunements/librams), not a loss
-        // of reward gold. Keep it visible in the ledger, but do not subtract it
-        // from the "quest gold earned" total.
-        money += Math.max(0, reward.money);
-        const guaranteed = reward.items.filter((item) => !item.choice).reduce((sum, item) => sum + item.count, 0);
-        const choice = reward.items.some((item) => item.choice) ? 1 : 0;
-        items += guaranteed + choice;
-      }
-      quests += here.length;
-      return { xp: Math.round(xp), money, items, quests };
-    });
-
-    return {
-      rewards: entries,
-      rewardsByStep: byStep,
-      totals: cumulative[cumulative.length - 1] ?? { xp: 0, money: 0, items: 0, quests: 0 },
-      stepTotals: cumulative,
-      rewardXp: entries.reduce((sum, reward) => sum + reward.xp, 0),
-    };
-  }, [dataset, guide.steps]);
+  const { rewards, rewardsByStep, totals, stepTotals, rewardXp } = useMemo(() => replayRewards(steps, dataset), [steps, dataset]);
 
   if (!steps.length) {
     return (
@@ -205,7 +101,7 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
   }
 
   const current = steps[Math.max(0, Math.min(index, steps.length - 1))];
-  const currentTotals = stepTotals[index] ?? { xp: 0, money: 0, items: 0, quests: 0 };
+  const currentTotals = stepTotals[Math.min(index, steps.length - 1)];
   const currentRewards = rewardsByStep.get(index) ?? [];
   const nextReward = rewards.find((reward) => reward.stepIndex > index);
   const windowSize = Math.min(12, steps.length);
@@ -265,9 +161,9 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
       <div className="summary-grid replay-stats">
         <Stat label="Level" value={current.level ?? guide.character.level} hint={`Step ${index + 1} / ${steps.length}`} tone="gold" />
         <Stat label="XP so far" value={formatXp(currentTotals.xp)} hint={`of ${formatXp(totals.xp)}`} tone="blue" />
-        <Stat label="Quest gold" value={formatMoney(currentTotals.money)} hint={`of ${formatMoney(totals.money)}`} tone="gold" />
-        <Stat label="Quest items" value={currentTotals.items} hint={`of ${totals.items} rewarded`} tone="green" />
-        <Stat label="Quests rewarded" value={`${currentTotals.quests}/${rewards.length}`} hint="earned / in route" tone="purple" />
+        <Stat label="Gold earned" value={formatMoney(currentTotals.money)} hint={`of ${formatMoney(totals.money)}${totals.fees ? ` · ${formatMoney(currentTotals.fees)} in fees paid` : ""}`} tone="gold" />
+        <Stat label="Quest items" value={itemRange(currentTotals.itemsMin, currentTotals.itemsMax)} hint={`of ${itemRange(totals.itemsMin, totals.itemsMax)} rewarded`} tone="green" />
+        <Stat label="Hand-ins" value={`${currentTotals.handins}/${totals.handins}`} hint="earned / in route" tone="purple" />
       </div>
 
       <div className="replay-main">
@@ -295,15 +191,15 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
                 {currentRewards.map((reward) => (
                   <div key={`${reward.questId}-${reward.stepIndex}`} className="replay-reward">
                     <div>
-                      <strong>{reward.questName}</strong>
-                      <span className="muted small">Quest completed</span>
+                      <strong>{reward.questName}{reward.count > 1 && ` ×${reward.count.toLocaleString()}`}</strong>
+                      <span className="muted small">{reward.count === 1 ? "Quest completed" : `${reward.count.toLocaleString()} hand-ins`}</span>
                     </div>
                     <div className="replay-reward-figures">
                       <span>{formatXp(reward.xp)} XP</span>
                       {reward.money !== 0 && <span className={reward.money < 0 ? "replay-cost" : ""}>{formatMoney(reward.money)}</span>}
                       <span className="replay-reward-items">
                         {reward.items.length > 0
-                          ? reward.items.map((item) => <Badge key={item.id} tone={item.choice ? "gold" : "neutral"}>{itemLabel(item)}</Badge>)
+                          ? reward.items.map((item) => <Badge key={item.id} tone={item.choice ? "gold" : "neutral"}>{itemLabel(item, reward.count)}</Badge>)
                           : <span className="muted small">No items</span>}
                       </span>
                     </div>
@@ -348,10 +244,10 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
 
         <Card className="replay-ledger">
           <div className="card-head">
-            <div><span className="eyebrow">Reward ledger</span><h2>{rewards.length.toLocaleString()} quests</h2></div>
+            <div><span className="eyebrow">Reward ledger</span><h2>{totals.handins.toLocaleString()} {totals.handins === 1 ? "hand-in" : "hand-ins"}</h2></div>
             <div className="replay-ledger-total">
               <strong>{formatXp(rewardXp)} quest XP</strong>
-              <span className="muted small">{formatMoney(totals.money)}</span>
+              <span className="muted small">{formatMoney(totals.money)} earned{totals.fees > 0 && ` · ${formatMoney(totals.fees)} in fees`}</span>
             </div>
           </div>
           <div className="replay-ledger-list" role="region" aria-label="Quest reward entries" tabIndex={0}>
@@ -363,16 +259,16 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
                 className={`replay-ledger-row${reward.stepIndex === index ? " active" : ""}${reward.stepIndex < index ? " past" : ""}`}
                 onClick={() => seek(reward.stepIndex)}
                 aria-current={reward.stepIndex === index ? "step" : undefined}
-                title={reward.items.map(itemLabel).join(", ") || "No item rewards"}
+                title={reward.items.map(item => itemLabel(item, reward.count)).join(", ") || "No item rewards"}
               >
                 <span className="replay-ledger-top">
-                  <strong>{reward.questName}</strong>
+                  <strong>{reward.questName}{reward.count > 1 && ` ×${reward.count.toLocaleString()}`}</strong>
                   <span className="replay-ledger-figures">
                     <span>{formatXp(reward.xp)} XP</span>
                     {reward.money !== 0 && <span className={reward.money < 0 ? "replay-cost" : ""}>{formatMoney(reward.money)}</span>}
                   </span>
                 </span>
-                <span className="replay-ledger-items">Step {reward.stepIndex + 1} · {itemSummary(reward.items)}</span>
+                <span className="replay-ledger-items">Step {reward.stepIndex + 1} · {itemSummary(reward.items, reward.count)}</span>
               </button>
             ))}
           </div>

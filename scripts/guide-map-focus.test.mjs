@@ -25,8 +25,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function openGuide() {
-  const page = await browser.newPage({ reducedMotion: "reduce" });
+async function openGuide(context) {
+  const page = context ? await context.newPage() : await browser.newPage({ reducedMotion: "reduce" });
   await page.addInitScript(guide => localStorage.setItem("questrelay.v1.guides", JSON.stringify([guide])), guide);
   await page.goto(`${server.resolvedUrls.local[0]}#/guide/${guide.id}`);
   await page.getByRole("heading", { name: guide.name }).waitFor();
@@ -71,4 +71,27 @@ test("selecting another step in a zoomed zone brings its pin into view at the sa
     assert.ok(await page.evaluate(pinVisible), "Selected step is outside the zoomed map");
     assert.equal(await page.locator(".map-zoom-level").textContent(), "400%");
   } finally { await page.close(); }
+});
+
+test("a regenerated guide with the same number of steps opens replay at its own start", async () => {
+  const context = await browser.newContext({ reducedMotion: "reduce" });
+  try {
+    const page = await openGuide(context);
+    await page.getByRole("tab", { name: "Replay" }).click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    const cursor = page.getByRole("slider", { name: "Route step" });
+    assert.equal(await cursor.inputValue(), "1");
+    const writer = await page.context().newPage();
+    await writer.goto(server.resolvedUrls.local[0]);
+    const storeGuide = g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g]));
+    const renamed = { ...guide, name: "Renamed route" };
+    await writer.evaluate(storeGuide, renamed);
+    await page.getByRole("heading", { name: renamed.name }).waitFor();
+    assert.equal(await cursor.inputValue(), "1");
+    const regenerated = { ...renamed, name: "Regenerated route", routeRevision: "replacement", steps: [...guide.steps].reverse() };
+    await writer.evaluate(storeGuide, regenerated);
+    await page.getByRole("heading", { name: regenerated.name }).waitFor();
+    assert.equal(await cursor.inputValue(), "0");
+    assert.match(await page.locator(".replay-current").innerText(), /Route note/);
+  } finally { await context.close(); }
 });
