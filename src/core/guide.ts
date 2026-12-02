@@ -170,6 +170,19 @@ export function createProgress(guide: Guide, profile?: CharacterProfile | null):
   };
 }
 
+/** Both optional snapshots have been matched to this character in the saved library. */
+export function progressAfterRegeneration(dataset: Dataset, guide: Guide, atStart: CharacterProfile | null,
+  latest: CharacterProfile | null): GuideProgress {
+  const progress = createProgress(guide);
+  if (latest?.source !== "addon") return progress;
+  const captured = Date.parse(latest.updatedAt ?? "");
+  if (!Number.isFinite(captured)) return progress;
+  for (const snapshot of [guide.character, atStart]) {
+    if (snapshot && captured <= Date.parse(snapshot.updatedAt ?? "")) return progress;
+  }
+  return applyProfile(dataset, guide, progress, latest);
+}
+
 export function markStep(progress: GuideProgress, guide: Guide, stepId: string, done: boolean): GuideProgress {
   const set = new Set(progress.completed);
   if (done) set.add(stepId);

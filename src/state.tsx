@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addonStatus as fetchAddonStatus, installAddon as writeAddon, isDesktop, readProfile, saveTextFile, pickTextFile } from "./core/desktop";
 import { loadDataset } from "./core/data";
-import { applyProfile, createProgress, defaultSettings, progressFraction } from "./core/guide";
+import { applyProfile, createProgress, defaultSettings, progressAfterRegeneration, progressFraction } from "./core/guide";
 import { changeLibrary, readLibrary, withLibraryLock, type GuideLibrary } from "./core/libraryTransactions";
 import { questItemRequirements } from "./core/questItems";
 import { GUIDE_ADDON_VERSION, parseProfile } from "./core/addon";
@@ -74,7 +74,8 @@ interface AppContextValue {
   dismissToast: (id: number) => void;
   addGuide: (guide: Guide) => Promise<boolean>;
   removeGuide: (id: string) => Promise<boolean>;
-  replaceGuide: (original: Guide, next: Guide, character: CharacterProfile) => Promise<Guide | null>;
+  libraryEpoch: string | null;
+  replaceGuide: (original: Guide, next: Guide, originalEpoch: string | null, profileAtStart: CharacterProfile | null) => Promise<Guide | null>;
   exportGuideFile: (guide: Guide) => Promise<void>;
   importGuideFile: () => Promise<Guide | null>;
 }
@@ -301,9 +302,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [applyLibrary, applyStoredBackupFields, libraryEpoch]);
 
-  const saveLibrary = useCallback(async (edit: (current: GuideLibrary) => GuideLibrary | null, errorMessage: string) => {
+  const saveLibrary = useCallback(async (edit: (current: GuideLibrary) => GuideLibrary | null, errorMessage: string, expectedEpoch = libraryEpoch) => {
     try {
-      const { library, epoch, accepted } = await changeLibrary(libraryEpoch, edit);
+      const { library, epoch, accepted } = await changeLibrary(expectedEpoch, edit);
       if (epoch !== libraryEpoch) applyStoredBackupFields();
       setLibraryEpoch(epoch);
       applyLibrary(library);
@@ -545,20 +546,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return Boolean(library);
   }, [guides, notify, saveLibrary, settings.addonInstalled, writeLibrary]);
 
-  const replaceGuide = useCallback(async (original: Guide, next: Guide, character: CharacterProfile) => {
+  const replaceGuide = useCallback(async (original: Guide, next: Guide, originalEpoch: string | null, profileAtStart: CharacterProfile | null) => {
+    if (!dataset) return null;
     const { id } = original;
     const library = await saveLibrary(current => {
       const stored = current.guides.find(g => g.id === id);
       if (!stored || stored.routeRevision !== original.routeRevision) return null;
       const updated: Guide = { ...next, id, routeRevision: next.id, name: stored.name, createdAt: stored.createdAt };
-      return { ...current, guides: current.guides.map(g => g.id === id ? updated : g),
-        progress: { ...current.progress, [id]: createProgress(updated, character) } };
-    }, "Could not save the guide library. Local storage may be full or unavailable.");
+      const guides = current.guides.map(g => g.id === id ? updated : g);
+      const matching = (snapshot: CharacterProfile | null) =>
+        snapshot && guideForProfile(guides, snapshot, id)?.id === id ? snapshot : null;
+      const progress = progressAfterRegeneration(dataset, updated, matching(profileAtStart), matching(loadProfile()));
+      return { ...current, guides, progress: { ...current.progress, [id]: progress } };
+    }, "Could not save the guide library. Local storage may be full or unavailable.", originalEpoch);
     if (!library) return null;
     if (isDesktop() && settings.addonInstalled)
       writeLibrary().catch(() => undefined);
     return library.guides.find(g => g.id === id) ?? null;
-  }, [saveLibrary, settings.addonInstalled, writeLibrary]);
+  }, [dataset, saveLibrary, settings.addonInstalled, writeLibrary]);
 
   const exportGuideFile = useCallback(
     async (guide: Guide) => {
@@ -622,6 +627,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dismissToast,
     addGuide,
     removeGuide,
+    libraryEpoch,
     replaceGuide,
     exportGuideFile,
     importGuideFile,

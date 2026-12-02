@@ -43,7 +43,7 @@ async function selectJsonFile(page, button, name, contents) {
   await input.evaluate(el => el.remove());
 }
 
-async function twoTabs(t, { withoutWebLocks = false } = {}) {
+async function twoTabs(t, { withoutWebLocks = false, guides = [guide] } = {}) {
   const context = await browser.newContext();
   t.after(() => context.close());
   // Register before the application listener so a suspended tab can be modeled
@@ -54,7 +54,7 @@ async function twoTabs(t, { withoutWebLocks = false } = {}) {
   if (withoutWebLocks) await context.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
   const first = await context.newPage();
   await first.goto(server.resolvedUrls.local[0]);
-  await first.evaluate(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), guide);
+  await first.evaluate(gs => localStorage.setItem("questrelay.v1.guides", JSON.stringify(gs)), guides);
   await first.reload();
   const second = await context.newPage();
   await Promise.all([first, second].map(async page => {
@@ -213,4 +213,97 @@ test("empty guide and backup files report the selected file and preserve the lib
     await page.getByText(error, { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))[0].id), guide.id);
   }
+});
+
+async function previewReplacement(page) {
+  // Give the UI a reproducible new route whose step IDs collide with the old route.
+  await page.addInitScript(guide => {
+    window.Worker = class {
+      postMessage(msg) {
+        if (msg.initial) setTimeout(() => this.onmessage?.({ data: { type: "initial", score: {},
+          guide: { ...guide, id: "candidate", character: msg.request.character, steps: [
+            { ...guide.steps[0], kind: "turnin", questId: 617, title: "Turn in Akiris by the Bundle" },
+            { ...guide.steps[1], questId: 572, title: "Accept Mok'thardin's Enchantment" },
+          ] },
+        } }), 0);
+      }
+      terminate() {}
+    };
+  }, guide);
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+  await page.reload();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Regenerate guide", exact: true }).click();
+  await page.getByRole("button", { name: "Apply & save" }).waitFor({ timeout: 10000 });
+}
+
+async function importGameProfile(page, character) {
+  await page.goto(server.resolvedUrls.local[0] + "#/addon");
+  await page.getByRole("tab", { name: "Character profile" }).click();
+  await page.getByPlaceholder("QRPROFILE:{...}").fill("QRPROFILE:" + JSON.stringify(character));
+  await page.getByRole("button", { name: "Import profile" }).click();
+  await page.getByText(`Imported ${character.name} · level ${character.level}.`, { exact: true }).waitFor();
+}
+
+test("saving a regenerated route follows a newer profile from the other tab using the replacement quest IDs", async t => {
+  const [wizard, other] = await twoTabs(t);
+  await other.getByRole("button", { name: "Mark Return to Booty Bay done" }).click();
+  await other.getByText("1 done", { exact: true }).waitFor();
+  await previewReplacement(wizard);
+  const latest = { ...guide.character, realm: "Forever", level: 47, xp: 177, questsDone: [617], updatedAt: "2026-12-01T10:00:00Z" };
+  await importGameProfile(other, latest);
+  await wizard.getByRole("button", { name: "Apply & save" }).click();
+  await wizard.waitForURL("**/#/guide/shared");
+  const progress = await wizard.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress")).shared);
+  assert.deepEqual(progress.completed, ["0"]);
+  assert.equal(progress.currentStepId, "1");
+  assert.equal(progress.level, 47);
+  assert.equal(progress.xp, 177);
+});
+
+test("regenerating leaves the other tab's guide and progress intact when a profile's realm is ambiguous", async t => {
+  const namesake = { ...guide, id: "namesake", name: "Another realm",
+    character: { ...guide.character, realm: "Other realm" } };
+  const [wizard, other] = await twoTabs(t, { guides: [guide, namesake] });
+  await previewReplacement(wizard);
+  await other.goto(server.resolvedUrls.local[0] + "#/guide/namesake");
+  await other.getByRole("button", { name: "Follow this guide" }).click();
+  await other.getByRole("tab", { name: /^Steps/ }).click();
+  await other.getByRole("button", { name: "Mark Return to Booty Bay done" }).click();
+  await other.getByText("1 done", { exact: true }).waitFor();
+  const otherProgress = await other.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress")).namesake);
+  await importGameProfile(other, { ...guide.character, level: 47, questsDone: [617], updatedAt: "2026-12-01T10:00:00Z" });
+  await wizard.getByRole("button", { name: "Apply & save" }).click();
+  await wizard.waitForURL("**/#/guide/shared");
+  const progress = await wizard.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress")));
+  assert.deepEqual(progress.shared.completed, []);
+  assert.equal(progress.shared.level, 46);
+  assert.deepEqual(progress.namesake, otherProgress);
+  assert.equal(await other.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.active"))), namesake.id);
+  await other.goto(server.resolvedUrls.local[0] + "#/guide/namesake");
+  await other.getByRole("tab", { name: /^Steps/ }).click();
+  await other.getByText("1 done", { exact: true }).waitFor();
+  await other.getByRole("heading", { name: namesake.name, exact: true }).waitFor();
+});
+
+test("a wizard predating another tab's backup restore cannot overwrite the restored player's route", async t => {
+  const [wizard, other] = await twoTabs(t);
+  await previewReplacement(wizard);
+  const restored = { ...guide, name: "Restored alt", character: { ...guide.character, name: "Alt" } };
+  const backup = { format: "questrelay.backup", version: 1, exportedAt: guide.createdAt,
+    guides: [restored], active: guide.id, progress: { shared: { guideId: guide.id, completed: ["1"],
+      currentStepId: "0", level: 46, xp: 0, updatedAt: guide.createdAt, source: "manual" } },
+    settings: { wowDir: "", addonInstalled: false, addonVersion: null, onboardingDone: false, theme: "slate", compactSidebar: false },
+    profile: restored.character };
+  await other.goto(server.resolvedUrls.local[0] + "#/settings");
+  await other.getByRole("tab", { name: "Data & backups" }).click();
+  await selectJsonFile(other, other.getByRole("button", { name: "Restore backup" }), "backup.json", JSON.stringify(backup));
+  await other.getByText("Backup restored.", { exact: true }).waitFor();
+  await wizard.waitForFunction(() => document.documentElement.dataset.theme === "slate");
+  await wizard.getByRole("button", { name: "Apply & save" }).click();
+  await wizard.getByRole("button", { name: "Export unsaved route" }).waitFor({ timeout: 3000 });
+  const stored = await other.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))[0]);
+  assert.equal(stored.character.name, "Alt");
+  assert.equal(stored.routeRevision, undefined);
+  assert.deepEqual(await other.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress")).shared.completed), ["1"]);
 });

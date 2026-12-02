@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { guideForProfile, sameCharacter, useApp } from "../state";
 import { CharacterEditor } from "../components/CharacterEditor";
 import { PreferencesEditor } from "../components/PreferencesEditor";
@@ -52,9 +52,11 @@ function matchesWizardCharacter(current: CharacterProfile, report: CharacterProf
 }
 
 export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
-  const { dataset, profile, characterLocation, activeGuide, guides, addGuide, replaceGuide, syncProfile, navigate } = useApp();
+  const { dataset, profile, characterLocation, activeGuide, guides, libraryEpoch, addGuide, replaceGuide, syncProfile, navigate } = useApp();
   // Keep the route this wizard started with. A regenerated route in another tab
   // must be reviewed before this candidate can replace it.
+  const [originalEpoch] = useState(libraryEpoch);
+  const profileAtSearch = useRef<CharacterProfile | null>(null);
   const [source] = useState(() => {
     if (regenerateId) return guides.find(guide => guide.id === regenerateId);
     return profile ? guideForProfile(guides, profile, activeGuide?.id ?? null) : activeGuide;
@@ -120,11 +122,11 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const onDone = useCallback(
     async (guide: Guide): Promise<string | null> => {
       if (regenerating) {
-        return source ? (await replaceGuide(source, guide, character))?.id ?? null : null;
+        return source ? (await replaceGuide(source, guide, originalEpoch, profileAtSearch.current))?.id ?? null : null;
       }
       return await addGuide(guide) ? guide.id : null;
     },
-    [addGuide, character, source, regenerating, replaceGuide],
+    [addGuide, originalEpoch, source, regenerating, replaceGuide],
   );
 
   const requestPreview = useMemo<PlanRequest>(
@@ -161,6 +163,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     matchesWizardCharacter(character, profile, source, profileMatchesSource);
 
   const generate = () => {
+    profileAtSearch.current = profile;
     setRequest({ ...requestPreview, preferences: { ...preferences, targetLevel } });
     setStep("generate");
   };
