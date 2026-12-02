@@ -45,6 +45,8 @@ function suggestedStandings(data, quest, record) {
   for (const gate of [quest.minRepGate, record?.minRepGate, ...(quest.repObjectives ?? [])]) {
     if (gate && gate[1] != null) standings.set(gate[0], Math.max(standings.get(gate[0]) ?? -42000, gate[1]));
   }
+  const offer = data.items[quest.sourceItem]?.vendorRequirements;
+  if (offer) standings.set(offer.faction, Math.max(standings.get(offer.faction) ?? -42000, offer.points));
   for (const gate of [quest.maxRepGate, record?.maxRepGate]) {
     if (gate?.[1] != null && !standings.has(gate[0])) standings.set(gate[0], Math.min(0, gate[1] - 1));
   }
@@ -89,8 +91,11 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
         moneyCopper: Math.max(2_000_000, -quest.rewardMoney),
         questsDone: [...done], questLog: parentLog, professions, reputations, knownSpells,
         checkedSpells: [...knownSpells, ...(quest.unavailableSpells ?? [])] };
+      const price = data.items[quest.sourceItem]?.vendorRequirements?.merchantsFavor;
+      if (price) profile.merchantsFavor = price;
       const context = { race, cls, side, start, target: Math.min(60, start + 1), quest, catalog, goals };
       yield { ...context, probe: "fresh", profile };
+      if (price) yield { ...context, probe: "below starter price", profile: { ...profile, merchantsFavor: price - 1 } };
       // Instant exchanges cannot be held in the log. Test them with their materials in hand.
       const bagItems = {};
       for (const o of quest.objectives) {

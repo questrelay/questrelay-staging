@@ -428,6 +428,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     ...profileMapPosition(dataset, profile),
     zoneName: typeof profile.zoneName === "string" ? profile.zoneName : undefined,
     hearth: profile.hearth?.trim() || undefined,
+    merchantsFavor: Number.isSafeInteger(profile.merchantsFavor) && profile.merchantsFavor! >= 0 ? profile.merchantsFavor : undefined,
     moneyCopper: Number.isSafeInteger(profile.moneyCopper) && profile.moneyCopper! >= 0 ? profile.moneyCopper : undefined,
     hearthCooldownSeconds: typeof profile.hearthCooldownSeconds === "number" && Number.isFinite(profile.hearthCooldownSeconds)
       && profile.hearthCooldownSeconds >= 0 ? Math.ceil(profile.hearthCooldownSeconds) : undefined,

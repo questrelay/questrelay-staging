@@ -122,6 +122,7 @@ try {
     const standing = quest ? startingReputation(world, character) : undefined;
     const uncertainAwards = new Set();
     let copper = character.moneyCopper ?? 0;
+    let favor = character.merchantsFavor ?? 0;
     const ids = new Set();
     for (const [i, card] of guide.steps.entries()) {
       const q = world.questById.get(card.questId);
@@ -145,6 +146,14 @@ try {
         JSON.stringify((addonStep.questRewards ?? []).map(r => r.id))) report("addon export changed the dungeon quest list");
       if (card.minCombatLevel > card.level) report("combat scheduled below its minimum level");
       if (card.kind === "accept" && card.sourceItem) {
+        const item = world.items[card.sourceItem];
+        const offer = item?.vendorRequirements;
+        if (offer && item.sources.some(s => s.type === "vendor" && s.id === card.npcId)) {
+          if (standing && !uncertainAwards.has(offer.faction) && (standing.get(offer.faction) ?? 0) < offer.points)
+            report("bought a quest starter below the vendor's required standing");
+          favor -= offer.merchantsFavor ?? 0;
+          if (favor < 0) report("bought a quest starter without enough Merchant's Favor");
+        }
         const starter = starterLevels[card.sourceItem];
         const required = starter?.[1] ?? world.items[card.sourceItem]?.requiredLevel ?? 0;
         if (card.level < required) report("used a quest-starting item below its required level");

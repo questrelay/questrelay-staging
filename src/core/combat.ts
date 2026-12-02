@@ -2,9 +2,18 @@ import { grayMobLevel, raceInfo, raceMaskIncludes, zoneDistance } from "./data";
 import { ENGINEERING_SUMMONS } from "./foreverData";
 import { canGather } from "./professions";
 import { sharedCampAt } from "./lootTiming";
-import type { CharacterProfile, Dataset, Dungeon, ItemSource, Location, ProfessionState, Quest, QuestObjective, ReputationState } from "./types";
+import type { CharacterProfile, Dataset, Dungeon, ItemRecord, ItemSource, Location, ProfessionState, Quest, QuestObjective, ReputationState } from "./types";
 
-type LootCharacter = Pick<CharacterProfile, "class" | "knownSpells" | "checkedSpells">;
+type LootCharacter = Pick<CharacterProfile, "class" | "knownSpells" | "checkedSpells" | "merchantsFavor">;
+
+export function canBuyQuestItem(item: ItemRecord | undefined, count: number, reputations?: readonly ReputationState[],
+  standings?: ReadonlyMap<number, number>, merchantsFavor = 0): boolean {
+  const offer = item?.vendorRequirements;
+  if (!offer) return true;
+  const points = standings?.get(offer.faction) ?? reputations?.find(row => row.id === offer.faction)?.value ?? 0;
+  return points >= offer.points && merchantsFavor >= (offer.merchantsFavor ?? 0) * count;
+}
+
 export function canPickPocket(character?: LootCharacter): boolean {
   return character?.class === 4 && (!character.checkedSpells?.includes(921) || !!character.knownSpells?.includes(921));
 }
@@ -179,8 +188,9 @@ function usableItemSource(dataset: Dataset, source: string | undefined, id: numb
 
 export function canAcquireItem(dataset: Dataset, itemId: number, amount: number, playerLevel: number, mode: CombatMode,
   questLevel: number, race: number, excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[],
-  professions?: readonly ProfessionState[], character?: LootCharacter): boolean {
-  return dataset.items[itemId]?.sources.some(s => canSkin(s.skinningSkill, professions) && (s.type === "vendor" || hasLootEvidence(s)) && s.locations?.some(point => {
+  professions?: readonly ProfessionState[], character?: LootCharacter,
+  standings?: ReadonlyMap<number, number>): boolean {
+  return dataset.items[itemId]?.sources.some(s => canSkin(s.skinningSkill, professions) && (s.type === "vendor" ? canBuyQuestItem(dataset.items[itemId], amount, reputations, standings, character?.merchantsFavor) : hasLootEvidence(s)) && s.locations?.some(point => {
     const at = encounterMode(dataset, point, mode, scope);
     return at != null && !excludedZones.includes(point.zone) && (at === "dungeon" || dataset.zoneById.has(point.zone)) &&
       usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions, false, point.fishingSkill, character);
@@ -198,7 +208,8 @@ function canSkin(rank: number | undefined, professions?: readonly ProfessionStat
 /** Compare the quest's waypoints and all recorded sources, including alternatives
  * that are farther away but have a much better yield. */
 export function eligibleItemLocations(dataset: Dataset, objective: QuestObjective, playerLevel: number, mode: CombatMode, questLevel: number, race: number,
-  excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[], character?: LootCharacter): Location[] {
+  excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[], character?: LootCharacter,
+  standings?: ReadonlyMap<number, number>, merchantsFavor = character?.merchantsFavor): Location[] {
   // Some item and creature IDs are reused outside the instance named in the
   // quest. Their catalog records are still valid for other objectives.
   const requiredDungeon = objective.instanceArea != null ? scope?.dungeon : undefined;
@@ -212,6 +223,7 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
       if (!current?.locations?.some(p => p.zone === point.zone &&
         (item.objectLootScope === "source" || (p.x === point.x && p.y === point.y)))) return false;
     }
+    if (point.source === "vendor" && !canBuyQuestItem(item, objective.amount, reputations, standings, merchantsFavor)) return false;
     if (!canSkin(point.skinningSkill ?? source?.skinningSkill, professions)) return false;
     if (objective.requiresNonGrey && (dataset.npcs[point.sourceId ?? 0]?.level ?? 0) <= grayMobLevel(playerLevel)) return false;
     const at = encounterMode(dataset, point, mode, scope);

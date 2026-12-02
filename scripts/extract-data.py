@@ -36,6 +36,7 @@ from loot_reference_aliases import is_reference_alias
 import friendly_loot
 from object_loot import variable_loot_objects, salve_tool, apply_reference_yields
 import reviewed_local_loot
+import reviewed_vendor_offers
 
 import forever_quest_requirements as reviewed
 import reviewed_events
@@ -44,6 +45,7 @@ import passenger_transit
 import reviewed_regional_contacts
 import forever_regional_windows
 import forever_riverglades_rewards
+import observed_quest_rewards
 import reviewed_focus_items
 import reviewed_interactions
 import reviewed_instance_objectives
@@ -123,6 +125,7 @@ OBSERVED_OBJECT_LOCATIONS = {
 # are pickup-bound or quest-bound even though the name resembles a recipe.
 # https://nether.wowhead.com/forever/tooltip/item/<id>
 AUCTION_RESTRICTED_ITEMS = {
+    265821, 266424, 266427,  # Twilight Key, Twilight Page and the soulbound Field Marshal's Log.
     3616, 7308, 9189, 10725, 11243, 11562, 11563, 11564, 11567, 11951, 11952,
     13180, 16581, 18329, 18330, 18331, 18706, 18775, 21984, 22047, 23250,
     253595, 267454, 275706, 280331, 286204,
@@ -856,6 +859,11 @@ def main() -> None:
     for oid, points in OBSERVED_OBJECT_LOCATIONS.items():
         if not spawns.get(("object", oid)):
             spawns["object", oid] = [{"zone": zone, "area": zone, "x": x, "y": y} for zone, x, y in points]
+    # Each of these five separate Sunnyglade pickups yielded a Twilight Page.
+    objects[623246] = {"id": 623246, "name": "Twilight Page", "zone_id": 16591}
+    spawns["object", 623246] = [{"zone": 16591, "area": 16591, "x": x, "y": y}
+                               for x, y in ((45.43, 55.91), (46.44, 52.78), (46.25, 52.24),
+                                            (45.02, 51.89), (44.26, 50.38))]
     object_names = {oid: row["name"] for oid, row in objects.items()}
     contact_evidence = json.loads((HERE / "forever-quest-contacts.json").read_text(encoding="utf-8"))
     for kind, eid, name in contact_evidence["names"]:
@@ -926,6 +934,9 @@ def main() -> None:
     pocket_rates = json.loads(reviewed_pickpockets.DATA.read_text(encoding="utf-8"))
     item_sources: dict[int, list[dict]] = defaultdict(list)
     for r in item_sources_raw:
+        # Observations of a player-created camp vendor are not returnable shops.
+        if r["from_type"] == "vendor" and r["from_id"] in reviewed_vendor_offers.CAMP_BOTS:
+            continue
         # Questie's northern Brinescale pin contradicts observed Akiris Reed drops.
         # Keep the trident from this mob and any future corroborated reed record.
         # https://www.wowhead.com/forever/item=4029/akiris-reed#comments
@@ -990,6 +1001,14 @@ def main() -> None:
             elif not existing["chance"]:
                 existing["observedLoot"] = True
 
+    for item, name in ((266424, "Twilight Page"), (265821, "Twilight Key")):
+        items[item] = {"id": item, "name": name, "item_level": 1, "required_level": None, "start_quest": None}
+        item_names[item] = name
+    item_sources[266424].append({"type": "object", "id": 623246, "chance": 1.0, "observedLoot": True})
+    item_sources[265821].append({"type": "npc", "id": 256799, "chance": 0.4358, "observedLoot": True})
+    # Both a recorded loot window and an independent player identify this
+    # Neophyte. The small sample cannot establish an eligible player's rate.
+    item_sources[266427].append({"type": "npc", "id": 256798, "chance": 0, "observedLoot": True})
     apply_reviewed_loot(item_sources, items, item_names)
     apply_reference_yields(item_sources, npcs)
     for npc in negolash.SUMMONED_NPCS:
@@ -1052,6 +1071,10 @@ def main() -> None:
     ):
         if r["quest_id"] in quest_ids:
             objectives[r["quest_id"]].append(dict(r))
+    objectives[94879] = [{"quest_id": 94879, "idx": 1, "type": "item", "target_id": 266424,
+                          "amount": 5, "text": None, "extra": None}]
+    objectives[94888] = [{"quest_id": 94888, "idx": 1, "type": "creature", "target_id": 272737,
+                          "amount": 5, "text": "Farholde Scouts rescued", "extra": None}]
     # The item-starting log is also the sole client objective. The raw
     # requirement only names the log and has no structured item relation.
     objectives[94885] = [{"quest_id": 94885, "idx": 1, "type": "item", "target_id": 266427,
@@ -1496,6 +1519,8 @@ def main() -> None:
                 xp = int(table[5] or table[6] or 0)
 
         race_mask = int(r["races_mask"] or 0)
+        if qid == observed_quest_rewards.SKYBORNE_MOUNT_QUEST:
+            race_mask = observed_quest_rewards.SKYBORNE_RACES
         class_mask = int(r["classes_mask"] or 0)
         flags = int(r["quest_flags"] or 0)
         if flags & SKIP_FLAGS:
@@ -1639,6 +1664,7 @@ def main() -> None:
                 pass
 
         forever_riverglades_rewards.merge_rewards(rep_rewards, qid, riverglades_rewards)
+        observed_quest_rewards.apply(qid, rep_rewards)
         link = links.get(qid, {})
         cls_reqs = class_req_quests.get(qid, [])
         q = {
@@ -1747,7 +1773,7 @@ def main() -> None:
         reviewed_faction_contacts.apply(q)
         reviewed_quest_starters.apply(q, choose_entity, instance_entrances)
         forever_client_starters.apply(q, r["source_item_id"], start_refs, item_names)
-        forever_regional_windows.apply_quest(q)
+        forever_regional_windows.apply_quest(q, spawns)
         reviewed_contact_approaches.apply_quest(q)
         passenger_transit.apply_tram_quest(q, tram)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
@@ -1755,6 +1781,7 @@ def main() -> None:
         salve_tool(q)
         reviewed_local_loot.apply_quest(q, r["source_item_id"])
         reviewed_focus_items.apply(q, r)
+        reviewed_vendor_offers.apply_quest(q)
         for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
             quests.append(variant)
             zone = variant["zone"]
@@ -2535,6 +2562,7 @@ def main() -> None:
                reviewed.ENTITIES.get(f"item/{iid}", {}).get("auctionRestricted") else {}),
             "sources": exported_sources,
         }
+        reviewed_vendor_offers.apply_item(item_out[str(iid)])
 
     meta["counts"].update(npcs=len(npc_out), objects=len(object_out))
     write_json(out / "meta.json", meta)

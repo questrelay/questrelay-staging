@@ -59,6 +59,16 @@ assert(QuestRelay:RaceID() == 96, "prefer the numeric client race ID")
 function QuestRelay:BuildProfile() return profile end
 assert(QuestRelay:ProfileJSON():find('"equippedGear":[16735]', 1, true))
 assert(QuestRelay:ProfileJSON():find('"equippedTrinkets":[19812]', 1, true))
+assert(QuestRelay:MerchantsFavor() == nil)
+C_CurrencyInfo = { GetCurrencyInfo = function(id) assert(id == 3402); return { quantity = 1200 } end }
+assert(QuestRelay:MerchantsFavor() == 1200)
+profile.merchantsFavor = QuestRelay:MerchantsFavor()
+assert(QuestRelay:ProfileJSON():find('"merchantsFavor":1200', 1, true))
+C_CurrencyInfo.GetCurrencyInfo = function() return { quantity = 0 } end
+assert(QuestRelay:MerchantsFavor() == 0)
+C_CurrencyInfo.GetCurrencyInfo = function() error("not available") end
+assert(QuestRelay:MerchantsFavor() == nil)
+C_CurrencyInfo = nil
 profile.moneyCopper = 0
 assert(QuestRelay:ProfileJSON():find('"moneyCopper":0', 1, true))
 profile.moneyCopper = 123456

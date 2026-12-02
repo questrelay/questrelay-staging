@@ -14,6 +14,7 @@ import {
   profileMapPosition,
   questXpFactor,
   raceInfo,
+  raceMaskIncludes,
   travelEstimate,
   located,
   sameZoneWalk,
@@ -60,7 +61,7 @@ import { FlightRoutes } from "./flightRoutes";
 import { combineAuctionTrips } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
-import { canAcquireItem, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
+import { canAcquireItem, canBuyQuestItem, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
 import { prerequisiteOrders } from "./reputationPrerequisites";
 import { orderReputationQuests, type ReputationQuestStop } from "./reputationOrder";
 
@@ -110,6 +111,7 @@ interface PlannerState {
   initialHearthReadyMinutes: number;
   /** Starting purse plus modeled quest payouts, less hand-in fees. */
   moneyCopper: number;
+  merchantsFavor: number;
   bagItems: Map<number, number>;
   wornExchangeItems: ReadonlySet<number>;
   unidentifiedLogEntries: number;
@@ -694,6 +696,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     initialHearthReadyMinutes: Math.max(0, (character.hearthCooldownSeconds ?? 0) - snapshotAge) / 60,
     bagItems: openingStock,
     wornExchangeItems: new Set(character.equippedGear),
+    merchantsFavor: character.merchantsFavor ?? 0,
     moneyCopper: character.moneyCopper ?? 0,
     unidentifiedLogEntries: Math.max(0, (character.questLog?.length ?? 0) - inLog.size),
     ready,
@@ -1253,6 +1256,11 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
   }
   const accepted = step.kind === "accept" && step.questId ? state.dataset.questById.get(step.questId) : undefined;
   if (accepted && (accepted.itemOnAccept || step.sourceItem)) {
+    if (step.sourceItem && step.npcId && !carriedStarter(state, accepted)) {
+      const item = state.dataset.items[step.sourceItem];
+      if (item?.vendorRequirements?.merchantsFavor && item.sources.some(s => s.type === "vendor" && s.id === step.npcId))
+        state.merchantsFavor -= item.vendorRequirements.merchantsFavor;
+    }
     applyPickupItems(state.bagItems, accepted, step.sourceItem, state.index.itemCosts.get(accepted.id));
     refreshMaterialReadiness(state);
   }
@@ -1985,7 +1993,7 @@ function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = stat
   if (starter) {
     const scope = dungeon ? { dungeon, outdoor: outdoorCombat(state) } : undefined;
     const locations = eligibleItemLocations(state.dataset, starter, level, mode, quest.level,
-      state.character.race, state.prefs.excludedZones, scope, state.character.reputations, state.character.professions, state.character);
+      state.character.race, state.prefs.excludedZones, scope, state.character.reputations, state.character.professions, state.character, state.reputation, state.merchantsFavor);
     let best: Location | null = null;
     let bestMinutes = Infinity;
     for (const point of locations) {
@@ -2317,7 +2325,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
   for (const point of objective.locations) {
     // workObjectives has already screened these sources for combat, access and stock.
     if (point.source === "vendor" && point.sourceId != null) {
-      if (!canSpeakToNpc(state, point.sourceId)) continue;
+      if (!canBuyQuestItem(item, objective.amount, state.character.reputations, state.reputation, state.merchantsFavor) || !canSpeakToNpc(state, point.sourceId)) continue;
       const name = state.dataset.npcs[point.sourceId]?.name ?? "the vendor";
       const maxCount = item?.sources.find(source => source.type === "vendor" && source.id === point.sourceId)?.maxCount;
       consider(point, AUCTION_PURCHASE_MINUTES, { kind: "vendor", name, maxCount });
@@ -2394,6 +2402,7 @@ function addQuestKills(state: PlannerState, target: number | null, mobLevel: num
 function reputationGainFor(state: PlannerState, quest: Quest): number {
   let gain = 0;
   for (const reward of quest.reputationRewards ?? []) {
+    if (reward.races && !raceMaskIncludes(reward.races, state.character.race)) continue;
     if (!state.repFactions.has(reward.faction)) continue;
     const target = state.repTargets.get(reward.faction);
     if (target && (state.reputation.get(reward.faction) ?? 0) >= standingPoints(target)) continue;
@@ -2405,6 +2414,7 @@ function reputationGainFor(state: PlannerState, quest: Quest): number {
 function addReputationRewards(state: PlannerState, rewards: Quest["reputationRewards"], ceiling = Infinity,
   sourceKey?: string, name?: string): void {
   for (const reward of rewards ?? []) {
+    if (reward.races && !raceMaskIncludes(reward.races, state.character.race)) continue;
     const current = state.reputation.get(reward.faction) ?? 0;
     const gain = reward.amount > 0 ? Math.min(reward.amount, Math.max(0, ceiling - current)) : reward.amount;
     const after = clampReputation(current + gain);
@@ -2521,7 +2531,7 @@ function farmInputLocations(state: PlannerState, quest: Quest, record: Repeatabl
   if (objective.farmTool && !ownedFarmTool(objective, state.bagItems, state.character)) return [];
   const outdoor = outdoorCombat(state);
   const points = eligibleItemLocations(state.dataset, objective, state.level, dungeon ? "dungeon" : outdoor,
-    quest.level, state.character.race, state.prefs.excludedZones, dungeon ? { dungeon, outdoor } : undefined, state.character.reputations, state.character.professions, state.character);
+    quest.level, state.character.race, state.prefs.excludedZones, dungeon ? { dungeon, outdoor } : undefined, state.character.reputations, state.character.professions, state.character, state.reputation);
   const eligible = points.filter(p => (p.source === "object" || p.source === "npc") && p.chance != null && p.chance > 0 &&
     (dungeon ? dungeon.areas.includes(p.area ?? p.zone) : p.zone === quest.zone));
   if (!record.farm?.pulls) return eligible;
@@ -2615,9 +2625,9 @@ function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInpu
     const objective = quest.objectives.find(o => o.type === "item" && o.target === item.id);
     if (objective?.farmTool && !ownedFarmTool(objective, state.bagItems, state.character)) return false;
     if (acquiringInputs) return canAcquireItem(state.dataset, item.id, missing, state.level, outdoorCombat(state),
-      quest.level, state.character.race, state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character);
+      quest.level, state.character.race, state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character, state.reputation);
     return sources?.some(source =>
-      (source.type === "vendor" || ((["npc", "object"].includes(source.type) ||
+      ((source.type === "vendor" && canBuyQuestItem(state.dataset.items[item.id], missing, state.character.reputations, state.reputation, state.merchantsFavor)) || ((["npc", "object"].includes(source.type) ||
         (source.type === "pickpocket" && canPickPocket(state.character))) && hasLootEvidence(source))) &&
       source.locations?.some(loc => loc.zone && !state.prefs.excludedZones.includes(loc.zone)));
   });
@@ -3031,7 +3041,7 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
       ...known, amount: quantity, locations: known?.locations ?? [] };
     const tool = ownedFarmTool(objective, state.bagItems, state.character);
     objective.locations = objective.farmTool && !tool ? [] : eligibleItemLocations(state.dataset, objective, state.level, outdoorCombat(state), quest.level,
-      state.character.race, state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character).filter(point =>
+      state.character.race, state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character, state.reputation).filter(point =>
       point.source === "vendor" || hasLootEvidence(point));
     const { location, purchase, workMinutes, xp } = objectiveDestination(state, objective, state.position, quest);
     if (!location || workMinutes == null) return false;
@@ -4885,12 +4895,14 @@ function pickupFields(state: PlannerState, quest: Quest, location: QuestStart, m
       sourceItem: quest.sourceItem, ...marker };
   }
   if (quest.sourceItem) {
+    const cost = source === "vendor" ? state.dataset.items[quest.sourceItem]?.vendorRequirements?.merchantsFavor : undefined;
+    const price = cost ? ` for ${cost.toLocaleString("en-US")} Merchant's Favor` : "";
     const detail = ref?.chestKey ? (source === "npc" && id === ref.chestKey.holder ? `Defeat ${name} and loot the key` : undefined) :
       ref?.afterDungeonEncounter && ref.instruction ? undefined :
       source === "npc" ? `Kill ${name ?? "the mob"}, loot the quest starter, then use it to accept the quest` :
-      `${source === "vendor" ? "Buy" : "Loot"} the quest starter from ${name ?? "the source"}, then use it to accept the quest`;
+      `${source === "vendor" ? "Buy" : "Loot"} the quest starter from ${name ?? "the source"}${price}, then use it to accept the quest`;
     const minCombatLevel = source === "npc" ? minimumFightLevel(state.dataset, id, mode, quest.level) : undefined;
-    return { title: `Loot: ${quest.name}`, detail: [detail, ref?.instruction, location.instruction].filter(Boolean).join(" · "), sourceItem: quest.sourceItem, minCombatLevel,
+    return { title: `${source === "vendor" ? "Buy" : "Loot"}: ${quest.name}`, detail: [detail, ref?.instruction, location.instruction].filter(Boolean).join(" · "), sourceItem: quest.sourceItem, minCombatLevel,
       xp: starterMobXp(state, quest, location) || undefined, ...marker };
   }
   return { title: `Accept: ${quest.name}`, detail: ref?.name ? contactDirections("From", ref) : "Pick up the quest", ...npcFields(ref) };

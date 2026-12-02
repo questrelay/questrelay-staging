@@ -31,6 +31,13 @@ try {
     if (role === "start" && (q.sourceItem || r?.type === "item")) return "starter-in-bags-or-quest-already-held";
     return role === "start" ? "needs-held-quest-or-reviewed-starter" : "missing-hand-in";
   }
+  function vendorConditions(item) {
+    const offer = item?.vendorRequirements;
+    if (!offer) return [];
+    const tags = [`vendor-standing-${offer.faction}-${offer.points}`];
+    if (offer.merchantsFavor) tags.push("vendor-merchants-favor-" + offer.merchantsFavor);
+    return tags;
+  }
   function objectiveEvidence(world, q, o, race) {
     if (o.manualAction) return ["manual-source-sequence", o.type === "item" ? "requires-stock-or-log-credit" : "requires-log-credit"];
     if (o.type === "reputation") return ["standing"];
@@ -73,8 +80,12 @@ try {
         else if (p.source === "object" && world.objects[p.sourceId]?.requiresActivation)
           notes.add(o.itemAction ? "scripted-object" : "unused-triggered-object");
         else if (p.source === "object" && world.objects[p.sourceId]?.gathering) notes.add("gathering-skill");
-        else if (p.source === "vendor") notes.add(world.npcs[p.sourceId]?.friendly?.includes(raceInfo(world, race)?.faction[0]) ?
-          "vendor" : "unused-inaccessible-vendor");
+        else if (p.source === "vendor") {
+          if (world.npcs[p.sourceId]?.friendly?.includes(raceInfo(world, race)?.faction[0])) {
+            notes.add("vendor");
+            for (const condition of vendorConditions(item)) notes.add(condition);
+          } else notes.add("unused-inaccessible-vendor");
+        }
         else if (p.source === "dialogue") notes.add(world.npcs[p.sourceId]?.friendly?.includes(raceInfo(world, race)?.faction[0]) ?
           "item-from-dialogue" : "unused-inaccessible-dialogue");
         else if (p.source === "object") notes.add("mapped-object");
@@ -94,6 +105,9 @@ try {
   }
   function add(q, side, world, race) {
     const flags = [];
+    for (const id of [q.sourceItem, ...(q.alternateStarterItems ?? [])]) {
+      for (const condition of vendorConditions(world.items[id])) flags.push("starter-" + condition);
+    }
     if (q.routeRestriction) flags.push("restricted");
     if (q.unresolvedRequirements?.length) flags.push("unresolved-requirement");
     if (q.liveOffer) flags.push("live-offer");

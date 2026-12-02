@@ -26,7 +26,9 @@ async function steps(id: number, changes: Partial<CharacterProfile> = {}) {
 it("reads and hands in the same field log with a level-eligible Alliance character", async () => {
   expect(world.questById.get(94885)?.start).toMatchObject({ type: "item", id: 266427 });
   expect((await steps(94885, { bagItems: { 266427: 1 } })).map(s => s.kind)).toEqual(["accept", "turnin"]);
-  expect(await steps(94885)).toEqual([]);
+  const fresh = await steps(94885, { zone: 16591, x: 46.44, y: 52.78 });
+  expect(fresh.find(s => s.kind === "accept")).toMatchObject({ npcId: 256798, zone: 16591, sourceItem: 266427 });
+  expect(fresh.filter(s => s.kind === "turnin")).toHaveLength(1);
   expect(await steps(94885, { level: 35, bagItems: { 266427: 1 } })).toEqual([]);
   expect(await steps(94885, { race: 2, bagItems: { 266427: 1 } })).toEqual([]);
 });
@@ -60,6 +62,35 @@ it("locates the sergeant and preserves the Western Front, rescue and combat prer
       expect(contact, String(id)).toMatchObject({ id: npc, x, y, zone: 16591 });
     }
   }
+});
+
+it("collects the pages from Sunnyglade's ruined houses and skips copies in the bags", async () => {
+  const id = 94879;
+  const quest = world.questById.get(id)!;
+  expect(quest.objectives[0].locations).toHaveLength(5);
+  expect(quest.objectives[0].locations.every(p => p.sourceId === 623246 && p.zone === 16591)).toBe(true);
+  const actions = await steps(id, { x: 45.43, y: 55.91, bagItems: { 266424: 2 } });
+  const collect = actions.find(s => s.kind === "collect");
+  expect(collect?.title + " " + collect?.detail).toMatch(/Twilight Page/i);
+  expect(collect?.title).toMatch(/×3/);
+  expect((await steps(id, { bagItems: { 266424: 5 } })).map(s => s.kind)).toEqual(["accept", "turnin"]);
+});
+
+it("loots missing keys before opening Alliance cages and uses remaining scout progress", async () => {
+  const id = 94888;
+  expect(await steps(id)).toEqual([]);
+  const changes = { questsDone: [94886], zone: 16591, x: 30.65, y: 49.02 };
+  const actions = await steps(id, changes);
+  const key = actions.find(s => s.kind === "collect" && s.shoppingItem?.id === 265821);
+  expect(key).toMatchObject({ zone: 16591, npcId: 256799, shoppingItem: { bagTarget: 5 } });
+  const rescue = actions.find(s => /Free Farholde Scouts/.test(s.title))!;
+  expect(actions.indexOf(key!)).toBeLessThan(actions.indexOf(rescue));
+  expect(rescue.zone).toBe(16591);
+  expect([[29.24, 45.37], [26.9, 48]]).toContainEqual([rescue.x, rescue.y]);
+  const partial = await steps(id, { ...changes, bagItems: { 265821: 2 }, questLog: [
+    { title: "No Soldier Left Behind", questId: id, objectives: [{ text: "3/5 Farholde Scouts rescued", done: false }] }] });
+  expect(partial.some(s => s.shoppingItem?.id === 265821)).toBe(false);
+  expect(partial.find(s => /Free Farholde Scouts/.test(s.title))).toBeDefined();
 });
 
 it("offers the local druid trainer at Red Rocks and the Skyborne sapta at Windshaper Boro", () => {

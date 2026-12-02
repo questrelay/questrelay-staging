@@ -22,6 +22,7 @@ export const MARKET_CRAFTS: ReadonlyMap<number, string> = new Map([
 // Unbound hand-in supplies with verified Forever item identities. Disenchanting
 // and vendor goods can be bought at auction even without a create-item spell.
 const MARKET_SUPPLIES = new Set([
+  13724, // Enriched Manna Biscuit is tradable even below the vendor standing.
   11135, 17028, 4600, 4470, 4471, 12360, 14344, 12238, 13422,
   // Unbound leathers and scales. The ability to buy them is independent of training.
   2318, 2319, 4234, 4304, 8165, 8170, 12607, 15408, 15416, 17012,

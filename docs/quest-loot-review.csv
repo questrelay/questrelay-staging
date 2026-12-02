@@ -97,6 +97,8 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 94881,Curious Trinkets,objective,Alliance,266425,Twilight Charm,254560,Twilight Shadowmancer,16591,Riverglades,49.6,46.3,,,
 94881,Curious Trinkets,objective,Alliance,266425,Twilight Charm,256798,Twilight Neophyte,16591,Riverglades,46.5,44.9,,,
 94881,Curious Trinkets,objective,Alliance,266425,Twilight Charm,256798,Twilight Neophyte,16591,Riverglades,49.8,51.6,,,
+94885,Field Marshal's Log,objective,Alliance,266427,Field Marshal's Log,256798,Twilight Neophyte,16591,Riverglades,45.02,52.4,1,,
+94885,Field Marshal's Log,pickup,Alliance,266427,Field Marshal's Log,256798,Twilight Neophyte,16591,Riverglades,45.02,52.4,1,,
 94890,Bring Me His Head,objective,Alliance,265837,Kilgar's Head,256881,Overlord Kilgar,16591,Riverglades,26.2,44.6,,,
 95120,WANTED: Old Rot-Chum,objective,Alliance,268341,Rot-Covered Harpoon,257001,Old Rot-Chum,16591,Riverglades,77.4,72.5,,,
 95120,WANTED: Old Rot-Chum,objective,Horde,268341,Rot-Covered Harpoon,257001,Old Rot-Chum,16591,Riverglades,77.4,72.5,,,

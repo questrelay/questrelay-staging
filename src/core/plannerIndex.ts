@@ -25,6 +25,7 @@ export function regionOf(zone: number | null | undefined): number | null {
 export class PlannerQuestIndex {
   readonly killAwards = new Map<number, MobReputation | null>();
   private readonly logObjectives = new Map<number, PlannedObjective[]>();
+  private readonly standingPricedQuests = new Set<number>();
   private readonly combatPlans = new Map<string, Map<number, PlannedObjective[] | null>>();
   readonly itemCosts = new Map<number, Map<number, number>>();
   readonly requiredItemsByQuest = new Map<number, Set<number>>();
@@ -126,8 +127,10 @@ export class PlannerQuestIndex {
     const key = `${mode}/${level}/${dungeon?.id ?? ""}`;
     let plans = this.combatPlans.get(key);
     if (!plans) this.combatPlans.set(key, plans = new Map());
+    // Item-specific vendor access can change as earlier quests award reputation.
+    const cacheable = remaining === raw && !this.standingPricedQuests.has(quest.id);
     const cached = plans.get(quest.id);
-    if (remaining === raw && cached !== undefined) return cached;
+    if (cacheable && cached !== undefined) return cached;
     const scope = dungeon ? { dungeon, outdoor: this.request.preferences.allowGroupQuests ? "group" : "solo" } as const : undefined;
     let result: PlannedObjective[] | null = remaining;
     for (const [i, objective] of remaining.entries()) {
@@ -140,7 +143,7 @@ export class PlannerQuestIndex {
       if (objective.type === "item") {
         if (objective.marketOnly) continue;
         locations = eligibleItemLocations(this.dataset, objective, level, mode, quest.level,
-          this.request.character.race, this.request.preferences.excludedZones, scope, this.request.character.reputations, this.request.character.professions, this.request.character);
+          this.request.character.race, this.request.preferences.excludedZones, scope, this.request.character.reputations, this.request.character.professions, this.request.character, reputation);
         const containers = objective.componentObjects;
         if (containers?.length) locations = locations.filter(p => p.source === "object" && p.sourceId != null && containers.includes(p.sourceId));
         if (!this.request.preferences.professions.includes(356) && locations.some(p => p.source === "fishing")) {
@@ -165,7 +168,7 @@ export class PlannerQuestIndex {
         result[i] = { ...objective, locations };
       }
     }
-    if (remaining === raw) plans.set(quest.id, result);
+    if (cacheable) plans.set(quest.id, result);
     return result;
   }
 
@@ -204,6 +207,8 @@ export class PlannerQuestIndex {
       const required = new Set(costs.keys());
       for (const helper of quest.turnInHelpers ?? []) this.summonHelpers.add(helper);
       for (const objective of quest.objectives) {
+        if (objective.type === "item" && objective.target && dataset.items[objective.target]?.vendorRequirements)
+          this.standingPricedQuests.add(quest.id);
         if (objective.summonQuest) this.summonHelpers.add(objective.summonQuest);
         for (const id of objective.assemblyParts ?? []) required.add(id);
         for (const id of objective.summonReagents ?? []) required.add(id);

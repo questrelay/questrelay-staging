@@ -217,6 +217,8 @@ export interface ReputationGoal {
 export interface ReputationReward {
   faction: number;
   amount: number;
+  /** Set when a shared quest's reward is explicitly restricted by character race. */
+  races?: number;
 }
 
 /** Absolute points, measured from Neutral. Lower bounds are inclusive, upper bounds exclusive. */
@@ -456,6 +458,7 @@ export interface ItemRecord {
   crafted?: boolean;
   /** The Forever tooltip marks this potential recipe output as pickup- or quest-bound. */
   auctionRestricted?: boolean;
+  vendorRequirements?: { faction: number; points: number; merchantsFavor?: number };
   /** This item is restricted to specific object templates or individual chest placements. */
   objectLootScope?: "source" | "spawn";
   sources: ItemSource[];
@@ -626,6 +629,7 @@ export interface CharacterProfile {
   hearthCooldownSeconds?: number;
   /** Carried money in copper when the profile was recorded. */
   moneyCopper?: number;
+  merchantsFavor?: number;
   flightPoints?: FlightKnowledge;
   /** Confirmed learned spells used by quest eligibility checks. */
   knownSpells?: number[];

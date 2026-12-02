@@ -17,6 +17,7 @@ STATIONARY = {
 }
 
 WINDOWS = {
+    94879: (257591, 257591), 94888: (258023, 258023),
     94885: (None, 257558), 94886: (257558, 258023),
     94887: (257558, 257250), 94890: (258023, 258023),
     94892: (257250, 257558), 94893: (257558, 278088),
@@ -25,6 +26,7 @@ WINDOWS = {
 
 # Level, minimum level and XP difficulty from the enUS quest packets.
 PACKETS = {
+    94879: (40, 36, 5), 94888: (44, 38, 5),
     94885: (40, 36, 5), 94886: (44, 38, 1), 94887: (47, 36, 3),
     94889: (44, 38, 5), 94890: (46, 38, 6), 94892: (47, 36, 5),
     94893: (47, 36, 5), 94907: (44, 36, 5), 96015: (43, 38, 5),
@@ -42,7 +44,7 @@ def apply_relations(relations, links):
     # the two parallel jobs and Scraps are corroborated by the quest text
     # and players' unlock reports. Unshipped prerequisites remain valid
     # completion facts imported from the player.
-    for quest, required in {94886: [94879], 94887: [94885], 94889: [94886],
+    for quest, required in {94886: [94879], 94887: [94885], 94888: [94886], 94889: [94886],
                             94890: [94888, 94889], 94892: [94887], 94893: [94892]}.items():
         for previous in required:
             if previous not in links[quest]["pre_all"]:
@@ -67,8 +69,24 @@ def contact_locations(kind, identity, locations):
             *(point for point in locations if point["zone"] != zone)]
 
 
-def apply_quest(quest):
+def apply_quest(quest, spawns):
     if quest["id"] == 94887:
         for obj in quest["objectives"]:
             if obj["type"] == "talk" and obj["target"] == 257250:
                 obj["locations"] = quest["end"]["locations"]
+
+    if quest["id"] == 94879:
+        quest["objectives"][0]["locations"] = [dict(p, source="object", sourceId=623246, chance=1.0)
+                                                for p in spawns["object", 623246]]
+        quest["objectives"][0]["instruction"] = "Pick up five loose Twilight Pages inside Sunnyglade's ruined houses. Look on crates and tables."
+    if quest["id"] == 94888:
+        quest["orderedObjectives"] = True
+        obj = quest["objectives"][0]
+        obj.update(type="use", name="Farholde Scouts rescued", text="Farholde Scouts rescued",
+                   actionTitle="Free Farholde Scouts from their cages",
+                   instruction="Use one Twilight Key on each Alliance scout cage in Twilight's Shroud. Check the cage by the gap in the fence or halfway up the southern tower.",
+                   locations=[{"zone": 16591, "area": 16591, "x": x, "y": y, "source": "quest-report"}
+                              for x, y in ((29.24, 45.37), (26.9, 48.0))],
+                   exchangeInput={"id": 265821, "perItem": 1, "action": "Loot Twilight Keys from Twilight Champions",
+                                  "locations": [dict(p, source="npc", sourceId=256799, chance=0.4358)
+                                                for p in spawns["npc", 256799] if p["zone"] == 16591]})

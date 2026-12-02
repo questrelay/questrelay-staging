@@ -523,6 +523,14 @@ end
 function QuestRelay:EquippedTrinkets() return equippedItems(13, 14) end
 function QuestRelay:EquippedGear() return equippedItems(1, 19) end
 
+-- The two advertising license applications use Forever currency 3402.
+function QuestRelay:MerchantsFavor()
+  if not (C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo) then return nil end
+  local ok, info = pcall(C_CurrencyInfo.GetCurrencyInfo, 3402)
+  local amount = ok and info and info.quantity
+  if type(amount) == "number" and amount >= 0 and amount == math.floor(amount) then return amount end
+end
+
 function QuestRelay:BuildProfile()
   local zoneName, x, y, zone = self:PlayerPos()
   local level = UnitLevel("player") or 1
@@ -546,6 +554,7 @@ function QuestRelay:BuildProfile()
     xpMax = xpMax,
     rested = rested,
     hearth = hearth,
+    merchantsFavor = self:MerchantsFavor(),
     moneyCopper = GetMoney and GetMoney() or nil,
     hearthCooldownSeconds = self:HearthCooldownSeconds(),
     flightPoints = self:FlightKnowledge(),
@@ -588,6 +597,9 @@ function QuestRelay:ProfileJSON()
   parts[#parts + 1] = '"x":' .. (profile.x and string.format("%.2f", profile.x) or "null") .. ","
   parts[#parts + 1] = '"y":' .. (profile.y and string.format("%.2f", profile.y) or "null") .. ","
   parts[#parts + 1] = '"hearth":' .. jsonString(profile.hearth) .. ","
+  if profile.merchantsFavor ~= nil then
+    parts[#parts + 1] = '"merchantsFavor":' .. tostring(profile.merchantsFavor) .. ","
+  end
   if profile.moneyCopper ~= nil then
     parts[#parts + 1] = '"moneyCopper":' .. tostring(profile.moneyCopper) .. ","
   end

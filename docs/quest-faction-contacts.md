@@ -1,8 +1,8 @@
 # Quest contact verification
 
-The audit applies the same character-specific contact overrides as the planner and checks each eligible quest's giver and recipient. It covers all 4,774 quests and the 56 supported race/class combinations. Run `node scripts/audit-quest-factions.mjs` from the repository root. Supplying `--sqlite=path/to/forever.sqlite` also checks reactions available only in the source database.
+The audit applies the same character-specific contact overrides as the planner and checks each eligible quest's giver and recipient. It covers all 4,776 quests and the 56 supported race/class combinations. Run `node scripts/audit-quest-factions.mjs` from the repository root. Supplying `--sqlite=path/to/forever.sqlite` also checks reactions available only in the source database.
 
-The December 2 replay checked 140,465 eligible quest/profile combinations, 252,841 conversations and 11,268 item starts. Before the fixes, 16 distinct conversations across 12 quests passed the race and class filters for characters on the opposite side of the NPC. Other requirements could still withhold a quest from a specific route. The three remaining opposite-side entries are the scripted Tirion hand-in and the disguised rogue's two conversations with Lomar. The audit fails on any new unexplained opposite-side contact.
+The December 2 replay checked 140,475 eligible quest/profile combinations, 252,861 conversations and 11,268 item starts. Before the fixes, 16 distinct conversations across 12 quests passed the race and class filters for characters on the opposite side of the NPC. Other requirements could still withhold a quest from a specific route. The three remaining opposite-side entries are the scripted Tirion hand-in and the disguised rogue's two conversations with Lomar. The audit fails on any new unexplained opposite-side contact.
 
 ## Corrected access
 
@@ -27,6 +27,6 @@ The Forever client tables agree across builds 1.60.1.70862 and 1.60.1.71091. Ite
 
 ## Evidence gaps
 
-The normalized database and shipped catalog leave 73 distinct NPCs without an explicit Alliance/Horde reaction, covering 10,192 contact/profile checks. Sixteen of the 73 have client faction templates hostile by default toward both factions. They include reputation contacts such as Timbermaw Hold and the Bloodsail Buccaneers, and characters reached through a disguise, escort, tribute or other scripted action. A static reaction cannot establish whether the encounter is currently available.
+The normalized database and shipped catalog leave 73 distinct NPCs without an explicit Alliance/Horde reaction, covering 10,248 contact/profile checks. Sixteen of the 73 have client faction templates hostile by default toward both factions. They include reputation contacts such as Timbermaw Hold and the Bloodsail Buccaneers, and characters reached through a disguise, escort, tribute or other scripted action. A static reaction cannot establish whether the encounter is currently available.
 
 The other 57 lack an NPC faction template in the normalized records. Their Forever NPC tooltips were cross-checked against the selected giver and recipient for each side. Twelve city-faction tags were found, all consistent with the corrected routes, including the faction-specific recipients of Mirage Mirror. An absent reaction or missing template leaves the actual player's access uncertain. The dungeon entrance markers for Truman and Rexxie have verified directions but no verified interior coordinates.
