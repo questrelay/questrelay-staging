@@ -184,9 +184,15 @@ export function applyCommonQuestOverrides(dataset: Dataset): Dataset {
     // The old contact overrides include every sighting of the moving actor.
     // The reviewed contacts locate each escort pickup and Ada's post-duel hand-in.
     const reviewedContacts = (quest.orderedObjectives && [93125, 93585, 94861, 94927, 94963, 94992, 96067, 97331].includes(quest.id)) ||
-      (quest.id === 95771 && quest.start?.instruction);
+      (quest.id === 95771 && quest.start?.instruction) ||
+      ([95250, 96987].includes(quest.id) && quest.start?.type === "npc" && quest.start.instruction) ||
+      (quest.id === 95786 && quest.requiredParcel === 270340);
     const override = reviewedContacts ? undefined : QUEST_OVERRIDES[quest.id];
     let next = override?.common ? { ...quest, ...override.common } : quest;
+    // The old Ashenvale and Duskwood contacts put a patrol or mission
+    // commander in the giver slot. The client links the token or mission item.
+    if ((quest.id === 79090 || quest.id === 79098 || (quest.id >= 81730 && quest.id <= 81747)) && quest.start?.type === "item")
+      next = { ...next, start: quest.start };
     // The reviewed Forever record locates Nerlokh on the Shen'dralas side of
     // the border. Older contact overrides also included his Desolace projection.
     if (quest.id === 93045 && quest.end?.zone === 16651) next = { ...next, end: quest.end };
@@ -201,7 +207,7 @@ export function applyCommonQuestOverrides(dataset: Dataset): Dataset {
     // source puts it in sourceItem and lists only the merchandise in objectives.
     if (quest.name?.startsWith("Craftsman's Writ - ") && quest.sourceItem != null &&
       quest.sourceItem >= 22600 && quest.sourceItem <= 22624) {
-      next = { ...next, requiredWrit: quest.sourceItem, sourceItem: null };
+      next = { ...next, requiredWrit: quest.sourceItem };
     } else if (quest.name?.startsWith("Craftsman's Writ: ")) {
       const document = quest.objectives.find(o => o.type === "item" && o.name === quest.name);
       if (document?.target) next = { ...next, requiredWrit: document.target };

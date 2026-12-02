@@ -6,13 +6,56 @@ import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { canShopForQuestItem } from "./foreverData";
 import { planRoute } from "./planner";
-import { openingBagItems, questLogReady } from "./questInventory";
+import { openingBagItems, questLogReady, questStarterProblem } from "./questInventory";
 import type { Dataset } from "./types";
 
 let world: Dataset;
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
+});
+
+it("uses the original Partial Mystical Notes for delivery and only replaces a lost scroll", async () => {
+  const q = world.questById.get(95384)!;
+  const data = { ...world, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const player = { ...emptyCharacter(2, 1, 48), zone: 33, x: 45.92, y: 38 };
+  const preferences = defaultPreferences(49);
+  for (const [bagged, active] of [[false, false], [true, false], [false, true], [true, true]]) {
+    const bagItems: Record<number, number> = bagged ? { 213127: 1 } : {};
+    const character = { ...player, bagItems,
+      questLog: active ? [{ questId: q.id, title: q.name, readyForTurnIn: false }] : [] };
+    const guide = await planRoute(data, { character, preferences });
+    const steps = guide.steps.filter(s => s.questId === q.id);
+    expect(steps.at(-1)?.kind).toBe("turnin");
+    expect(steps.filter(s => s.kind === "accept")).toHaveLength(active ? 0 : 1);
+    expect(steps.filter(s => s.kind === "collect")).toHaveLength(active && !bagged ? 1 : 0);
+    if (!active) expect(steps[0].sourceItem).toBe(213127);
+  }
+});
+
+it("waits until the player can read a carried quest starter, even at the collector", async () => {
+  const q = world.questById.get(95384)!;
+  const data = { ...world, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  for (const level of [32, 34, 35]) {
+    const character = { ...emptyCharacter(1, 1, level), zone: 33, x: 28.2, y: 76.2, bagItems: { 213127: 1 } };
+    const guide = await planRoute(data, { character, preferences: defaultPreferences(level + 1) });
+    const pickup = guide.steps.find(s => s.questId === q.id && s.kind === "accept");
+    if (level < 35) expect(pickup?.level ?? 35).toBeGreaterThanOrEqual(35);
+    else expect(pickup).toMatchObject({ level: 35, sourceItem: 213127 });
+  }
+});
+
+it("distinguishes the two Tattered Notes and the requirements on the physical books and license", () => {
+  const orc = emptyCharacter(2, 7, 60), dwarf = emptyCharacter(3, 7, 60);
+  expect(questStarterProblem(world, 79358, 212748, orc, 60)).toBeUndefined();
+  expect(questStarterProblem(world, 79358, 212748, dwarf, 60)).toMatch(/cannot use/);
+  expect(questStarterProblem(world, 96135, 272319, dwarf, 60)).toBeUndefined();
+  expect(questStarterProblem(world, 96135, 212748, orc, 60)).toMatch(/different quest/);
+  expect(questStarterProblem(world, 7649, 18769, dwarf, 60)).toMatch(/profession/);
+  expect(questStarterProblem(world, 7649, 18769, { ...dwarf,
+    professions: [{ id: 164, name: "Blacksmithing", skill: 300, max: 300 }] }, 60)).toBeUndefined();
+  expect(questStarterProblem(world, 95816, 270888, dwarf, 60, new Map([[2586, 8999]]))).toMatch(/reputation/);
+  expect(questStarterProblem(world, 95816, 270888, dwarf, 60, new Map([[2586, 9000]]))).toBeUndefined();
 });
 
 it.each([0, 1])("keeps the same Cenarion Beacon across two salve quests when starting with %i", async held => {
@@ -55,11 +98,15 @@ it.each([0, 14])("farms Caught! from attackable mobs on each side with %i of 15 
     const collection = guide.steps.find(step => step.kind === "collect" && step.questId === quest.id);
     expect(collection).toBeDefined();
     expect(guide.steps.filter(step => step.kind === "kill" && step.questId === quest.id)).toEqual([]);
-    const source = world.items[4306].sources.find(s => s.type === "npc" && collection?.detail?.startsWith(`Loot from ${world.npcs[s.id]?.name} ·`));
-    expect(source).toBeDefined();
-    expect(canLootNpc(world, source!.id, 46, "solo", quest.level, race)).toBe(true);
+    expect(collection?.title).toBe(held ? "Collect Silk Cloth" : "Collect Silk Cloth ×15");
+    const names = collection!.detail!.split(" · ")[0].replace(/^Loot from /, "").split(" or ");
+    const sources = names.map(name => world.items[4306].sources.find(s => s.type === "npc" && world.npcs[s.id]?.name === name));
+    for (const source of sources) {
+      expect(source).toBeDefined();
+      expect(canLootNpc(world, source!.id, 46, "solo", quest.level, race)).toBe(true);
+    }
     // A Horde player can finish one cloth here. Farming all fifteen on the lone guard incurs repeated waits.
-    expect(source!.id === 754).toBe(race === 2 && held === 14);
+    expect(sources.some(s => s!.id === 754)).toBe(race === 2 && held === 14);
   }
 });
 

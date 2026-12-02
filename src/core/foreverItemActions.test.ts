@@ -21,8 +21,9 @@ it.each([
   const quest = world.questById.get(id)!;
   const dataset = { ...world, quests: [quest], questById: new Map([[id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
   const objective = quest.objectives[0];
+  const supplied: Record<number, number> = quest.requiredParcel ? { [quest.requiredParcel]: 1 } : {};
   const character = { ...emptyCharacter(race, cls, level), zone: quest.zone, questsDone: [...quest.preAll, ...quest.preAny],
-    questLog: [{ questId: id, title: quest.name, objectives: [] }] };
+    questLog: [{ questId: id, title: quest.name, objectives: [] }], bagItems: supplied };
   const preferences = { ...defaultPreferences(level), targetLevel: level + 1 };
   const guide = await planRoute(dataset, { character, preferences });
   const steps = decodeGuide(encodeGuide(guide)).steps;
@@ -31,9 +32,13 @@ it.each([
   expect(work).toMatchObject({ npcId, objectiveRefs: [{ questId: id, index: objective.i, name: objective.name }] });
   expect(work?.xp ?? 0).toBe(0);
   expect(work?.detail).not.toMatch(/loot from/i);
-  const carried = await planRoute(dataset, { character: { ...character, bagItems: { [objective.target!]: objective.amount } }, preferences });
+  const carried = await planRoute(dataset, { character: { ...character, bagItems: { ...supplied, [objective.target!]: objective.amount } }, preferences });
   expect(carried.steps.some(step => step.questId === id && step.kind === "collect")).toBe(false);
   expect(carried.steps.some(step => step.questId === id && step.kind === "turnin")).toBe(true);
+  if (id === 2944) {
+    const lostCamera = await planRoute(dataset, { character: { ...character, bagItems: { [objective.target!]: objective.amount } }, preferences });
+    expect(lostCamera.steps.some(step => step.questId === id && step.kind === "turnin")).toBe(false);
+  }
 });
 
 it("opens Linken's supplied pack once and tracks every missing item from it", async () => {

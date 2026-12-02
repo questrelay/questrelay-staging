@@ -15,9 +15,6 @@ UNRESOLVED = {
     94901: "Collect Gustjumper frogs. The required quantity and source are unverified.",
     94902: "Collect grapes. The required quantity and source are unverified.",
     81570: "Provide a Moonsteel Broadsword. The Forever offer and hand-in are unverified.",
-    78088: "Deliver the Althalaxx Orb. Its Forever item and acquisition are unverified.",
-    78089: "Deliver the Althalaxx Orb. Its Forever item and acquisition are unverified.",
-    78093: "Deliver the Orb Shards. Their Forever item and acquisition are unverified.",
     92880: "Deliver Yorana's report. The supplied item is unverified.",
 }
 

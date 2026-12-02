@@ -1,5 +1,6 @@
 import type { CharacterProfile, Dataset, Quest, QuestLogEntry, QuestObjective, RepeatableQuest } from "./types";
 import { hasClass, hasRace } from "./data";
+import clientStarters from "./questStarterLevels.json";
 
 const titlesByCatalog = new WeakMap<Quest[], Map<string, Quest[]>>();
 function questTitle(title: string): string {
@@ -56,9 +57,27 @@ export function completedQuestHistory(dataset: Dataset, character: CharacterProf
   return done;
 }
 
-export function heldQuestStarter(quest: Quest, stock: ReadonlyMap<number, number>): number | undefined {
-  if (quest.sourceItem && stock.has(quest.sourceItem)) return quest.sourceItem;
-  return quest.alternateStarterItems?.find(id => stock.has(id));
+interface StarterRequirements {
+  classes?: number;
+  races?: number[];
+  skill?: [number, number];
+  standing?: [number, number];
+}
+const starterRecords = clientStarters as unknown as Record<number, [number, number, StarterRequirements?]>;
+
+export function questStarterProblem(world: Dataset, quest: number, item: number, player: CharacterProfile, level: number,
+  standings?: ReadonlyMap<number, number>): string | undefined {
+  const record = starterRecords[item];
+  if (record && record[0] !== quest) return "quest starter opens a different quest";
+  if (level < (record?.[1] ?? world.items[item]?.requiredLevel ?? 0)) return "quest starter requires a higher level";
+  const gates = record?.[2];
+  if (!gates) return;
+  if ((gates.classes && !(gates.classes & (1 << (player.class - 1)))) ||
+    (gates.races && !gates.races.includes(player.race))) return "character cannot use this quest starter";
+  const skill = gates.skill;
+  if (skill && !player.professions.some(p => p.id === skill[0] && p.skill >= skill[1])) return "quest starter requires a profession rank";
+  if (gates.standing && standings && (standings.get(gates.standing[0]) ?? -Infinity) < gates.standing[1])
+    return "quest starter requires a higher reputation";
 }
 
 /** One copy of the same material can appear in both structured catalogs. */
@@ -137,14 +156,8 @@ export function openingBagItems(character: CharacterProfile, dataset: Dataset): 
     for (const [id, count] of Object.entries(character.bagItems)) {
       if (Number.isSafeInteger(count) && count > 0) stock.set(Number(id), count);
     }
-    // A positive client hand-in can see a courier parcel omitted by a bag
-    // snapshot. One shared parcel still pays for at most one delivery.
-    for (const entry of character.questLog ?? []) {
-      if (!entry.readyForTurnIn || entry.failed) continue;
-      const id = carriedQuestId(dataset, entry, character);
-      const parcel = id && dataset.questById.get(id)?.requiredParcel;
-      if (parcel && !stock.has(parcel)) stock.set(parcel, 1);
-    }
+    // A log completion flag can survive depositing a parcel in the bank.
+    // The server rechecks carried inventory when awarding a delivery.
     return stock;
   }
   // Older profiles contain quest-log counters only. Several quests may show
@@ -162,6 +175,10 @@ export function openingBagItems(character: CharacterProfile, dataset: Dataset): 
       const record = dataset.repeatables.find(r => r.id === quest.id);
       for (const [item, count] of questMaterialCosts(quest, record)) observe(item, count);
       continue;
+    }
+    if (quest.requiredParcel) {
+      const parcel = matchedLogObjective(entry.objectives, dataset.items[quest.requiredParcel]?.name);
+      if (parcel?.done || /\b1\s*\/\s*1\b/.test(parcel?.text ?? "")) observe(quest.requiredParcel, 1);
     }
     for (const objective of quest.objectives) {
       if (objective.type === "item" && objective.target != null) observe(objective.target, logCount(entry.objectives, quest, objective));

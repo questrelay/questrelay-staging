@@ -4,6 +4,39 @@ Evidence: https://nether.wowhead.com/forever/tooltip/quest/<quest ID>.
 The area identifies the instance. No indoor coordinates are inferred.
 """
 
+# These Forever dungeon enemies either have no position or project the instance
+# onto Alterac's outdoor map. The quest log and encounter journal place them
+# inside the City of Dalaran. Keep actual floor records if the input adds them.
+# https://www.wowhead.com/forever/dungeon-journal/city-of-dalaran
+DALARAN_RESIDENTS = {246016, 246017, 246020, 246600, 246664, 247001, 247003, 247126}
+
+# These item/source combinations have documented loot inside the instance.
+# Some source IDs also occur outside. Preserve those independent sightings.
+INSTANCE_LOOT = {
+    (251961, "npc", 246020): 16544, (275997, "npc", 246017): 16544, (275997, "npc", 246664): 16544,
+    (270180, "npc", 260808): 16732,
+    (274289, "object", 652227): 16919, (274289, "object", 652228): 16919,
+}
+
+
+def loot_locations(item, source, locations, entrances):
+    key = (item, source["type"], source["id"])
+    area = INSTANCE_LOOT.get(key)
+    if area is None or area not in entrances or any(p["area"] == area for p in locations):
+        return locations
+    return [*locations, {**entrances[area], "instanceEntrance": True}]
+
+
+def correct_dalaran_spawns(npcs, spawns):
+    for npc in DALARAN_RESIDENTS:
+        if npc not in npcs:
+            continue
+        if npcs[npc]["zone_id"] in (None, 36):
+            npcs[npc]["zone_id"] = 16544
+        key = ("npc", npc)
+        spawns[key] = [p for p in spawns.get(key, []) if p["area"] != 36]
+
+
 STEPS = {
     # quest ID, objective index: instance area, directions
     (1144, 1): (491, "Escort Willix from his cage to the Razorfen Kraul exit."),
@@ -25,8 +58,19 @@ STEPS = {
     (7647, 1): (2057, "Use the Divination Scryer in the Great Ossuary and defeat the spirits and Darkreaver to reclaim the charger's soul."),
     (8945, 1): (2017, "Rescue Ysida Harmon from Baron Rivendare in Stratholme."),
     (92401, 1): (16611, "Investigate Edward Heartweaver's disappearance inside the Ruins of Lordaeron."),
+    (92456, 1): (16544, "Gather a Fel Infused Blossom inside the City of Dalaran."),
+    (92457, 1): (16544, "Defeat Seeking Remnants inside the City of Dalaran."),
+    (92457, 2): (16544, "Defeat Saturated Remnants inside the City of Dalaran."),
+    (92457, 3): (16544, "Defeat Mana Echoes inside the City of Dalaran."),
+    (92458, 1): (16544, "Defeat Shade of the Archmage in the City of Dalaran and loot the Arcane Mote."),
+    (92489, 1): (16544, "Defeat Arcanic Enigma inside the City of Dalaran."),
     (92753, 1): (1581, "Plant the supplied explosives near the hidden forge inside the Deadmines."),
+    (95646, 1): (16732, "Defeat Highland Horror inside Excavation Site: Wetlands and loot the Horrible Rootcore."),
+    (96403, 1): (16919, "Gather eight Dwarven Heirlooms inside the Hall of Thanes."),
     (96800, 1): (796, "Retrieve The Lost Magic of the Runemasters inside the Scarlet Monastery."),
+    (96984, 1): (16544, "Defeat Shade of the Archmage in the City of Dalaran and loot the Arcane Mote."),
+    (96986, 1): (16544, "Defeat Atrexis the Grave Knight inside the City of Dalaran."),
+    (96988, 1): (16544, "Loot Cracked Sentry Cores from Fragmented Sentries and Unstable Sentinels inside the City of Dalaran."),
     (97196, 1): (722, "Recover the Coldbringer's Eye inside Razorfen Downs."),
 }
 
@@ -37,5 +81,7 @@ def apply(quest):
             area, directions = STEPS[key]
             objective["instanceArea"] = area
             objective["instruction"] = directions
+            if quest["id"] in (95646, 96403):
+                objective["locations"] = [p for p in objective["locations"] if p["area"] == area]
             if key in ((5282, 1), (8945, 1), (92753, 1)):
                 objective["type"] = "trigger"

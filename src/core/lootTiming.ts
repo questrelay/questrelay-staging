@@ -1,4 +1,17 @@
 import unitDrops from "./questUnitDrops.json";
+import type { Dataset, Location, NpcRecord } from "./types";
+
+const sharedLocations = new WeakMap<NpcRecord, Location[]>();
+export function sharedCampAt(dataset: Dataset, point: Location) {
+  const npc = point.sourceId != null ? dataset.npcs[point.sourceId] : undefined;
+  if (!npc) return;
+  let locations = sharedLocations.get(npc);
+  if (!locations) {
+    locations = (npc.locations ?? []).filter(p => p.sharedCamp);
+    sharedLocations.set(npc, locations);
+  }
+  return locations.find(p => p.zone === point.zone && p.x === point.x && p.y === point.y)?.sharedCamp;
+}
 
 /** Median outdoor reference timers for measured rare elite, world boss and rare spawns, in seconds. */
 export const medianRareRespawn: Readonly<Partial<Record<number, number>>> = { 2: 47_700, 3: 259_200, 4: 23_400 };
@@ -74,4 +87,34 @@ export function lootIdleMinutes(amount: number, yieldPerKill: number, unitDrop: 
   // mean yield. The time until the first drop is therefore an optimistic bound,
   // even when successful rolls award stacks. Further rolls have unknown sizes.
   return Math.max(fixed, expectedWaits(1, yieldPerKill, slots, forced) * idle);
+}
+
+/** At a shared spawn only one species appears. Eligible alternate droppers
+ * increase the chance of a useful roll without multiplying physical capacity. */
+export function sharedFarmDelay(camp: NonNullable<Location["sharedCamp"]>, target: number,
+  alternatives: readonly number[], kills: number, secondsPerPull: number, castSeconds: number,
+  yieldPerKill: number, amount: number | undefined, unitDrop: boolean, requiredKills: number): number {
+  const targetShare = camp.entries.filter(id => id === target).length / camp.entries.length;
+  const lootShare = camp.entries.filter(id => id === target || alternatives.includes(id)).length / camp.entries.length;
+  if (!targetShare || kills <= 0) return 0;
+  // A kill requirement still needs this exact species when its neighbours also carry the item.
+  const mandatory = amount == null ? kills : requiredKills;
+  const misses = (demand: number, share: number) => {
+    if (demand <= 0 || share === 1) return 0;
+    const empty = (1 - share) ** camp.slots;
+    return Math.max(camp.slots * empty / (1 - empty), Math.max(0, demand - camp.slots * share) * (1 / share - 1));
+  };
+  const extraClears = Math.max(misses(mandatory, targetShare), misses(kills, lootShare));
+  // Clear useful initial spawns first. Additional rolls require clearing
+  // off-target occupants; skinning work applies only to harvested targets.
+  const fight = Math.max(0, secondsPerPull - castSeconds);
+  const cycle = fight + castSeconds * lootShare;
+  const respawn = Math.max(0, camp.seconds - castSeconds * lootShare);
+  const killWait = mandatory ? lootIdleMinutes(mandatory, targetShare, true, camp.slots, respawn, cycle) : 0;
+  const lootWait = amount != null && yieldPerKill > 0 ?
+    lootIdleMinutes(amount, yieldPerKill * lootShare, unitDrop, camp.slots, respawn, cycle) : 0;
+  // Even an entire stack per corpse cannot appear in a wave with no eligible species.
+  const firstTargetWait = amount != null && lootShare < 1 ?
+    lootIdleMinutes(1, lootShare, true, camp.slots, respawn, cycle) : 0;
+  return Math.max(killWait, lootWait, firstTargetWait) + extraClears * fight / 60;
 }

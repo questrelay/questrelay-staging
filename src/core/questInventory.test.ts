@@ -40,7 +40,7 @@ it("requires a matching writ even when its merchandise or the unopened container
 
 it("uses carried materials once, including quantities already reported by quest-log counters", async () => {
   const template = world.questById.get(9179)!;
-  const delivery = (id: number) => ({ ...template, id, sourceItem: null, requiredWrit: undefined,
+  const delivery = (id: number) => ({ ...template, id, start: template.end, sourceItem: null, requiredWrit: undefined,
     name: `Delivery ${id}`, preAll: id === 20001 ? [20000] : [] });
   const quests = [delivery(20000), delivery(20001)];
   const guide = await generate(quests, { bagItems: { 12422: 3 }, questLog: [{ questId: 20000, title: "Delivery 20000",
@@ -55,7 +55,7 @@ it("uses carried materials once, including quantities already reported by quest-
 
 it("can complete a legacy ready writ once and use a guaranteed quest reward for a later delivery", async () => {
   const writ = world.questById.get(9179)!;
-  const followup = { ...writ, id: 20004, requiredWrit: undefined, sourceItem: null, name: "Deliver the chest",
+  const followup = { ...writ, id: 20004, start: writ.end, requiredWrit: undefined, sourceItem: null, name: "Deliver the chest",
     preAll: [writ.id], objectives: [{ ...writ.objectives[0], amount: 1 }] };
   const guide = await generate([{ ...writ, rewardItems: [{ id: 12422, count: 1, choice: false }] }, followup],
     { questLog: [{ questId: writ.id, title: writ.name, objectives: [{ text: "Imperial Plate Chest: 3/3", done: true }] }] });
@@ -96,6 +96,8 @@ it("accepts two confirmed Light's Hope writs and shops for both before returning
   const guide = await generate(writs, { x: 70.68, y: 48.46, bagItems: { 22601: 1, 22602: 1 } });
   const actions = guide.steps.filter(s => s.questId && writs.some(q => q.id === s.questId));
   expect(actions.map(s => s.kind)).toEqual(["accept", "accept", "collect", "collect", "turnin", "turnin"]);
+  expect(actions.slice(0, 2).map(s => s.sourceItem).sort()).toEqual([22601, 22602]);
+  expect(actions.slice(0, 2).every(s => s.zone === 139 && s.x === 70.68 && s.y === 48.46)).toBe(true);
   expect(actions.filter(s => s.kind === "collect").map(s => s.title).sort()).toEqual([
     "Buy Imperial Plate Chest ×3 at the auction house", "Buy Volcanic Hammer ×3 at the auction house",
   ]);

@@ -18,7 +18,7 @@ const travel = (step?: GuideStep) => step && (step.kind === "fly" || step.kind =
 
 /** Recognize only verified purchase-only deliveries. A fight, discovery, timer,
  * standing gate, or other intervening action ends a shopping trip. */
-function readErrand(dataset: Dataset, steps: GuideStep[], index: number, fixedQuests?: ReadonlySet<number>): Errand | null {
+function readErrand(dataset: Dataset, character: CharacterProfile, steps: GuideStep[], index: number, fixedQuests?: ReadonlySet<number>): Errand | null {
   const accept = steps[index]?.kind === "accept" ? steps[index++] : undefined;
   const outbound: GuideStep[] = [];
   while (travel(steps[index])) outbound.push(steps[index++]);
@@ -34,7 +34,12 @@ function readErrand(dataset: Dataset, steps: GuideStep[], index: number, fixedQu
   if (quest.unavailableWhileActive || quest.unavailableSpells || quest.requiredSpell || quest.rewardSpell) return null;
   const record = dataset.repeatables.find(r => r.id === quest.id);
   if (record?.minRepGate || record?.maxRepGate) return null;
-  if (accept && (accept.questId !== quest.id || accept.sourceItem || !samePlace(accept, turnin))) return null;
+  if (accept) {
+    if (accept.questId !== quest.id) return null;
+    if (accept.sourceItem) {
+      if (accept.sourceItem !== quest.requiredWrit || !(character.bagItems?.[accept.sourceItem] ?? 0)) return null;
+    } else if (!samePlace(accept, turnin)) return null;
+  }
   if (purchases.some(p => p.kind !== "collect" || p.questId !== quest.id || p.level !== turnin.level ||
     !p.shoppingItem?.quantity || !samePlace(p, purchases[0]))) return null;
   const requires = [...quest.preAll, ...quest.preAny, ...quest.inGroup, ...quest.exclusive, ...quest.breadcrumb,
@@ -51,7 +56,8 @@ function compatible(trips: Errand[], next: Errand, logSize: number, character: C
   if (!samePlace(first.purchases[0], next.purchases[0]) || !samePlace(first.turnin, next.turnin) ||
     first.turnin.level !== next.turnin.level) return false;
   // Without an initial pickup the character may start away from the giver.
-  if (next.accept && !first.accept) return false;
+  if (next.accept && (!first.accept || next.accept.level !== first.accept.level ||
+    (!next.accept.sourceItem && !samePlace(first.accept, next.accept)))) return false;
   if (logSize + trips.filter(t => t.accept).length + Number(Boolean(next.accept)) > 40) return false;
   if (character.bagFreeSlots != null) {
     const quantities = new Map<number, number>();
@@ -92,12 +98,12 @@ export function combineAuctionTrips(dataset: Dataset, character: CharacterProfil
     if (step.questId && step.kind === "turnin") open.delete(step.questId);
   }
   for (let i = 0; i < steps.length;) {
-    const first = readErrand(dataset, steps, i, fixedQuests);
+    const first = readErrand(dataset, character, steps, i, fixedQuests);
     if (!first) { emit(steps[i++]); continue; }
     const trips = [first];
     let end = first.next;
     for (;;) {
-      const next = readErrand(dataset, steps, end, fixedQuests);
+      const next = readErrand(dataset, character, steps, end, fixedQuests);
       if (!next || !compatible(trips, next, open.size + unknown, character)) break;
       trips.push(next);
       end = next.next;
@@ -107,7 +113,13 @@ export function combineAuctionTrips(dataset: Dataset, character: CharacterProfil
       continue;
     }
     changed = true;
-    for (const [n, trip] of trips.entries()) if (trip.accept) emit(trip.accept, n > 0);
+    for (const [n, trip] of trips.entries()) {
+      if (!trip.accept) continue;
+      const at = first.accept;
+      const accept = n && trip.accept.sourceItem && at ? { ...trip.accept, zone: at.zone, zoneName: at.zoneName,
+        x: at.x, y: at.y, z: at.z } : trip.accept;
+      emit(accept, n > 0);
+    }
     for (const step of first.outbound) emit(step);
     const undelivered = new Map<number, number>();
     for (const [n, trip] of trips.entries()) {

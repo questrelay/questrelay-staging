@@ -1,5 +1,5 @@
 import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
-import { canDoUnmappedInstanceObjective, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
+import { canDoUnmappedInstanceObjective, canPickChestLock, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
 import { canShopForQuestItem } from "./foreverData";
 import { buildReputationCamps, type ReputationCamp } from "./reputationCamps";
 import { prepareFarmObjective } from "./questFarmTools";
@@ -91,6 +91,10 @@ export class PlannerQuestIndex {
         }
         const input = objective.exchangeInput;
         if (!input) return [objective];
+        if (objective.pickLock && canPickChestLock(objective.pickLock.rank, stock, this.request.character)) {
+          const action = objective.pickLock.action;
+          return [{ ...objective, exchangeInput: undefined, itemAction: action, actionTitle: action, instruction: action }];
+        }
         const needed = Math.ceil(input.perItem * objective.amount);
         const held = Math.max(0, (stock?.get(input.id) ?? 0) - (reserved.get(input.id) ?? 0));
         const missing = needed - held;

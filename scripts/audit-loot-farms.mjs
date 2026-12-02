@@ -79,10 +79,12 @@ try {
     const waypoint = npc?.locations.find(p => samePoint(p, point));
     const rare = npc?.rank >= 2 && npc.rank <= 4;
     const pocket = point.source === "pickpocket";
-    return { point, name: npc?.name, rare, slots: rare ? 1 : waypoint?.lootSpawns, timer: pocket ? 600 : npc?.respawnSeconds,
+    const shared = waypoint?.sharedCamp;
+    return { point, name: npc?.name, rare, shared, slots: rare ? 1 : waypoint?.lootSpawns, timer: pocket ? 600 : npc?.respawnSeconds,
       yield: point.chance || undefined, single: pocket || (!point.skinningSkill && (unitDrops[item]?.includes(point.sourceId) ?? false)) };
   }
   function scarce(f, farms, amount) {
+    if (f.shared && f.point.source === "npc") return true;
     if (amount <= (f.yield ?? 0)) return false;
     if (f.rare || !f.slots || f.slots === 1) return true;
     // Two different NPCs can supply the same item in the same zone. Probe the
@@ -106,7 +108,7 @@ try {
     const waitLowerBound = waitBand(amount, selected.yield, selected.slots, selected.single).lower * selected.timer / 60;
     let better = null;
     for (const alt of farms) {
-      if (alt.point.zone !== origin.zone || !alt.slots || !alt.yield || alt.rare || samePoint(alt.point, selected.point)) continue;
+      if (alt.point.zone !== origin.zone || !alt.slots || !alt.yield || alt.rare || alt.shared || samePoint(alt.point, selected.point)) continue;
       const attempts = Math.ceil(amount / alt.yield), waves = waitBand(amount, alt.yield, alt.slots, alt.single).upper;
       if (!Number.isFinite(waves) || (waves && !alt.timer)) continue;
       const fight = alt.point.source === "pickpocket" ? 21 : 8 + Math.max(0, combatNpcLevel(data, alt.point.sourceId, questLevel) - level);
@@ -174,6 +176,24 @@ try {
       return;
     }
     if (origin.point.sourceId !== selected.point.sourceId || !samePoint(origin.point, action)) summary.changedSource++;
+    // Fixed-species population bounds do not apply when the GUID rerolls
+    // its occupant. Test an optimistic physical-capacity bound separately.
+    if (selected.shared && selected.yield) {
+      if (selected.point.source === "pickpocket" || steps.slice(0, index).some(s => s.questId != null)) {
+        count("reference shared camp with pocket refill or intervening work"); return;
+      }
+      const camp = selected.shared;
+      const possible = new Set([selected.point.sourceId, ...(selected.point.sharedLootNpcs ?? [])]);
+      const mean = camp.entries.reduce((sum, id) => possible.has(id) ?
+        sum + Math.max(selected.yield, ...farms.filter(f => f.point.sourceId === id &&
+          f.point.zone === selected.point.zone).map(f => f.yield ?? 0)) : sum, 0) / camp.entries.length;
+      const wait = Math.max(0, objective.amount / mean / camp.slots - 1) * camp.seconds / 60;
+      if (guide.steps[index].time + 0.51 < wait) {
+        count("shared camp elapsed below physical supply bound");
+        violations.push({ quest: quest.id, item: objective.target, source: selected.point.sourceId, wait, elapsed: guide.steps[index].time });
+      } else count("reference shared spawn camp");
+      return;
+    }
     if (!scarce(selected, farms, objective.amount)) { count("populated camp or single kill"); return; }
     const evidence = { quest: quest.id, item: objective.target, role: starter ? "pickup" : "objective",
       side, source: selected.point.sourceId, zone: selected.point.zone, x: selected.point.x, y: selected.point.y,

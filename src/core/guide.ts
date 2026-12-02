@@ -442,6 +442,8 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     bagItems: sanitizeItemCounts(profile.bagItems),
     equippedTrinkets: Array.isArray(profile.equippedTrinkets)
       ? profile.equippedTrinkets.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, 2) : undefined,
+    equippedGear: Array.isArray(profile.equippedGear)
+      ? profile.equippedGear.filter(id => Number.isSafeInteger(id) && id > 0).slice(0, 19) : undefined,
     bagFreeSlots: profile.bagFreeSlots != null && Number.isSafeInteger(profile.bagFreeSlots) && profile.bagFreeSlots >= 0
       ? profile.bagFreeSlots : undefined,
     bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),

@@ -27,14 +27,15 @@ function chooseFactionOffer(dataset: Dataset, quest: Quest, character: Character
   return { ...quest, start, zone };
 }
 
-function correctQuestStarter(dataset: Dataset, quest: Quest, character: CharacterProfile): Quest {
+function correctQuestStarter(dataset: Dataset, quest: Quest, character: CharacterProfile, side: string): Quest {
   const start = quest.start;
   // A quest can grant a supply or letter on acceptance. Only the item that
   // actually starts the quest should produce a loot-and-accept step.
   if (start?.type === "item") return quest.sourceItem === start.id ? quest : { ...quest, sourceItem: start.id };
   if (!quest.sourceItem) return quest;
-  if (start?.type === "npc" && dataset.npcs[start.id]?.friendly) return { ...quest, sourceItem: null };
   const item = dataset.items[quest.sourceItem];
+  if (start?.type === "npc" && side && dataset.npcs[start.id]?.friendly?.includes(side) &&
+      !item?.sources.some(s => s.type === "npc" && s.id === start.id)) return { ...quest, sourceItem: null };
   if (!item) return quest;
   if (start) {
     const drop = item.sources.find(source => source.type === start.type && source.id === start.id);
@@ -115,9 +116,21 @@ export function applyPlanningOverrides(dataset: Dataset, character: CharacterPro
         changed = true;
       }
     }
+    // Horde rogues can reach Lomar in a Syndicate Uniform, even after a quest
+    // share. The uniform is surrendered at the end of The Syndicate Sting.
+    if (next.id === 92867 && faction === "Horde") {
+      if (character.class === 4) {
+        const instruction = "Use your Syndicate Uniform before speaking to Groundskeeper Lomar.";
+        next = { ...next, races: 0, requiredContactItem: 275706,
+          start: next.start && { ...next.start, instruction }, end: next.end && { ...next.end, instruction } };
+      } else {
+        next = { ...next, liveTurnIn: "Horde characters need a rogue's Syndicate Uniform to speak to Groundskeeper Lomar." };
+      }
+      changed = true;
+    }
     const offered = chooseFactionOffer(dataset, next, character, innSide, excludedZones);
     if (offered !== next) changed = true;
-    const corrected = correctQuestStarter(dataset, offered, character);
+    const corrected = correctQuestStarter(dataset, offered, character, innSide);
     if (corrected !== next) changed = true;
     return corrected;
   });

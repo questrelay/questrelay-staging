@@ -50,6 +50,32 @@ function QuestRelay:DistanceTo() return nil end
 function QuestRelay:NextSteps() return step and { { id = "next", title = "Visit the auction house" } } or {} end
 function QuestRelay:SetCurrent(id) self.jumped = id end
 
+do
+  local savedGuid, savedName, savedSplit = UnitGUID, UnitName, strsplit
+  local guid = "Creature-0-1-2-3-255898-ABC"
+  function UnitGUID() return guid end
+  function UnitName() return "Murloc Oracle" end
+  function strsplit(_, value)
+    local parts = {}
+    for field in value:gmatch("[^-]+") do parts[#parts+1] = field end
+    return unpack(parts)
+  end
+  step = {id="hunter",kind="kill",npc=517,npcName="Murloc Oracle"}
+  assert(not QuestRelay:NpcMarkerKind("target"), "a different Murloc Oracle entry cannot earn this kill credit")
+  guid = "Creature-0-1-2-3-517-ABC"
+  assert(QuestRelay:NpcMarkerKind("target") == "kill")
+  guid = "Player-1-ABC"
+  assert(not QuestRelay:NpcMarkerKind("target"), "a player's name cannot identify a quest NPC")
+  guid = nil
+  assert(QuestRelay:NpcMarkerKind("target") == "kill", "old clients can identify NPCs by name")
+  step = {id="legacy-hunter",kind="kill",npcName="Murloc Oracle"}
+  guid = "Creature-0-1-2-3-517-ABC"
+  assert(QuestRelay:NpcMarkerKind("target") == "kill", "old guides can still match a name-only target")
+  UnitGUID, UnitName, strsplit = savedGuid, savedName, savedSplit
+  step = fly
+  QuestRelay:InvalidateNpcMarkers()
+end
+
 local function find(parent, text)
   if parent:IsVisible() then
     if parent.text == text then return parent end

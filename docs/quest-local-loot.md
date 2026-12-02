@@ -1,6 +1,6 @@
 # Regional quest loot and individual chest placements
 
-The audit compared the 3,169 distinct item IDs used by quest objectives, starters, supplied parcels, tools, exchanges and repeatable turn-ins in the Forever catalog with patch 10 Classic loot records. Across nine loot table types, 707 direct rows applied a condition to one of those items. The audit follows nested condition expressions and reference tables. It also compares same-name chest and vein templates, since some zones use visually identical objects with different loot. [Classic condition definitions](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Conditions.h) · [Forever data sources](forever-data-audit.md)
+The audit compared the 3,249 distinct item IDs used by quest objectives, starters, supplied parcels, disguises, tools, exchanges and repeatable turn-ins in the Forever catalog with patch 10 Classic loot records. Across nine loot table types, 707 direct rows applied a condition to one of those items. The audit follows nested condition expressions and reference tables. It also compares same-name chest and vein templates, since some zones use visually identical objects with different loot. [Classic condition definitions](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Conditions.h) · [Forever data sources](forever-data-audit.md)
 
 | Quest or material | What the planner uses |
 | --- | --- |

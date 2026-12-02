@@ -42,6 +42,12 @@ GetInventoryItemID = function(unit, slot)
 end
 profile.equippedTrinkets = QuestRelay:EquippedTrinkets()
 assert(#profile.equippedTrinkets == 1 and profile.equippedTrinkets[1] == 19812)
+GetInventoryItemID = function(unit, slot)
+  assert(unit == "player" and slot >= 1 and slot <= 19)
+  return slot == 9 and 16735 or nil
+end
+profile.equippedGear = QuestRelay:EquippedGear()
+assert(#profile.equippedGear == 1 and profile.equippedGear[1] == 16735)
 GetInventoryItemID = nil
 UnitRace = function() return "Skyborne", "Skyborne" end
 UnitFactionGroup = function() return "Horde" end
@@ -51,6 +57,7 @@ assert(QuestRelay:RaceID() == 95, "older race API identifies a High Order Skybor
 UnitRace = function() return "localized", "Skyborne", 96 end
 assert(QuestRelay:RaceID() == 96, "prefer the numeric client race ID")
 function QuestRelay:BuildProfile() return profile end
+assert(QuestRelay:ProfileJSON():find('"equippedGear":[16735]', 1, true))
 assert(QuestRelay:ProfileJSON():find('"equippedTrinkets":[19812]', 1, true))
 profile.moneyCopper = 0
 assert(QuestRelay:ProfileJSON():find('"moneyCopper":0', 1, true))

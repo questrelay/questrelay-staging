@@ -1258,13 +1258,13 @@ end
 
 local function safeUnitName(unit)
   local ok, name = pcall(UnitName, unit)
-  if ok and type(name) == "string" then return name end
+  if ok and not (issecretvalue and issecretvalue(name)) and type(name) == "string" then return name end
   return nil
 end
 
 local function safeUnitGuid(unit)
   local ok, guid = pcall(UnitGUID, unit)
-  if ok and type(guid) == "string" then return guid end
+  if ok and not (issecretvalue and issecretvalue(guid)) and type(guid) == "string" then return guid end
   return nil
 end
 
@@ -1306,7 +1306,7 @@ function QuestRelay:NpcMarkerIndex()
       local name = stepNpcName(step)
       local id = tonumber(step.npc)
       if (name and name ~= "") or (id and id > 0) then
-        local entry = { kind = kind, name = name }
+        local entry = { kind = kind, name = name, id = id and id > 0 and id or nil }
         if name then byName[name:lower()] = entry end
         if id and id > 0 then byId[id] = entry end
       end
@@ -1322,14 +1322,16 @@ function QuestRelay:NpcMarkerKind(unit)
   if not QuestRelayDB or QuestRelayDB.settings.npcMarkers == false then return nil end
   local index = self:NpcMarkerIndex()
   if not index then return nil end
-  local id = npcIdFromGuid(safeUnitGuid(unit))
+  local guid = safeUnitGuid(unit)
+  if guid and (guid:match("^Player%-") or guid:match("^Pet%-")) then return nil end
+  local id = npcIdFromGuid(guid)
   if id and index.byId[id] then return index.byId[id].kind end
   local name = safeUnitName(unit)
   if not name then return nil end
   local ok, key = pcall(string.lower, name)
   if not ok or not key then return nil end
   local entry = index.byName[key]
-  return entry and entry.kind or nil
+  if entry and (not id or not entry.id) then return entry.kind end
 end
 
 function QuestRelay:ApplyNpcMarker(frame, kind)

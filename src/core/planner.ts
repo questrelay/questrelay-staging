@@ -47,19 +47,19 @@ import type {
 import { filterExclusiveGoals, formatMoney, standingFor, standingLabel, standingPoints } from "./guide";
 import { applyPlanningOverrides } from "./planningOverrides";
 import { normalizeProfessions } from "./professions";
-import { carriedQuestId, heldQuestStarter, missingQuestItems, openingBagItems, questLogReady, summonReagentCosts } from "./questInventory";
+import { carriedQuestId, missingQuestItems, openingBagItems, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
 import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
 import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, startingReputation } from "./reputationSources";
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
-import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes } from "./lootTiming";
+import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes } from "./flightRoutes";
 import { combineAuctionTrips } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
-import { canAcquireItem, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
+import { canAcquireItem, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
 import { prerequisiteOrders } from "./reputationPrerequisites";
 import { orderReputationQuests, type ReputationQuestStop } from "./reputationOrder";
 
@@ -102,6 +102,7 @@ interface PlannerState {
   /** Starting purse plus modeled quest payouts, less hand-in fees. */
   moneyCopper: number;
   bagItems: Map<number, number>;
+  wornExchangeItems: ReadonlySet<number>;
   unidentifiedLogEntries: number;
   /** Quests in the log whose objectives are all done: only the turn-in is left. */
   ready: Set<number>;
@@ -530,7 +531,7 @@ function earlyRewardsBeforeCappedFarm(guide: Guide, dataset: Dataset, index: Pla
       reward.amount > 0 && level < (campLevels.get(reward.faction) ?? 0))) continue;
     if (carried.has(quest.id) || deliveries.has(quest.id) || index.dungeonFor(quest) || quest.timeLimit ||
       quest.maxLevel != null || quest.minRepGate || quest.maxRepGate || quest.repObjectives?.length ||
-      quest.activeParent || quest.pickupWhileActive || quest.availableAfterStarting || quest.sourceItem || quest.itemOnAccept || quest.alternateStarterItems?.length || quest.requiredWrit ||
+      quest.activeParent || quest.pickupWhileActive || quest.availableAfterStarting || quest.sourceItem || quest.itemOnAccept || quest.alternateStarterItems?.length || quest.requiredWrit || quest.requiredContactItem ||
       quest.replacesStarterFor || quest.unavailableAfter || index.heldConflicts.has(quest.id) ||
       isClassQuest(quest) || isProfessionQuest(quest) || quest.requiredSpell || quest.rewardSpell ||
       index.hasQuestKillAwards(quest) || quest.rewardItems.some(item => index.questMaterials.has(item.id))) continue;
@@ -625,6 +626,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   // giver, and a quest whose objectives are all ticked only needs the turn-in.
   const inLog = new Set<number>();
   const ready = new Set<number>();
+  const openingStock = openingBagItems(character, dataset);
   const importedDeadlines = new Map<number, number>();
   const captured = Date.parse(character.updatedAt ?? "");
   const snapshotAge = Number.isFinite(captured) ? Math.max(0, (Date.now() - captured) / 1000) : 0;
@@ -642,7 +644,13 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     if (!id) continue;
     inLog.add(id);
     const quest = dataset.questById.get(id);
-    if (!quest?.turnInHelpers?.length && questLogReady(entry, quest)) {
+    // Older exports may lack a readiness flag. A complete bag snapshot can
+    // still establish an item-only hand-in, including its separate parcel.
+    const paid = entry.readyForTurnIn == null && character.bagItems != null && quest &&
+      !quest.routeRestriction && !quest.unresolvedRequirements?.length && !quest.liveTurnIn &&
+      quest.objectives.length > 0 && quest.objectives.every(o => o.type === "item" && o.target != null) &&
+      (!quest.requiredParcel || openingStock.has(quest.requiredParcel)) && !missingQuestItems(quest.objectives, openingStock).length;
+    if (!quest?.turnInHelpers?.length && (questLogReady(entry, quest) || paid)) {
       ready.add(id);
     }
   }
@@ -670,7 +678,8 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     inLog,
     importedDeadlines,
     initialHearthReadyMinutes: Math.max(0, (character.hearthCooldownSeconds ?? 0) - snapshotAge) / 60,
-    bagItems: openingBagItems(character, dataset),
+    bagItems: openingStock,
+    wornExchangeItems: new Set(character.equippedGear),
     moneyCopper: character.moneyCopper ?? 0,
     unidentifiedLogEntries: Math.max(0, (character.questLog?.length ?? 0) - inLog.size),
     ready,
@@ -1174,6 +1183,24 @@ function yieldToBrowser(): Promise<void> {
 }
 
 function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | "level" | "time"> & { level?: number; time?: number }): GuideStep {
+  const interaction = step.questId && (step.kind === "turnin" || step.kind === "accept") ? state.dataset.questById.get(step.questId) : undefined;
+  if (interaction && state.wornExchangeItems.size) {
+    const starter = step.sourceItem;
+    const pieces = step.kind === "turnin" ? wornTurnInItems(state, interaction) :
+      starter && state.wornExchangeItems.has(starter) && !state.bagItems.has(starter) ? [starter] : [];
+    if (pieces.length) {
+      const remaining = new Set(state.wornExchangeItems);
+      for (const id of pieces) {
+        const bagTarget = (state.bagItems.get(id) ?? 0) + 1;
+        addStep(state, { kind: "use", title: `Unequip ${state.dataset.items[id]?.name ?? interaction.name}`,
+          detail: "Make room in your bags and move the equipped item there for this quest.",
+          zone: step.zone, x: step.x, y: step.y, questId: interaction.id, questName: interaction.name, shoppingItem: { id, bagTarget } });
+        remaining.delete(id);
+        state.bagItems.set(id, bagTarget);
+      }
+      state.wornExchangeItems = remaining;
+    }
+  }
   const full: GuideStep = {
     id: `s${++state.stepId}`,
     zoneName: zoneName(state.dataset, step.zone),
@@ -1203,17 +1230,11 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
     }
   }
   const accepted = step.kind === "accept" && step.questId ? state.dataset.questById.get(step.questId) : undefined;
-  const provided = accepted?.itemOnAccept;
-  if (provided) {
-    receiveQuestItem(state.bagItems, provided, accepted?.sourceItem);
+  if (accepted && (accepted.itemOnAccept || step.sourceItem)) {
+    applyPickupItems(state.bagItems, accepted, step.sourceItem, state.index.itemCosts.get(accepted.id));
     refreshMaterialReadiness(state);
   }
   if (step.kind === "accept" && step.xp) addXp(state, step.xp, "mobs");
-  if (step.kind === "accept" && step.sourceItem && state.bagItems.has(step.sourceItem) &&
-      !state.index.itemCosts.get(step.questId!)?.has(step.sourceItem)) {
-    spendBagItem(state, step.sourceItem, 1);
-    refreshMaterialReadiness(state);
-  }
   return full;
 }
 
@@ -1920,11 +1941,19 @@ function canSpeakToNpc(state: PlannerState, id?: number | null): boolean {
   return faction == null || (state.reputation.get(faction) ?? 0) >= 0;
 }
 
+function carriedStarter(state: PlannerState, quest: Quest, level = state.level): number | undefined {
+  const usable = (id: number) => (state.bagItems.has(id) || state.wornExchangeItems.has(id)) &&
+    !questStarterProblem(state.dataset, quest.id, id, state.character, level, state.reputation);
+  if (quest.sourceItem && usable(quest.sourceItem)) return quest.sourceItem;
+  return quest.alternateStarterItems?.find(usable);
+}
+
 function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = state.position, level = state.level,
   mode = outdoorCombat(state), dungeon?: Dungeon): Location | null {
-  if (heldQuestStarter(quest, state.bagItems) && from.zone != null) {
+  if (carriedStarter(state, quest, level) && from.zone != null) {
     return { zone: from.zone, x: from.x ?? 50, y: from.y ?? 50 };
   }
+  if (quest.sourceItem && questStarterProblem(state.dataset, quest.id, quest.sourceItem, state.character, level, state.reputation)) return null;
   const starter = questStarterObjective(quest, state.bagItems, state.character);
   if (starter) {
     const scope = dungeon ? { dungeon, outdoor: outdoorCombat(state) } : undefined;
@@ -1956,12 +1985,21 @@ function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = stat
 
 function canPickUpQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon): boolean {
   if (quest.requiredWrit && !state.bagItems.has(quest.requiredWrit)) return false;
+  if (quest.requiredContactItem && !state.bagItems.has(quest.requiredContactItem)) return false;
   return state.inLog.has(quest.id) || !quest.sourceItem || plannedQuestStart(state, quest, state.position, level, mode, dungeon) != null;
 }
 
-function receiveQuestItem(stock: Map<number, number>, item: number, starter?: number | null): void {
-  const held = stock.get(item) ?? 0;
-  stock.set(item, item === starter ? Math.max(held, 1) : held + 1);
+function applyPickupItems(stock: Map<number, number>, quest: Quest, starter: number | null | undefined,
+  handInItems: ReadonlyMap<number, number> | undefined): void {
+  if (starter) {
+    const held = stock.get(starter) ?? 0;
+    // Using a starter retains that same copy when it must be returned or used as the supplied tool.
+    if (starter === quest.itemOnAccept || handInItems?.has(starter)) stock.set(starter, Math.max(1, held));
+    else if (held > 1) stock.set(starter, held - 1);
+    else stock.delete(starter);
+  }
+  const supplied = quest.itemOnAccept;
+  if (supplied && supplied !== starter) stock.set(supplied, (stock.get(supplied) ?? 0) + 1);
 }
 
 function bundleContents(bundle: NonNullable<Quest["suppliedBundle"]>) {
@@ -1997,17 +2035,36 @@ function openQuestBundle(state: PlannerState, quest: Quest): void {
   });
 }
 
+// Quest-issued equipment and the 64 Dungeon Set 2 exchanges explicitly ask
+// for the item back. Ordinary worn gear is never a general-purpose material.
+function wornTurnInItems(state: PlannerState, quest: Quest): number[] {
+  if (!state.wornExchangeItems.size) return [];
+  const parcel = quest.requiredParcel;
+  if (parcel && state.wornExchangeItems.has(parcel) && !state.bagItems.has(parcel)) return [parcel];
+  if (!(quest.id >= 8905 && quest.id <= 8920 || quest.id === 8926 || quest.id === 8927 ||
+    quest.id >= 8931 && quest.id <= 8944 || quest.id >= 8951 && quest.id <= 8959 || quest.id >= 8999 && quest.id <= 9014 ||
+    quest.id >= 9016 && quest.id <= 9022)) return [];
+  return quest.objectives.flatMap(o => o.type === "item" && o.target != null && o.target >= 16666 && o.target <= 16740 &&
+    state.wornExchangeItems.has(o.target) && (state.bagItems.get(o.target) ?? 0) < o.amount ? [o.target] : []);
+}
+
 function questWork(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon) {
   // Price a fresh pickup with the tool its giver will hand out. A player who
   // has already accepted and lost the tool must still reacquire it.
   const provided = quest.itemOnAccept;
-  const freshTool = provided && !state.inLog.has(quest.id) && (quest.suppliedBundle ||
+  const fresh = !state.inLog.has(quest.id);
+  const starter = fresh && (quest.sourceItem || quest.alternateStarterItems) ? carriedStarter(state, quest, level) ?? quest.sourceItem : undefined;
+  const costs = state.index.itemCosts.get(quest.id);
+  const keptStarter = starter && costs?.has(starter) && !state.bagItems.has(starter);
+  const freshTool = provided && fresh && (quest.suppliedBundle ||
     quest.objectives.some(o => (o.type === "item" && o.target === provided) || o.exchangeInput?.id === provided ||
       o.requiredTool === provided || o.actionItems?.includes(provided) || o.farmTool?.items.includes(provided)));
   let work: PlannedObjective[] | null;
-  if (freshTool || (quest.suppliedBundle && state.bagItems.has(quest.suppliedBundle.id))) {
+  const worn = wornTurnInItems(state, quest);
+  if (freshTool || keptStarter || worn.length || (quest.suppliedBundle && state.bagItems.has(quest.suppliedBundle.id))) {
     const stock = new Map(state.bagItems);
-    if (freshTool) receiveQuestItem(stock, provided!, quest.sourceItem);
+    for (const id of worn) stock.set(id, (stock.get(id) ?? 0) + 1);
+    if (freshTool || keptStarter) applyPickupItems(stock, quest, starter, costs);
     if (quest.suppliedBundle) unpackQuestBundle(stock, quest.suppliedBundle);
     work = state.index.workObjectives(quest, level, mode, dungeon, stock, state.done, state.reputation);
   } else {
@@ -2074,15 +2131,25 @@ function lootRespawnWaitMinutes(state: PlannerState, point: Location, kills: num
     return lootIdleMinutes(amount, expectedLootYield(point), false, chest.slots, chest.seconds, secondsPerPull);
   }
   const pocket = point.source === "pickpocket";
-  if (Math.max(kills, requiredKills) <= 1 || (!pocket && point.source !== "npc") || point.sourceId == null ||
+  if ((!pocket && point.source !== "npc") || point.sourceId == null ||
     point.instanceEntrance || (!pocket && state.index.dungeonAt(point))) return 0;
   const npc = state.dataset.npcs[point.sourceId];
   if (!npc) return 0;
+  const shared = sharedCampAt(state.dataset, point);
+  if (shared && !pocket) {
+    const alternatives = point.sharedLootNpcs ?? [];
+    const unitDrop = !point.skinningSkill && [point.sourceId, ...alternatives].every(id => dropsOneAtATime(item, id));
+    return sharedFarmDelay(shared, point.sourceId, alternatives, kills, secondsPerPull, postKillSeconds,
+      expectedLootYield(point), amount, unitDrop, requiredKills);
+  }
+  if (Math.max(kills, requiredKills) <= 1) return 0;
   const waypoint = npc.locations.find(loc => loc.zone === point.zone && loc.x === point.x && loc.y === point.y);
   const rare = npc.rank != null && npc.rank >= 2 && npc.rank <= 4;
   // A mapped pull establishes one opportunity. Credit additional simultaneous spawns
   // only where we have a local count. Several sightings can belong to the same patrol.
-  const slots = rare ? 1 : waypoint?.lootSpawns ?? 1;
+  const slots = rare ? 1 : shared ?
+    Math.max(1, Math.floor(shared.slots * shared.entries.filter(id => id === point.sourceId).length / shared.entries.length)) :
+    waypoint?.lootSpawns ?? 1;
   // Typical outdoor reference timers in the shipped catalog when this NPC has none.
   // Classic pockets refill in about ten minutes while the creature stays alive.
   // The first mob in a cleared wave is already dead during its Skinning cast.
@@ -2146,8 +2213,8 @@ function itemSourceHint(dataset: Dataset, point: Location | null): string | unde
     return [(name ? `Gather from ${name}` : "Gather from ground spawns") + pool, point.instruction].filter(Boolean).join(" · ");
   }
   if (point.source === "npc" && point.sourceId != null) {
-    const name = dataset.npcs[point.sourceId]?.name;
-    if (name) return point.skinningSkill ? `Skin ${name}` : `Loot from ${name}`;
+    const names = [point.sourceId, ...(point.sharedLootNpcs ?? [])].map(id => dataset.npcs[id]?.name).filter(Boolean);
+    if (names.length) return (point.skinningSkill ? "Skin " : "Loot from ") + names.join(" or ");
   }
 }
 
@@ -2314,7 +2381,10 @@ function addReputationRewards(state: PlannerState, rewards: Quest["reputationRew
 function refreshMaterialReadiness(state: PlannerState): void {
   for (const id of state.ready) {
     const costs = state.index.itemCosts.get(id);
-    if (costs && [...costs].some(([item, count]) => (state.bagItems.get(item) ?? 0) < count)) state.ready.delete(id);
+    if (!costs) continue;
+    const quest = state.dataset.questById.get(id);
+    const worn = quest ? wornTurnInItems(state, quest) : [];
+    if ([...costs].some(([item, count]) => (state.bagItems.get(item) ?? 0) + Number(worn.includes(item)) < count)) state.ready.delete(id);
   }
 }
 
@@ -2337,7 +2407,7 @@ function completeQuestRewards(state: PlannerState, quest: Quest, delivery?: Repe
   for (const objective of objectives) {
     if (objective.bagContainer && objective.target != null && (state.bagItems.get(objective.target) ?? 0) < objective.amount)
       opened.add(objective.bagContainer);
-    if (objective.exchangeInput) {
+    if (objective.exchangeInput && !(objective.pickLock && canPickChestLock(objective.pickLock.rank, state.bagItems, state.character))) {
       const held = objective.type === "item" && objective.target != null ? state.bagItems.get(objective.target) ?? 0 : 0;
       const missing = Math.max(0, objective.amount - held);
       spendBagItem(state, objective.exchangeInput.id, Math.ceil(objective.exchangeInput.perItem * missing));
@@ -2347,6 +2417,12 @@ function completeQuestRewards(state: PlannerState, quest: Quest, delivery?: Repe
     }
   }
   for (const container of opened) spendBagItem(state, container, 1);
+  const worn = wornTurnInItems(state, quest);
+  if (worn.length) {
+    const remaining = new Set(state.wornExchangeItems);
+    for (const id of worn) remaining.delete(id);
+    state.wornExchangeItems = remaining;
+  }
   const costs = state.index.itemCosts.get(quest.id);
   if (costs && state.bagItems.size) for (const [item, needed] of costs) spendBagItem(state, item, needed);
   for (const reward of quest.rewardItems) {
@@ -2424,12 +2500,16 @@ function farmInputLocations(state: PlannerState, quest: Quest, record: Repeatabl
 function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInputs = false, record = state.repSources.get(quest.id), summoning = false): boolean {
   if (quest.liveTurnIn) return false;
   if (quest.rewardMoney < -state.moneyCopper) return false;
-  if (quest.requiredParcel && state.inLog.has(quest.id) && !state.bagItems.has(quest.requiredParcel)) return false;
+  if (quest.requiredParcel && state.inLog.has(quest.id) && !state.bagItems.has(quest.requiredParcel) && !state.wornExchangeItems.has(quest.requiredParcel)) return false;
   // Offers and hand-ins require at least a Neutral reaction on both sides.
   // The actual contact can be neutral even when the faction paying the reward hates the player.
-  if (quest.end?.type === "npc" && !canSpeakToNpc(state, quest.end.id)) return false;
-  if (!state.inLog.has(quest.id) && !quest.sourceItem && !heldQuestStarter(quest, state.bagItems) &&
-    quest.start?.type === "npc" && !canSpeakToNpc(state, quest.start.id)) return false;
+  if (quest.requiredContactItem) {
+    if (!state.bagItems.has(quest.requiredContactItem)) return false;
+  } else {
+    if (quest.end?.type === "npc" && !canSpeakToNpc(state, quest.end.id)) return false;
+    if (!state.inLog.has(quest.id) && !quest.sourceItem && !carriedStarter(state, quest) &&
+      quest.start?.type === "npc" && !canSpeakToNpc(state, quest.start.id)) return false;
+  }
   if (!state.inLog.has(quest.id) && (state.index.unusableLogQuests.has(quest.id) || state.index.uncertainHistory.has(quest.id))) return false;
   if (!state.inLog.has(quest.id) && quest.requiredSkill && !state.character.professions.some(p =>
     p.id === quest.requiredSkill && p.skill >= (quest.requiredSkillValue || 1))) return false;
@@ -2487,7 +2567,7 @@ function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInpu
   }
   if (!deliveryLocation(state, record.end)) return false;
   if (state.ready.has(quest.id)) return true;
-  if (!state.inLog.has(quest.id) && !heldQuestStarter(quest, state.bagItems) && !deliveryLocation(state, record.start)) return false;
+  if (!state.inLog.has(quest.id) && !carriedStarter(state, quest) && !deliveryLocation(state, record.start)) return false;
   if (record.readyOnly && !record.requiredItems.length) return false;
   if (acquiringInputs && !canPickUpQuest(state, quest)) return false;
   return record.requiredItems.every(item => {
@@ -2522,7 +2602,7 @@ function isOutdoorReputationQuest(state: PlannerState, quest: Quest): boolean {
   if (!end || state.index.dungeonAt(end) || isInsideDungeon(dungeon, end, quest.end)) return false;
   if (state.ready.has(quest.id)) return true;
   // A head already in the player's bags or quest log has already left the raid.
-  if (heldQuestStarter(quest, state.bagItems) || (quest.sourceItem && state.inLog.has(quest.id))) {
+  if (carriedStarter(state, quest) || (quest.sourceItem && state.inLog.has(quest.id))) {
     const remaining = questWork(state, quest);
     if (remaining?.every(o => o.locations.length && o.locations.every(p => state.dataset.zoneById.has(p.zone) &&
       !state.prefs.excludedZones.includes(p.zone) && !state.index.dungeonAt(p)))) return true;
@@ -2629,7 +2709,7 @@ function withReputationPrerequisites(state: PlannerState, quest: Quest, finish: 
     return withReputationPrerequisites(state, parent, playWithParent, ancestors);
   }
   const replacements = state.index.starterReplacements.get(quest.id);
-  if (replacements && !heldQuestStarter(quest, state.bagItems) && !state.inLog.has(quest.id) && !state.done.has(quest.id)) {
+  if (replacements && !carriedStarter(state, quest) && !state.inLog.has(quest.id) && !state.done.has(quest.id)) {
     for (const replacement of replacements) {
       const trial = forkPlannerState(state);
       // A previously obtained quest-starting item may have expired or been discarded.
@@ -2775,6 +2855,7 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
   else for (const item of record.requiredItems) {
     if (item.id !== farm.item) count = Math.min(count, Math.floor((state.bagItems.get(item.id) ?? 0) / item.amount));
   }
+  if (quest.rewardMoney < 0) count = Math.min(count, Math.floor(state.moneyCopper / -quest.rewardMoney));
   if (count <= 0) return false;
   const held = state.bagItems.get(input.id) ?? 0;
   const missing = ready ? 0 : Math.max(0, input.amount * count - held);
@@ -2832,7 +2913,8 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
     work -= journeyMinutes(state, end, source) + journeyMinutes(state, source, end) + firstCollection;
     moveTo(state, source);
     state.minutes += firstCollection;
-    addStep(state, { kind: "collect", title: `${farm.cooldownSeconds ? "Zap giants and collect" : "Collect"} ${input.name} ×${input.amount}`,
+    const firstMissing = Math.min(missing, input.amount - held);
+    addStep(state, { kind: "collect", title: `${farm.cooldownSeconds ? "Zap giants and collect" : "Collect"} ${input.name} ×${firstMissing}`,
       detail: farm.instruction, zone: source.zone, x: source.x, y: source.y, questId: quest.id, questName: quest.name,
       objectiveIndex: objective.i, objectiveRefs: [{ questId: quest.id, index: objective.i, name: input.name }] });
   }
@@ -2846,6 +2928,7 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
   });
   completeQuestRewards(state, quest, record);
   if (count > 1) {
+    state.moneyCopper += (count - 1) * quest.rewardMoney;
     for (const item of record.requiredItems) spendBagItem(state, item.id, (count - 1) * item.amount);
     refreshMaterialReadiness(state);
     addReputationRewards(state, record.rewards.map(r => ({ ...r, amount: r.amount * (count - 1) })), farm.ceiling,
@@ -2865,7 +2948,7 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
   const xp = record.schedule === "once" ? Math.round(quest.xp * questXpFactor(state.level, quest.level)) : 0;
   if (record.schedule === "once") state.questCount++;
   addStep(state, {
-    kind: "reputation", title: `Turn in ${record.name}${count > 1 ? ` ×${count}` : ""}`,
+    kind: "reputation", deliveryCount: count, title: `Turn in ${record.name}${count > 1 ? ` ×${count}` : ""}`,
     questId: quest.id, questName: quest.name,
     detail: notes.join(" "), zone: end.zone, x: end.x, y: end.y, xp: xp || undefined,
     reputationFarm: { faction, gain: earned, seconds: (state.minutes - started) * 60 },
@@ -2993,7 +3076,7 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
     if (!reputationQuestAllowed(trial, quest, true, record)) continue;
     const end = deliveryLocation(trial, record.end)!;
     const before = trial.reputation.get(faction) ?? 0;
-    if (!trial.inLog.has(quest.id) && !trial.ready.has(quest.id) && (quest.sourceItem || heldQuestStarter(quest, trial.bagItems))) {
+    if (!trial.inLog.has(quest.id) && !trial.ready.has(quest.id) && (quest.sourceItem || carriedStarter(trial, quest))) {
       const start = plannedQuestStart(trial, quest);
       if (!start) continue;
       moveTo(trial, start);
@@ -3022,7 +3105,7 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
     }
     state.minutes += times * 1.2 + 0.5;
     addStep(state, {
-      kind: "reputation", title: `Turn in ${record.name}${times > 1 ? ` ×${times}` : ""}`,
+      kind: "reputation", deliveryCount: times, title: `Turn in ${record.name}${times > 1 ? ` ×${times}` : ""}`,
       questId: quest.id, questName: quest.name,
       detail: notes.join(" · "), zone: end.zone, x: end.x, y: end.y,
       ...npcFields(record.end),
@@ -3720,7 +3803,7 @@ function conflictsWithLog(state: PlannerState, quest: Quest): boolean {
     const target = quest.replacesStarterFor;
     const next = state.dataset.questById.get(target);
     if (!next?.sourceItem || !state.index.eligibleQuestIds.has(target) || state.done.has(target) || state.inLog.has(target) ||
-        heldQuestStarter(next, state.bagItems)) return true;
+        carriedStarter(state, next)) return true;
   }
   for (const other of state.index.exclusiveWith.get(quest.id) ?? []) {
     if (state.done.has(other) || state.index.uncertainHistory.has(other)) return true;
@@ -3787,7 +3870,8 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
   if (!deliveryLocation(state, q.end)) reasons.push("No mapped hand-in contact");
   if (q.rewardMoney < -state.moneyCopper) reasons.push("Insufficient money for the hand-in fee");
   if (q.requiredWrit && !state.bagItems.has(q.requiredWrit)) reasons.push("Required Craftsman's Writ is absent");
-  if (q.requiredParcel && held && !state.bagItems.has(q.requiredParcel)) reasons.push("Required courier item is absent from the bags");
+  if (q.requiredContactItem && !state.bagItems.has(q.requiredContactItem)) reasons.push("Missing the disguise required to speak to the quest contact");
+  if (q.requiredParcel && held && !state.bagItems.has(q.requiredParcel) && !state.wornExchangeItems.has(q.requiredParcel)) reasons.push("Required courier item is absent from the bags and equipment");
   if (!pickupPrerequisitesMet(state, q)) reasons.push("Prerequisite turn-ins missing");
   if (conflictsWithLog(state, q)) reasons.push("Closed by quest history, an active alternative or an owned starter");
   const repAllowed = reputationQuestAllowed(state, q);
@@ -3997,6 +4081,7 @@ function buildCandidates(state: PlannerState): Candidate[] {
   // is already done: a dungeon tag must not hide an outside turn-in, and a grey
   // quest still deserves the trip when the route is already at the NPC.
   const turnInIds = new Set<number>(state.pendingTurnIns);
+  const distantReady: Candidate[] = [];
   for (const id of state.ready) turnInIds.add(id);
   for (const questId of turnInIds) {
     if (done.has(questId)) continue;
@@ -4008,7 +4093,8 @@ function buildCandidates(state: PlannerState): Candidate[] {
     // A turn-in inside an instance can only happen during that dungeon's run.
     // The dungeon card handles it when selected; otherwise the player cannot get in.
     if (state.index.dungeonAt(end) || (dungeon && isInsideDungeon(dungeon, end, quest.end))) continue;
-    if (regionOf(end.zone) !== currentRegion && !quest.timeLimit) continue;
+    const distant = regionOf(end.zone) !== currentRegion && !quest.timeLimit;
+    if (distant && !state.ready.has(questId)) continue;
     if (!timedQuestFits(state, quest, true)) continue;
     const minutes = journeyMinutes(state, state.position, end) + 0.25;
     const questXp = quest.xp * questXpFactor(level, quest.level);
@@ -4018,10 +4104,12 @@ function buildCandidates(state: PlannerState): Candidate[] {
     const reputationGain = reputationGainFor(state, quest);
     if (reputationGain > 0) score *= 1 + Math.min(0.9, reputationGain / 200);
     if (quest.timeLimit) score = Infinity;
-    candidates.push({ kind: "turnin", quest, dungeon, score, xp: questXp, minutes, start: end, end });
+    (distant ? distantReady : candidates).push({ kind: "turnin", quest, dungeon, score, xp: questXp, minutes, start: end, end });
   }
 
-  return candidates.concat(dungeonCandidates(state, candidates.some(c => c.xp > 0)));
+  const available = candidates.concat(dungeonCandidates(state, candidates.some(c => c.xp > 0)));
+  // A completed quest in another region can still advance an otherwise exhausted route.
+  return available.length ? available : distantReady;
 }
 
 function dungeonCandidates(state: PlannerState, canEarnXpElsewhere: boolean): Candidate[] {
@@ -4257,13 +4345,14 @@ function questsOverlap(dataset: Dataset, a: PlannedObjective[], b: PlannedObject
 }
 
 function canBatchQuest(state: PlannerState, quest: Quest): boolean {
+  if (wornTurnInItems(state, quest).length) return false;
   if (quest.unavailableWhileActive || quest.unavailableSpells || quest.requiredSpell || (quest.rewardSpell && state.index.gateSpells.has(quest.rewardSpell))) return false;
   if (quest.rewardMoney < 0) return false;
   if (quest.orderedObjectives || quest.instantTurnIn || quest.pickupChoice || quest.turnInHelpers || quest.objectives.some(o => o.summonQuest || o.supplierQuest)) return false;
   if (state.repFactions.size && state.index.introductions.has(quest.id)) return false;
   // Price overlapping item requirements separately when a finite stack in
   // the bags could otherwise be allocated to two quests in this batch.
-  if (heldQuestStarter(quest, state.bagItems)) return false;
+  if (carriedStarter(state, quest)) return false;
   if (state.bagItems.size && quest.objectives.some(o => o.type === "item" && o.target != null && state.bagItems.has(o.target))) return false;
   // Shared camps pick a common raw drop location. Keep trade crafts on the
   // single-quest path so moving between pickups cannot override procurement.
@@ -4742,7 +4831,7 @@ function objectiveNpcFields(objective: QuestObjective): Pick<GuideStep, "npcId" 
 }
 
 function pickupFields(state: PlannerState, quest: Quest, location: Location, mode = outdoorCombat(state)) {
-  const held = heldQuestStarter(quest, state.bagItems);
+  const held = carriedStarter(state, quest);
   if (held) {
     const item = state.dataset.items[held]?.name ?? quest.name;
     return { title: `Accept: ${quest.name}`, detail: `Use ${item} in your bags to accept the quest`, sourceItem: held };
@@ -4804,7 +4893,8 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
   if (suppliers.some(s => !s || state.done.has(s.id) || !state.index.eligibleQuestIds.has(s.id))) return;
   const funded = new Map(state.bagItems);
   for (const { item, count } of supplies) funded.set(item, count);
-  if (quest.itemOnAccept && !state.inLog.has(quest.id)) receiveQuestItem(funded, quest.itemOnAccept, quest.sourceItem);
+  if (!state.inLog.has(quest.id)) applyPickupItems(funded, quest, carriedStarter(state, quest) ?? quest.sourceItem,
+    state.index.itemCosts.get(quest.id));
   const work = state.index.workObjectives(quest, state.level, dungeon ? "dungeon" : outdoorCombat(state), dungeon, funded, state.done, state.reputation);
   if (!work || (!missing.length && !work.some(o => o.summonQuest))) return;
   const trial = forkPlannerState(state);
@@ -5240,7 +5330,7 @@ function dungeonAcceptStops(state: PlannerState, dungeon: Dungeon, quests: Quest
     if (quest.instantTurnIn || state.inLog.has(quest.id) || state.ready.has(quest.id)) continue;
     const start = plannedQuestStart(state, quest, state.position, state.level, "dungeon", dungeon);
     if (!start) continue;
-    stops.push(heldQuestStarter(quest, state.bagItems) ? { quest, location: start, inside: false }
+    stops.push(carriedStarter(state, quest) ? { quest, location: start, inside: false }
       : dungeonStop(state, dungeon, quest, start, quest.start));
   }
   return stops;
@@ -5257,7 +5347,7 @@ function dungeonTurnInStops(state: PlannerState, dungeon: Dungeon, quests: Quest
 }
 
 function hasDungeonDeliveryConditions(state: PlannerState, quests: Quest[]): boolean {
-  return quests.some(q => q.rewardMoney < 0 || q.minRepGate || q.maxRepGate || q.repObjectives?.length || state.repSources.has(q.id) ||
+  return quests.some(q => q.rewardMoney < 0 || q.minRepGate || q.maxRepGate || q.repObjectives?.length || state.repSources.has(q.id) || wornTurnInItems(state, q).length ||
     state.index.heldConflicts.has(q.id) || (state.bagItems.size > 0 && state.index.itemCosts.has(q.id)));
 }
 

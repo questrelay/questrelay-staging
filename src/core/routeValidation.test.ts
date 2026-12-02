@@ -29,6 +29,12 @@ it("rejects a reordered Bloodsail chain, a missing pickup and a fight before its
   expect(replay([step(595, "kill", 1, { minCombatLevel: 49 })])).toMatch(/level/i);
 });
 
+it("checks the item use level on an accepted scroll separately from the quest level", () => {
+  const accept = step(95384, "accept", 1, { level: 34, sourceItem: 213127 });
+  expect(replay([accept], { level: 34, bagItems: { 213127: 1 } })).toMatch(/starter.*level/i);
+  expect(replay([{ ...accept, level: 35 }], { level: 35, bagItems: { 213127: 1 } })).toBeUndefined();
+});
+
 it("reserves unidentified and failed log slots, while allowing a carried late stage to be handed in", () => {
   const unknown = Array.from({ length: 39 }, () => ({ title: "Unknown quest" }));
   const failed = { questId: 452, title: "Pyrewood Ambush", failed: true };

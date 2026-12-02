@@ -4,20 +4,20 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 ## December 2 route replay
 
-The per-quest run exercised 60,864 scenarios and replayed 81,607 emitted steps across 4,770 quest IDs and 6,288 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,052 scenarios and replayed 81,489 emitted steps across 4,770 quest IDs and 6,280 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,729 |
-| Starting with the needed materials | 620 |
+| Starting at pickup with the required character eligibility | 3,732 |
+| Starting with the needed materials | 618 |
 | Starting with the quest already active | 19 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 193 |
-| No hand-in in the tested scenarios | 206 |
+| Starting with an explicit client-ready hand-in | 189 |
+| No hand-in in the tested scenarios | 209 |
 
-The 206 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
+The 209 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 48,360 steps covering 1,434 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 47,310 steps covering 1,430 distinct quests. It found zero violations of the checked rules.
 
 ## December 2 contact and fishing checks
 
@@ -67,6 +67,10 @@ For *The Manor, Ravenholdt*, rogues can ask Mathias Shaw in Stormwind or Shenthu
 
 ## Check a particular quest
 
+For quests started by an item, two Forever client builds agree on 280 item IDs, the quest each item opens and the level at which the player can use it. For example, the quest record for *Partial Mystical Notes* allows level 32, but reading the scroll requires level 35. A fresh route can collect the scroll from a Skullsplitter Mystic, read it and give that same copy to Dudd Fizzlescroll. A player who already holds the scroll can start the quest from their bags. The Classic server also checks whether the starter is needed for hand-in before removing it. [Matched client records](../src/core/questStarterLevels.json) · [Forever item tooltip](https://www.wowhead.com/forever/item=213127/partial-mystical-notes) · [Classic acceptance code](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Objects/Player.cpp#L12922)
+
+To reproduce that comparison, export the ItemSparse table for builds 1.60.1.70862 and 1.60.1.71091, then run `python scripts/quest-starter-levels.py EARLIER.csv LATER.csv`. The tool matches each item's `StartQuestID` against the shipped catalog and retains agreements on both quest and level. An item missing from the two client tables can still have separately recorded evidence. [Earlier client table](https://wago.tools/db2/ItemSparse?build=1.60.1.70862) · [Later client table](https://wago.tools/db2/ItemSparse?build=1.60.1.71091)
+
 - Search its ID in the [route replay results](quest-route-coverage.csv). Each eligible faction has a row. Read the assessment, the individual scenarios and any reason the candidate was withheld.
 - Look up its giver, collector and objective sources in the [quest evidence table](quest-evidence.csv). The [offer comparison](quest-offer-gates.csv) records source-specific prerequisites and availability conditions.
 - For quests with no upstream objective rows, the [text-objective review](quest-text-check.csv) records the work represented in Quest Relay or the evidence for a contact-only step. Named events, costs, missing recipients and supplied parcels can all affect a quest with zero raw counters.
@@ -83,6 +87,12 @@ For *The Manor, Ravenholdt*, rogues can ask Mathias Shaw in Stormwind or Shenthu
 The planner checks supplied items, trainer tools, hand-in fees, mutually exclusive chains, timers, and the outdoor work attached to dungeon quests. Taming, curing and resurrection now have distinct instructions. For quests with unverified work, the addon must report the quest ready before the planner can assume the work is complete. A known, accessible collector is still required.
 
 In *A Shred of Hope*, General Angerforge and Golem Lord Argelmach each drop a signed document. Both items display the same name. A synced bag distinguishes the two copies and the route retains the boss whose document is missing. The same ID check covers the two Bindings of the Windseeker and the four Nightmare fragments. For rescues, towers and ships that share an object name, the tracker follows the individual quest-log instruction. [Angerforge’s document](https://www.wowhead.com/forever/item=11464/marshal-windsors-lost-information) · [Argelmach’s document](https://www.wowhead.com/forever/item=11465/marshal-windsors-lost-information)
+
+Paid deliveries use the character’s money and the reward from each completed turn-in. Two deliveries of *Refuel for the Zapping* pay 42 silver, enough for the 30-silver ring upgrade. Both ring quests also need the Brilliant Gold Ring, a Silver Bar and a Moss Agate. A full bag snapshot takes precedence over an older quest-log completion flag. The same inventory check covers the camera and photograph for *The Super Snapper FX*. [Refuel for the Zapping](https://www.wowhead.com/forever/quest=7726/refuel-for-the-zapping) · [Gnome Improvement](https://www.wowhead.com/forever/quest=2948/gnome-improvement) · [The Super Snapper FX](https://www.wowhead.com/forever/quest=2944/the-super-snapper-fx)
+
+The 64 Dungeon Set upgrade quests can exchange armor the character is wearing. A synced equipment snapshot supplies the item ID. The guide asks the player to unequip each piece into their bags before handing it over and continues to require the other materials and payment. A worn quest item such as the Brilliant Gold Ring can also be returned, and a worn quest starter such as Noboru’s Cudgel can be used from the player’s bags. [An Earnest Proposition](https://www.wowhead.com/forever/quest=8920/an-earnest-proposition) · [Just Compensation](https://www.wowhead.com/forever/quest=8944/just-compensation) · [Noboru’s Cudgel](https://www.wowhead.com/forever/quest=1392/noboru-the-cudgel)
+
+Two Forever client builds agree on 280 item-to-quest starter links across this catalog. All 48 Craftsman’s Writs open in the player’s bags, and the collector takes the writ alongside the merchandise. The two Squirrel Tokens can open Monty’s quests if a character already owns them. Monty still offers those quests in the Deeprun Tram and supplies the flute or carton. The 18 Duskwood Nightmare Incursion documents retain their client identities and their existing Forever availability restriction. *Welcome!* names Dalia Windbreeze as the recipient of the Thendal Grove Gift Voucher, but no verified hand-in position is available. [Forever quest text for Welcome!](https://www.wowhead.com/forever/quest=92454/welcome) · [Deeprun Rat Roundup](https://www.wowhead.com/forever/quest=6661/deeprun-rat-roundup)
 
 ## Running the checks
 

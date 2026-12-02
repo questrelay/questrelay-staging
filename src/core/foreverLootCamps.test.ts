@@ -36,8 +36,12 @@ it("checks saved-guide pickups against starter sources and farming stops against
       }
       continue;
     }
-    const match = Object.entries(world.npcs).find(([, npc]) => npc.name === site.npc && npc.locations.some(p =>
-      p.zone === site.zone && p.x === site.x && p.y === site.y && (p.lootSpawns ?? 0) > 1));
+    const match = Object.entries(world.npcs).find(([, npc]) => npc.name === site.npc && npc.locations.some(p => {
+      if (p.zone !== site.zone || p.x !== site.x || p.y !== site.y) return false;
+      const camp = p.sharedCamp;
+      const expected = camp ? camp.slots * camp.entries.filter(id => id === npc.id).length / camp.entries.length : p.lootSpawns;
+      return (expected ?? 0) > 1;
+    }));
     expect(match, site.npc).toBeDefined();
     for (const id of site.quests) {
       const objectives = world.questById.get(id)!.objectives;

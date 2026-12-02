@@ -28,6 +28,18 @@ local function rows(name)
   for _, row in ipairs(QuestRelay:DungeonChecklist(name, c)) do byId[row.id] = row end
   return byId
 end
+do
+  c.race, c.side = 1, "Alliance"
+  local truman = assert(rows("Ruins of Lordaeron")[95250])
+  assert(truman.start.kind == "npc" and truman.start.id == 265701 and truman.start.inside)
+  assert(truman.finish.id == truman.start.id and truman.start.instruction:find("entrance", 1, true))
+  assert(table.concat(truman.instructions, " "):find("Head of the Baron", 1, true))
+  c.race, c.side = 6, "Horde"
+  local rexxie = assert(rows("City of Dalaran")[96987])
+  assert(rexxie.start.kind == "npc" and rexxie.start.id == 268743 and rexxie.start.inside)
+  assert(rexxie.finish.id == rexxie.start.id and rexxie.start.instruction:find("sewer entrance", 1, true))
+  assert(table.concat(rexxie.instructions, " "):find("Dalaran Tome", 1, true))
+end
 local u = rows("Uldaman")
 do
   local sample = QuestRelay.DungeonData.horde[2283] or QuestRelay.DungeonData.quests[2283]

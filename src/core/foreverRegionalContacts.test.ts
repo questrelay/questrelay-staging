@@ -1,6 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { loadDataset } from "./data";
+import { hasRace, loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
 import { applyPlanningOverrides } from "./planningOverrides";
@@ -74,7 +74,7 @@ it("retains a neutral druid trainer and selects an accessible trainer when the c
 });
 
 it("chooses a verified friendly contact for each shared offer on either faction", () => {
-  const shared = world.quests.filter(q => q.alternateOfferNpcs);
+  const shared = world.quests.filter(q => q.alternateOfferNpcs && hasRace(q, 1) && hasRace(q, 2));
   expect(shared).toHaveLength(15);
   for (const [race, side] of [[1, "A"], [2, "H"]] as const) {
     const catalog = applyPlanningOverrides(world, emptyCharacter(race, 1, 40));

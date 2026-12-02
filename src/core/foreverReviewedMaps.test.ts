@@ -40,7 +40,7 @@ it("exports the alchemy lab directions in a Warlock's Scholomance run", async ()
     const world = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [dungeon], repeatables: [], mobReputation: [] };
     const guide = await planRoute(world, {
       character: { name: "Tester", race: 1, class: 9, source: "addon", level: 60, xp: 0, zone: dungeon.entrance.zone!,
-        professions: [], questsDone: [...q.preAll, ...q.preAny], questLog: [{ questId: q.id, title: q.name }] },
+        professions: [], bagItems: { 18688: 1 }, questsDone: [...q.preAll, ...q.preAny], questLog: [{ questId: q.id, title: q.name }] },
       preferences: { ...defaultPreferences(60), dungeons: [2057], mandatoryDungeons: [2057] },
     });
     expect(decodeGuide(encodeGuide(guide)).steps.find(s => s.kind === "dungeon")?.detail).toMatch(/Imp in a Jar.*Scholomance alchemy lab/);

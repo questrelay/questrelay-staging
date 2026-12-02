@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "vite";
+import { catalogSides } from "./catalog-route-cases.mjs";
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
 const originalFetch = globalThis.fetch;
@@ -102,6 +103,7 @@ try {
     if (q.requiredSkill) flags.push("profession");
     if (q.requiredSpell || q.unavailableSpells?.length) flags.push("spell-gate");
     if (q.requiredWrit) flags.push("carried-writ");
+    if (q.requiredContactItem) flags.push("contact-disguise-" + q.requiredContactItem);
     if (q.requiredParcel) flags.push("supplied-courier-item-" + q.requiredParcel);
     if (q.minRepGate || q.maxRepGate || q.repObjectives?.length) flags.push("reputation-gate");
     if (q.timeLimit) flags.push("time-limit");
@@ -128,11 +130,14 @@ try {
     rows.push([q.id, side, q.name, contact(q, "start"), contact(q, "end"), flags.join("|"), lines.join(";") || "no-structured-objectives"]);
     covered.add(q.id);
   }
-  for (const [side, baseRace] of [["Alliance", 1], ["Horde", 2]]) {
-    const world = applyPlanningOverrides(catalog, emptyCharacter(baseRace, 1, 60));
-    for (const q of world.quests) {
-      const race = world.meta.races.find(r => r.faction === side && hasRace(q, r.id) && r.classes.some(cls => hasClass(q, cls)));
-      if (race) add(q, side, world, race.id);
+  const representatives = catalogSides(catalog, hasRace, hasClass, applyPlanningOverrides);
+  const worlds = new Map();
+  for (const [id, sides] of representatives) {
+    for (const { side, race, cls } of sides.values()) {
+      const key = race + "/" + cls;
+      if (!worlds.has(key)) worlds.set(key, applyPlanningOverrides(catalog, emptyCharacter(race, cls, 60)));
+      const world = worlds.get(key);
+      add(world.questById.get(id), side, world, race);
     }
   }
   for (const q of catalog.quests) if (!covered.has(q.id)) add(q, "none", catalog, 1);

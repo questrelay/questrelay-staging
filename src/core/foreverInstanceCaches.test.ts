@@ -91,3 +91,54 @@ it.each([9200, 9202])("does not send potion writ %i to the locked Gordok Tribute
   expect(points.some(p => p.source === "object" && p.sourceId === 179564)).toBe(false);
   expect(points.some(p => p.source === "npc")).toBe(true);
 });
+
+it.each([[92458, 1, 251961, 246020], [96984, 2, 251961, 246020], [96988, 2, 275997, 246664]])(
+  "routes quest %i into the City of Dalaran for dungeon loot", async (id, race, item, npc) => {
+    const q = world.questById.get(id)!;
+    const objective = q.objectives[0];
+    const dungeon = world.dungeonById.get(16544)!;
+    const source = world.items[item].sources.find(s => s.id === npc)!;
+    expect(world.npcs[npc].zone).toBe(dungeon.id);
+    expect(world.npcs[npc].locations.every(p => p.area === dungeon.id)).toBe(true);
+    expect(source.locations).toEqual([expect.objectContaining({ ...dungeon.entrance, area: dungeon.id, instanceEntrance: true })]);
+    expect(eligibleItemLocations(world, objective, 60, "group", q.level, race, [])).toEqual([]);
+    expect(eligibleItemLocations(world, objective, 40, "dungeon", q.level, race, [], { dungeon, outdoor: "group" })
+      .some(p => p.sourceId === npc)).toBe(true);
+    const steps = await run(id, dungeon.id, 35, { race, questLog: [{ questId: id, title: q.name }] });
+    const entry = steps.findIndex(s => s.kind === "dungeon");
+    expect(entry).toBeGreaterThanOrEqual(0);
+    expect(steps[entry].detail).toContain(npc === 246664 ? "Fragmented Sentries" : world.npcs[npc].name);
+    expect(steps.findIndex(s => s.kind === "turnin" && s.questId === id)).toBeGreaterThan(entry);
+    expect(steps.filter(s => s.questId === id && s.kind === "collect")).toHaveLength(0);
+  },
+);
+
+it("keeps Dalaran monster and gathering tasks inside the instance, while Modera meets the player outside", () => {
+  for (const id of [92456, 92457, 92489, 96986, 96987]) {
+    const q = world.questById.get(id)!;
+    for (const objective of q.objectives) {
+      expect(objective.instanceArea).toBe(16544);
+      expect(objective.locations.every(p => p.area === 16544)).toBe(true);
+    }
+  }
+  expect(world.questById.get(92457)!.end?.locations).toContainEqual(expect.objectContaining({ zone: 130 }));
+});
+
+it.each([[96403, 16919, 15, "Dwarven Heirlooms"], [95646, 16732, 32, "Highland Horror"]] as const)(
+  "collects quest %i materials inside its selected dungeon", async (id, area, level, target) => {
+    const q = world.questById.get(id)!;
+    const dungeon = world.dungeonById.get(area)!;
+    const objective = q.objectives[0];
+    expect(world.items[objective.target!].sources.some(s => s.locations?.some(p => p.area === (id === 96403 ? 28 : 11)))).toBe(true);
+    expect(eligibleItemLocations(world, objective, 60, "group", q.level, 1, [])).toEqual([]);
+    const candidates = eligibleItemLocations(world, objective, 60, "dungeon", q.level, 1, [], { dungeon, outdoor: "group" });
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.every(p => p.instanceEntrance && p.area === area)).toBe(true);
+    const steps = await run(q.id, dungeon.id, level, { race: 1, questLog: [{ questId: q.id, title: q.name }] });
+    expect(steps.find(s => s.kind === "dungeon")?.detail).toContain(target);
+    expect(steps.some(s => s.kind === "collect" && s.questId === q.id)).toBe(false);
+    const held = await run(q.id, dungeon.id, level, { race: 1, questLog: [{ questId: q.id, title: q.name }],
+      bagItems: { [objective.target!]: objective.amount }, zone: q.end!.zone!, x: q.end!.x!, y: q.end!.y! });
+    expect(held[0]).toMatchObject({ kind: "turnin", questId: q.id });
+  },
+);

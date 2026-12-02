@@ -1,6 +1,6 @@
 import { hasClass, hasRace, sameQuestCamp } from "./data";
 import { eligibleItemLocations } from "./combat";
-import { carriedQuestId, questLogReady } from "./questInventory";
+import { carriedQuestId, questLogReady, questStarterProblem } from "./questInventory";
 import type { PlannerQuestIndex } from "./plannerIndex";
 import type { CharacterProfile, Dataset, GuideStep, Quest } from "./types";
 
@@ -122,6 +122,10 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       !(held.has(q.id) && importedReady.has(q.id))) return problem("quest work requires confirmation from the client");
     if (s.kind === "accept" || ((inline || (s.kind === "turnin" && q.instantTurnIn)) && !held.has(q.id))) {
       if (held.has(q.id)) return problem("duplicate pickup");
+      if (s.sourceItem) {
+        const itemProblem = questStarterProblem(world, q.id, s.sourceItem, player, s.level);
+        if (itemProblem) return problem(itemProblem);
+      }
       const reason = pickup(q, s.level, inline);
       if (reason) return problem(reason);
       if (s.kind === "accept") {
@@ -133,7 +137,9 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       if (!inline && !q.instantTurnIn && !held.has(q.id)) return problem("hand-in of a quest missing from log");
       if (clock > (deadlines.get(q.id) ?? Infinity) + 1e-6) return problem("quest timer expired before hand-in");
       if (unmappedTravel.has(q.id)) return problem("timed hand-in requires travel of unknown duration");
-      copper += q.rewardMoney ?? 0;
+      const deliveriesDone = inline ? s.deliveryCount ?? 1 : 1;
+      if (!Number.isSafeInteger(deliveriesDone) || deliveriesDone < 1) return problem("invalid number of hand-ins");
+      copper += (q.rewardMoney ?? 0) * deliveriesDone;
       if (copper < 0) return problem("quest fee exceeds available money");
       held.delete(q.id);
       deadlines.delete(q.id);

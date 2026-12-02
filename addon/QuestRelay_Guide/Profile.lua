@@ -509,16 +509,19 @@ function QuestRelay:HearthCooldownSeconds()
   return math.max(0, math.ceil(start + duration - GetTime()))
 end
 
-function QuestRelay:EquippedTrinkets()
+local function equippedItems(first, last)
   if not GetInventoryItemID then return nil end
   local items = {}
-  for slot = 13, 14 do
+  for slot = first, last do
     local ok, item = pcall(GetInventoryItemID, "player", slot)
     if not ok then return nil end
     if type(item) == "number" and item > 0 then items[#items + 1] = item end
   end
   return items
 end
+
+function QuestRelay:EquippedTrinkets() return equippedItems(13, 14) end
+function QuestRelay:EquippedGear() return equippedItems(1, 19) end
 
 function QuestRelay:BuildProfile()
   local zoneName, x, y = self:PlayerPos()
@@ -556,6 +559,7 @@ function QuestRelay:BuildProfile()
     professions = self:Professions(),
     bagItems = bagsOk and bagItems or nil,
     equippedTrinkets = self:EquippedTrinkets(),
+    equippedGear = self:EquippedGear(),
     bagFreeSlots = bagFreeSlots,
     bagStackSizes = bagStackSizes,
     reputations = reputations,
@@ -617,6 +621,7 @@ function QuestRelay:ProfileJSON()
   end
   appendCounts("bagItems", profile.bagItems)
   if profile.equippedTrinkets then parts[#parts + 1] = '"equippedTrinkets":[' .. table.concat(profile.equippedTrinkets, ",") .. "]," end
+  if profile.equippedGear then parts[#parts + 1] = '"equippedGear":[' .. table.concat(profile.equippedGear, ",") .. "]," end
   appendCounts("bagStackSizes", profile.bagStackSizes)
   if profile.bagFreeSlots then parts[#parts + 1] = '"bagFreeSlots":' .. profile.bagFreeSlots .. "," end
   if profile.knownSpells then parts[#parts + 1] = '"knownSpells":[' .. table.concat(profile.knownSpells, ",") .. "]," end

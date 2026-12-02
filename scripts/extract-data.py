@@ -52,12 +52,15 @@ import reviewed_instance_caches
 import reviewed_creature_actions
 import reviewed_triggered_objects
 import reviewed_object_keys
+import reviewed_faction_contacts
+import reviewed_quest_starters
 import reviewed_text_objectives
 import reviewed_paladin
 import reviewed_pickpockets
 import reviewed_escorts
 import forever_chain_gates
 import forever_couriers
+import forever_client_starters
 import reviewed_prerequisites
 import reviewed_class_actions
 import negolash
@@ -816,6 +819,7 @@ def main() -> None:
 
     npc_rows = rows(con, "SELECT id, name, subname, min_level, max_level, rank, zone_id, faction_id, friendly_to, npc_flags FROM m_npc")
     npcs = {r["id"]: dict(r) for r in npc_rows}
+    reviewed_instance_objectives.correct_dalaran_spawns(npcs, spawns)
     if (guard := npcs.get(12474)) and guard["zone_id"] == 1637:
         if {p["zone"] for p in spawns.get(("npc", 12474), [])} == {331}:
             guard["zone_id"] = 331
@@ -846,6 +850,7 @@ def main() -> None:
     item_rows = rows(con, "SELECT id, name, item_level, required_level, class, subclass, start_quest FROM m_item")
     items = {r["id"]: dict(r) for r in item_rows}
     item_names = {r["id"]: r["name"] for r in item_rows}
+    forever_client_starters.add_missing_items(items, item_names)
     # Forever tooltips for these same IDs retain the recipes under updated names.
     item_names.update({3388: "Lesser Troll's Blood Elixir", 2454: "Elixir of Minor Strength",
                        7928: "Ornate Mithril Shoulders", 3825: "Elixir of Lesser Fortitude",
@@ -1117,6 +1122,7 @@ def main() -> None:
                 locs = spawns.get(("npc", src["id"]), [])
             else:
                 continue
+            locs = reviewed_instance_objectives.loot_locations(item_id, src, locs, instance_entrances)
             for entry in reviewed_local_loot.loot_locations(item_id, src, locs):
                 point = {**entry, "source": kind, "sourceId": src["id"], "chance": src["chance"]}
                 for flag in ("observedLoot", "documentedLoot", "randomLoot", "skinningSkill"):
@@ -1410,8 +1416,6 @@ def main() -> None:
         if provided and source_item == provided and source_item not in starter_items:
             source_item = None
         other_starters = [item for item in starter_items if item != source_item]
-        if str(r["name"]).startswith("Craftsman's Writ") and end and (not start or not start["locations"]):
-            start = end
         # Both donation texts explicitly say that the speaker accepts the silk.
         # https://www.wowhead.com/forever/quest=99192 /quest=99197
         if qid in (99192, 99197) and end is None and start and r["name"] == "A Donation of Silk":
@@ -1518,7 +1522,7 @@ def main() -> None:
                 }
             )
             apply_item_action(qid, objs[-1], spawns, encounter_entrances, item_locations)
-            if (not objs[-1].get("instruction") and locs and all(p.get("instanceEntrance") for p in locs)):
+            if (not objs[-1].get("instruction") and locs and all(p.get("instanceEntrance") and p.get("source") == "npc" for p in locs)):
                 encounters = dict.fromkeys(f"{npc_names[p['sourceId']]} inside {dungeon_names_by_area[p['area']]}" for p in locs)
                 objs[-1]["instruction"] = "Loot " + " or ".join(encounters) + ". The marker shows the instance entrance."
             if qid == 98071:
@@ -1699,6 +1703,9 @@ def main() -> None:
         reviewed_creature_actions.apply(q, r, spawns)
         reviewed_triggered_objects.apply(q, r, spawns)
         reviewed_object_keys.apply(q, r, spawns)
+        reviewed_faction_contacts.apply(q)
+        reviewed_quest_starters.apply(q, choose_entity, instance_entrances)
+        forever_client_starters.apply(q, r["source_item_id"], start_refs, item_names)
         reviewed_contact_approaches.apply_quest(q)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
@@ -2403,6 +2410,8 @@ def main() -> None:
             npc_out[str(nid)]["forcedPeace"] = peace[1]
         if n["faction_id"] in reputation_templates:
             npc_out[str(nid)]["reputationFaction"] = reputation_templates[n["faction_id"]]
+        elif nid in reviewed_faction_contacts.PORT_REPUTATION:
+            npc_out[str(nid)]["reputationFaction"] = reviewed_faction_contacts.PORT_REPUTATION[nid]
     # Object skill ranks from https://nether.wowhead.com/forever/tooltip/object/<id>.
     # Only confirmed gathering nodes are included. Some "Herbalism (1)" quest
     # plants, such as Serpentbloom, can be picked by anyone on the quest.
@@ -2418,6 +2427,26 @@ def main() -> None:
             alt = camp["alternative"]
             locations.append(alt)
             loot_alternatives[nid].append({k: v for k, v in alt.items() if k != "lootSpawns"})
+
+    # Reference spawn mixtures are local to corroborated Forever waypoints.
+    # Keep ordinary imported timers separate from this Classic camp estimate.
+    with (HERE / "forever-creature-camps.csv").open(encoding="utf-8", newline="") as source:
+        shared_by_npc = defaultdict(dict)
+        for row in csv.DictReader(source):
+            entries = [int(e) for e in row["entries"].split("|")]
+            seconds = float(row["seconds"])
+            if respawns.get(entries[0]) == seconds and respawns.get(int(row["npc"]), seconds) == seconds:
+                key = (int(row["zone"]), float(row["x"]), float(row["y"]))
+                shared_by_npc[int(row["npc"])][key] = {"slots": int(row["slots"]), "seconds": seconds, "entries": entries}
+        for nid, camps in shared_by_npc.items():
+            npc = npc_out.get(str(nid))
+            if not npc or npc.get("requiresSummon") or npc.get("eventControlledRespawn"):
+                continue
+            for i, point in enumerate(npc["locations"]):
+                camp = camps.get((point["zone"], point["x"], point["y"]))
+                if camp:
+                    local = {k: v for k, v in point.items() if k != "lootSpawns"}
+                    npc["locations"][i] = {**local, "sharedCamp": camp}
 
     # A respawn is usable only at the same catalog waypoint, with a timer
     # independently present in the Forever input. Other pins are left alone.
@@ -2465,6 +2494,7 @@ def main() -> None:
             if kind in ("npc", "pickpocket") and source_id in loot_alternatives:
                 entry["locations"] = entry["locations"] + loot_alternatives[source_id]
             entry["locations"] = reviewed_local_loot.loot_locations(iid, source, entry["locations"])
+            entry["locations"] = reviewed_instance_objectives.loot_locations(iid, source, entry["locations"], instance_entrances)
             if kind == "vendor" and (iid, source_id) in limited_stock:
                 entry["maxCount"] = limited_stock[(iid, source_id)]
             exported_sources.append(entry)

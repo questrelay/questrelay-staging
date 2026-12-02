@@ -14,7 +14,7 @@ TABLES = ("creature", "gameobject", "reference", "fishing", "skinning", "pickpoc
 def required_items(quests, repeatables):
     ids = set()
     for q in quests:
-        ids.update(q.get(k) for k in ("sourceItem", "itemOnAccept", "requiredParcel", "requiredWrit"))
+        ids.update(q.get(k) for k in ("sourceItem", "itemOnAccept", "requiredParcel", "requiredWrit", "requiredContactItem"))
         ids.update(q.get("alternateStarterItems", []))
         starter = q.get("start") or {}
         if starter.get("type") == "item":

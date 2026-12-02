@@ -1,11 +1,17 @@
-import { grayMobLevel, raceInfo, raceMaskIncludes } from "./data";
+import { grayMobLevel, raceInfo, raceMaskIncludes, zoneDistance } from "./data";
 import { ENGINEERING_SUMMONS } from "./foreverData";
 import { canGather } from "./professions";
+import { sharedCampAt } from "./lootTiming";
 import type { CharacterProfile, Dataset, Dungeon, ItemSource, Location, ProfessionState, Quest, QuestObjective, ReputationState } from "./types";
 
 type LootCharacter = Pick<CharacterProfile, "class" | "knownSpells" | "checkedSpells">;
 export function canPickPocket(character?: LootCharacter): boolean {
   return character?.class === 4 && (!character.checkedSpells?.includes(921) || !!character.knownSpells?.includes(921));
+}
+
+export function canPickChestLock(rank: number, stock?: ReadonlyMap<number, number>, character?: Pick<CharacterProfile, "class" | "professions">): boolean {
+  // Forever's SpellTotems row for Pick Lock (1804) requires Thieves' Tools.
+  return character?.class === 4 && !!stock?.has(5060) && canGather(character.professions, 633, rank);
 }
 
 export type CombatMode = "solo" | "group" | "dungeon";
@@ -117,8 +123,7 @@ export function questStarterObjective(quest: Quest, stock?: ReadonlyMap<number, 
   if (itemId == null || (start.type !== "item" && !start.locations.some(point => point.source))) return null;
   if (start.chestKey) {
     const lock = start.chestKey;
-    // Forever's SpellTotems row for Pick Lock (1804) requires Thieves' Tools.
-    const canOpen = stock?.has(lock.item) || (character?.class === 4 && stock?.has(5060) && canGather(character.professions, 633, lock.pickRank));
+    const canOpen = stock?.has(lock.item) || canPickChestLock(lock.pickRank, stock, character);
     return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null,
       locations: canOpen ? start.locations : lock.locations, itemAction: start.instruction };
   }
@@ -194,9 +199,14 @@ function canSkin(rank: number | undefined, professions?: readonly ProfessionStat
  * that are farther away but have a much better yield. */
 export function eligibleItemLocations(dataset: Dataset, objective: QuestObjective, playerLevel: number, mode: CombatMode, questLevel: number, race: number,
   excludedZones: readonly number[], scope?: DungeonCombatScope, reputations?: readonly ReputationState[], professions?: readonly ProfessionState[], character?: LootCharacter): Location[] {
+  // Some item and creature IDs are reused outside the instance named in the
+  // quest. Their catalog records are still valid for other objectives.
+  const requiredDungeon = objective.instanceArea != null ? scope?.dungeon : undefined;
+  if (objective.instanceArea != null && (!requiredDungeon || !dungeonContainsArea(requiredDungeon, objective.instanceArea))) return [];
   const item = objective.itemAction || objective.target == null ? undefined : dataset.items[objective.target];
   const sources = item?.sources ?? [];
   function eligible(point: Location, source?: ItemSource): boolean {
+    if (requiredDungeon && !dungeonContainsArea(requiredDungeon, point.area ?? point.zone)) return false;
     if (!source && item?.objectLootScope && point.source === "object") {
       const current = sources.find(s => s.type === "object" && s.id === point.sourceId);
       if (!current?.locations?.some(p => p.zone === point.zone &&
@@ -215,6 +225,15 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
     const scriptedEncounter = point.source === "fight" || ((point.source === "npc" || point.source === "object") &&
       !!(objective.summonQuest || objective.itemAction) &&
       objective.locations.some(p => p.sourceId === point.sourceId && p.zone === point.zone && p.x === point.x && p.y === point.y));
+    if (point.source === "npc" && !scriptedEncounter) {
+      const camp = sharedCampAt(dataset, point);
+      if (camp) {
+        const share = camp.entries.filter(id => id === point.sourceId).length / camp.entries.length;
+        const yieldPerKill = point.chance || source?.chance || 0.35;
+        if (objective.amount > Math.max(1, camp.slots * share) * yieldPerKill &&
+          camp.entries.some(id => !canLootNpc(dataset, id, playerLevel, at, questLevel, race, reputations))) return false;
+      }
+    }
     return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill, character);
   }
   // An older objective pin can omit a profession restriction carried by its
@@ -255,6 +274,26 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
   // An unavailable verified source does not corroborate an unrated NPC or
   // random chest. A quest-specific interaction can use an NPC without a drop.
   const uncertain = (p: Location) => !objective.itemAction && (p.source === "npc" || p.randomLoot) && !hasLootEvidence(p);
-  if (shortlist.some(uncertain)) return shortlist.filter(p => !uncertain(p));
-  return !sources.length && shortlist.length === objective.locations.length ? objective.locations : shortlist;
+  const candidates = shortlist.some(uncertain) ? shortlist.filter(p => !uncertain(p)) :
+    !sources.length && shortlist.length === objective.locations.length ? objective.locations : shortlist;
+  if (!item || objective.itemAction || !candidates.some(p => p.source === "npc" && sharedCampAt(dataset, p))) return candidates;
+  const candidatesByNpc = new Map<number, Location[]>();
+  for (const point of candidates) {
+    if (point.source !== "npc" || point.sourceId == null || (point.chance ?? 0) <= 0) continue;
+    const other = candidatesByNpc.get(point.sourceId);
+    if (other) other.push(point);
+    else candidatesByNpc.set(point.sourceId, [point]);
+  }
+  return candidates.map(point => {
+    const camp = point.source === "npc" && sharedCampAt(dataset, point);
+    const yieldPerKill = point.chance ?? 0;
+    if (!camp || yieldPerKill <= 0) return point;
+    // The mixture proves these creatures occur at this camp. Only credit
+    // candidates that passed this objective's class, skill and combat checks.
+    const alternatives = [...new Set(camp.entries)].filter(id => id !== point.sourceId &&
+      candidatesByNpc.get(id)?.some(p => p.zone === point.zone && (p.area ?? p.zone) === (point.area ?? point.zone) &&
+        p.skinningSkill === point.skinningSkill && (p.chance ?? 0) >= yieldPerKill &&
+        zoneDistance(dataset, p.zone, point, p) <= 175));
+    return alternatives.length ? { ...point, sharedLootNpcs: alternatives } : point;
+  });
 }

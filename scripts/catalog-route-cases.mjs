@@ -1,3 +1,5 @@
+import starterLevels from "../src/core/questStarterLevels.json" with { type: "json" };
+
 // Controlled snapshots test one quest without competing leveling work. Keep the actual
 // NPCs, terrain, vendors and dungeon assignments. Parent and supplier quests remain available.
 function questScope(data, quest) {
@@ -16,14 +18,22 @@ function questScope(data, quest) {
     repeatables: data.repeatables.filter(r => relatives.has(r.id)), mobReputation: [] };
 }
 
-function eligibleSides(data, q, hasRace, hasClass) {
-  const sides = new Map();
+// A shared offer can be usable by a particular class on the other faction, e.g. a disguised rogue.
+export function catalogSides(data, hasRace, hasClass, applyOverrides, onlyIds) {
+  const representatives = new Map();
   for (const race of data.meta.races) {
-    if (!hasRace(q, race.id) || sides.has(race.faction)) continue;
-    const cls = race.classes.find(id => hasClass(q, id));
-    if (cls) sides.set(race.faction, { race: race.id, cls, side: race.faction });
+    for (const cls of race.classes) {
+      const world = applyOverrides(data, { race: race.id, class: cls });
+      for (const q of world.quests) {
+        if (onlyIds && !onlyIds.has(q.id)) continue;
+        if (!hasRace(q, race.id) || !hasClass(q, cls)) continue;
+        if (!representatives.has(q.id)) representatives.set(q.id, new Map());
+        const sides = representatives.get(q.id);
+        if (!sides.has(race.faction)) sides.set(race.faction, { race: race.id, cls, side: race.faction });
+      }
+    }
   }
-  return [...sides.values()];
+  return representatives;
 }
 
 function suggestedStandings(data, quest, record) {
@@ -43,10 +53,11 @@ function suggestedStandings(data, quest, record) {
 }
 
 export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) {
+  const representatives = catalogSides(data, hasRace, hasClass, applyOverrides, onlyIds);
   for (const original of data.quests) {
     if (onlyIds && !onlyIds.has(original.id)) continue;
     const catalog = questScope(data, original);
-    const sides = eligibleSides(data, original, hasRace, hasClass);
+    const sides = [...(representatives.get(original.id)?.values() ?? [])];
     if (!sides.length) throw new Error(`No playable race/class found for quest ${original.id}`);
     for (const {race, cls, side} of sides) {
       const quest = applyOverrides(catalog, { race, class: cls }).questById.get(original.id);
@@ -91,8 +102,16 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
       for (const input of record?.requiredItems ?? []) bagItems[input.id] = Math.max(input.amount, bagItems[input.id] ?? 0);
       if (quest.sourceItem) bagItems[quest.sourceItem] = Math.max(1, bagItems[quest.sourceItem] ?? 0);
       if (quest.requiredWrit) bagItems[quest.requiredWrit] = 1;
+      if (quest.requiredContactItem) bagItems[quest.requiredContactItem] = 1;
       if (quest.requiredParcel) bagItems[quest.requiredParcel] = Math.max(1, bagItems[quest.requiredParcel] ?? 0);
       if (quest.instantTurnIn || Object.keys(bagItems).length) yield { ...context, probe: "stocked", profile: { ...profile, bagItems } };
+      const starter = [quest.sourceItem, ...(quest.alternateStarterItems ?? [])].find(id =>
+        id && (starterLevels[id]?.[1] ?? catalog.items[id]?.requiredLevel ?? 0) > quest.minLevel);
+      if (starter) {
+        const required = starterLevels[starter]?.[1] ?? catalog.items[starter].requiredLevel;
+        yield { ...context, probe: "below starter level", start: required - 1, target: required,
+          profile: { ...profile, bagItems: { ...bagItems, [starter]: 1 } } };
+      }
       const instanceMin = catalog.dungeons.filter(d => d.quests.includes(quest.id)).map(d => d.levelMin);
       const parent = data.questById.get(quest.activeParent);
       const encounter = parent && (parent.turnInHelpers?.includes(quest.id) ||

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "vite";
 import { catalogCases } from "./catalog-route-cases.mjs";
+import starterLevels from "../src/core/questStarterLevels.json" with { type: "json" };
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
 const originalFetch = globalThis.fetch;
@@ -137,6 +138,23 @@ try {
       if (card.questRewards?.length && JSON.stringify(card.questRewards.map(r => r.id)) !==
         JSON.stringify((addonStep.questRewards ?? []).map(r => r.id))) report("addon export changed the dungeon quest list");
       if (card.minCombatLevel > card.level) report("combat scheduled below its minimum level");
+      if (card.kind === "accept" && card.sourceItem) {
+        const starter = starterLevels[card.sourceItem];
+        const required = starter?.[1] ?? world.items[card.sourceItem]?.requiredLevel ?? 0;
+        if (card.level < required) report("used a quest-starting item below its required level");
+        if (starter && starter[0] !== card.questId) report("used an item that starts another quest");
+        const restrictions = starter?.[2];
+        if (restrictions?.races && !restrictions.races.includes(race)) report("race cannot use this quest starter");
+        if (restrictions?.classes && !(restrictions.classes & (1 << (cls - 1)))) report("class cannot use this quest starter");
+        if (restrictions?.skill) {
+          const [skill, rank] = restrictions.skill;
+          if (!character.professions.some(p => p.id === skill && p.skill >= rank)) report("insufficient profession rank for quest starter");
+        }
+        if (standing && restrictions?.standing) {
+          const [faction, minimum] = restrictions.standing;
+          if (!uncertainAwards.has(faction) && (standing.get(faction) ?? -Infinity) < minimum) report("insufficient standing for quest starter");
+        }
+      }
       if (!Number.isFinite(card.time) || card.time + 1e-6 < (guide.steps[i - 1]?.time ?? 0)) report("invalid elapsed time");
       for (const reward of card.questRewards ?? []) {
         const quest = world.questById.get(reward.id);
@@ -189,7 +207,9 @@ try {
         if (held.size + unknownSlots > 40) report("quest log exceeds 40");
       }
       if (card.kind === "turnin" || inline) {
-        copper += q.rewardMoney ?? 0;
+        const count = inline ? card.deliveryCount ?? 1 : 1;
+        if (!Number.isSafeInteger(count) || count < 1) report("invalid delivery count");
+        copper += (q.rewardMoney ?? 0) * count;
         if (copper < 0) report("quest hand-in fees exceed available quest income and starting money");
         if (!inline && !q.instantTurnIn && !held.has(q.id)) report("hand-in before acceptance");
         if (card.time > (deadlines.get(q.id) ?? Infinity) + 1e-6) report("timed quest expired");

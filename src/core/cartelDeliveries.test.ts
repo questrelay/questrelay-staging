@@ -60,6 +60,23 @@ it("turns in Zorbin's introductory quest once to unlock repeated deliveries and 
   expect(steps[0].detail).toMatch(/Deliver/);
 });
 
+it("uses both 21-silver payouts for a 30-silver hand-in and collects only the outstanding elemental cores", async () => {
+  const quest = world.questById.get(7726)!;
+  const fee = world.questById.get(2950)!;
+  const item = world.repeatables.find(r => r.id === 7726)!.requiredItems[0].id;
+  const profile = { moneyCopper: 0, questsDone: [...quest.preAny, ...fee.preAny], bagItems: { [item]: 4, 9362: 1, 2842: 1, 1206: 1 },
+    questLog: [{ questId: fee.id, title: fee.name, readyForTurnIn: true }], reputations: [
+      { id: 369, name: "Gadgetzan", standing: 7, min: 21000, max: 42000, value: 41950 },
+      { id: 76, name: "Orgrimmar", standing: 7, min: 21000, max: 42000, value: 41990 },
+    ] };
+  const guide = await route(7726, 41950, profile, { reputationGoals: [
+    { factionId: 369, target: "exalted" }, { factionId: 76, target: "exalted" },
+  ] }, [fee.id]);
+  expect(guide.steps.find(s => s.questId === 7726 && s.kind === "collect")?.title).toMatch(/×2$/);
+  expect(guide.steps.find(s => s.questId === 7726 && s.kind === "reputation")?.deliveryCount).toBe(2);
+  expect(guide.steps.some(s => s.questId === fee.id && s.kind === "turnin")).toBe(true);
+});
+
 it("requires a selected North run for Free Knot and prices a missing key above a carried key", async () => {
   for (const dungeons of [[], [10023]]) {
     const guide = await route(7429, 41850, { bagItems: { 18250: 1 } }, { dungeons });

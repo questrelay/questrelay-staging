@@ -85,6 +85,10 @@ export interface Location {
   count?: number;
   /** Attributable outdoor spawn slots near this NPC waypoint. Raw sighting counts can include patrol positions. */
   lootSpawns?: number;
+  /** Ordinary physical slots in a matched Classic camp. One entry is rolled per slot, including repeated tickets. */
+  sharedCamp?: { slots: number; seconds: number; entries: number[] };
+  /** Other occupants at the same camp eligible for this particular item at an equal or better known yield. */
+  sharedLootNpcs?: number[];
   /** Reachable single-use chests, capped by shared spawn pools, and their matched outdoor respawn timer. */
   chestRespawn?: { slots: number; seconds: number; pooled?: boolean };
   source?: string;
@@ -151,6 +155,8 @@ export interface QuestObjective {
   requiresNonGrey?: boolean;
   /** Action wording for a specific conversation or object interaction. */
   actionTitle?: string;
+  /** A documented Pick Lock alternative to collecting an exchange key. */
+  pickLock?: { rank: number; action: string };
   /** The remaining source sequence cannot be simulated. Accept inventory or actual quest-log credit. */
   manualAction?: string;
   /** This action needs one of these tools in the bags. */
@@ -367,6 +373,8 @@ export interface Quest {
   replacesStarterFor?: number;
   /** A specific Craftsman's Writ required with the merchandise at turn-in. */
   requiredWrit?: number;
+  /** A reusable disguise needed to talk to the giver and recipient. */
+  requiredContactItem?: number;
   objectivesText: string | null;
   reputationRewards: ReputationReward[];
   minRepGate?: ReputationGate;
@@ -595,6 +603,8 @@ export interface CharacterProfile {
   bagItems?: Record<number, number>;
   /** The two worn trinket slots are independent of the consumable bag inventory. */
   equippedTrinkets?: number[];
+  /** IDs in worn equipment slots, kept separate from carried stacks. */
+  equippedGear?: number[];
   /** Free general-purpose slots across the backpack and equipped bags. */
   bagFreeSlots?: number;
   /** Known stack limits by carried item ID. */
@@ -691,6 +701,8 @@ export interface GuideStep {
   killGroups?: { repPerKill: number; npcIds: number[] }[];
   /** Primary reputation and on-site time of this farm, for comparing leveling alternatives. */
   reputationFarm?: { faction: number; gain: number; seconds: number };
+  /** Number of quest hand-ins represented by a single delivery card. */
+  deliveryCount?: number;
   /** Exported camp spawn positions, related factions and local alternative estimate. */
   farmInfo?: string;
   /** Absolute standing that completes this farm step in game. */

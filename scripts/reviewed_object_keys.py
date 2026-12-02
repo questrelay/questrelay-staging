@@ -54,6 +54,11 @@ def apply(quest, row, spawns):
                 mounds = (3685,) if eggs else (177464, 178804)
                 obj.update(itemAction="Dig up Silithid Eggs" if eggs else "Gather Plagueland Termites from mounds",
                            locations=[p for p in obj["locations"] if p.get("source") == "object" and p.get("sourceId") in mounds])
+    elif qid == 498:
+        for target, name in ((1721, "Drull"), (1722, "Tog'thar")):
+            objectives[target]["pickLock"] = {"rank": 100, "action": f"Pick the lock on {name}'s shackles"}
+    elif qid == 1182:
+        objectives[5852]["pickLock"] = {"rank": 160, "action": "Pick Cozzle's Footlocker for the Fuel Regulator Blueprints"}
     elif qid in (717, 793):
         assert row["source_item_id"] == 4640
         quest["itemOnAccept"] = 4640

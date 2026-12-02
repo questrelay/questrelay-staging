@@ -63,7 +63,8 @@ it.each([false, true])("distracts Jarven before swapping the barrel even with a 
   const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [],
     repeatables: [], mobReputation: [], children: new Map() };
   const character = { ...emptyCharacter(3, 1, 6), zone: 1, x: 47.6, y: 52.7,
-    bagItems: { 2686: 1 }, questLog: alreadyReady ? [{ questId: 310, title: "Bitter Rivals", readyForTurnIn: true }] : [] };
+    bagItems: alreadyReady ? { 2686: 1, 2548: 1 } : { 2686: 1 } as Record<number, number>,
+    questLog: alreadyReady ? [{ questId: 310, title: "Bitter Rivals", readyForTurnIn: true }] : [] };
   const route = await planRoute(data, { character, preferences: defaultPreferences(7) });
   expect(route.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([403, 308, 310]);
   expect(route.steps.find(s => s.kind === "turnin" && s.questId === 310)?.detail).toContain("while Jarven is away");

@@ -54,6 +54,22 @@ it("includes the Safe Combination procedure for Rig Wars in the dungeon run", as
   expect(steps.find(s => s.kind === "dungeon")?.detail).toMatch(/Thermaplugg.*Combination.*safe.*Rig Blueprints/i);
 });
 
+it("uses a trained rogue's tools on Cozzle's Footlocker", async () => {
+  const field = async (skill: number) => (await route(1182, 2, 42, { class: 4, bagItems: { 5060: 1 },
+    professions: [{ id: 633, name: "Lockpicking", skill, max: 225 }] })).filter(s => s.questId === 1182);
+  expect((await field(160)).map(s => s.title)).toContain("Pick Cozzle's Footlocker for the Fuel Regulator Blueprints");
+  expect((await field(159)).some(s => /Collect Cozzle's Key/.test(s.title))).toBe(true);
+});
+
+it("hands in the eight collected dragon eggs without requiring another visit to the Rookery", async () => {
+  const carried = { questLog: [{ questId: 4735, title: "Egg Collection" }], bagItems: { 12241: 8, 12287: 1 } };
+  const steps = await route(4735, 1, 59, carried);
+  expect(steps.some(s => s.questId === 4735 && s.kind === "turnin")).toBe(true);
+  expect(steps.some(s => s.kind === "dungeon")).toBe(false);
+  const noDevice = await route(4735, 1, 59, { ...carried, bagItems: { 12241: 8 } });
+  expect(noDevice.some(s => s.questId === 4735 && s.kind === "turnin")).toBe(false);
+});
+
 it("requires the issued tools at both factions' termite mounds and excludes the imported undead sightings", () => {
   for (const id of [5901, 5903]) {
     const q = world.questById.get(id)!;

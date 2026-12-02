@@ -1,0 +1,32 @@
+# Quest contact verification
+
+The audit applies the same character-specific contact overrides as the planner and checks each eligible quest's giver and recipient. It covers all 4,770 quests and the 56 supported race/class combinations. Run `node scripts/audit-quest-factions.mjs` from the repository root. Supplying `--sqlite=path/to/forever.sqlite` also checks reactions available only in the source database.
+
+The December 2 replay checked 140,353 eligible quest/profile combinations, 252,645 conversations and 11,240 item starts. Before the fixes, 16 distinct conversations across 12 quests passed the race and class filters for characters on the opposite side of the NPC. Other requirements could still withhold a quest from a specific route. The three remaining opposite-side entries are the scripted Tirion hand-in and the disguised rogue's two conversations with Lomar. The audit fails on any new unexplained opposite-side contact.
+
+## Corrected access
+
+- **Speak with Un'thuwa** is available to orc, undead and troll mages. Either Thurston Xane or Uthel'nay can offer it. The original zero race mask allowed Alliance mages to travel to Sen'jin Village. [Forever quest](https://www.wowhead.com/forever/quest=1883/speak-with-unthuwa)
+- **Grant's Shield, Silvia's Sword, Ira's Dagger and Merrick's Bow** all start from physical items. The Forever quest relations name Sirra Von'Indi in Darkshire as the only recipient. She serves the Alliance. The four items remain available to eligible Alliance classes. [The Valor Family](https://www.wowhead.com/forever/quest=96139/the-valor-family)
+- **A Quick Craft** goes to Rotgath Stonebeard at the Great Forge and follows the Alliance branch. **Sisters In Duty** opens after **Eyes of the Sentinels** in Darnassus. **Skin Careful, Skin Sharp** goes to Krak, the Horde armorer in Brackenwall. [A Quick Craft](https://www.wowhead.com/forever/quest=95818/a-quick-craft), [Sisters In Duty player reports](https://www.wowhead.com/forever/quest=98096/sisters-in-duty), [Skin Careful, Skin Sharp](https://www.wowhead.com/forever/quest=98192/skin-careful-skin-sharp)
+- **Ground to Keep** is an ordinary Alliance quest. A Horde rogue can use the Syndicate Uniform to talk to Groundskeeper Lomar at pickup and again after fighting. Several players describe being unable to turn in a shared copy after returning the uniform. The planner checks the actual item, including on resumed guides. [Ground to Keep player reports](https://www.wowhead.com/forever/quest=92867/ground-to-keep), [Master of Disguise](https://www.wowhead.com/forever/quest=96784/master-of-disguise)
+- **In Dreams** retains the escort and post-fight hand-in for both factions. At the tower, Lord Tirion becomes available through the escort event. His ordinary reaction label would incorrectly exclude Horde players. [In Dreams](https://www.wowhead.com/forever/quest=5944/in-dreams)
+- **Repelling Invaders** and **Clear the Forest!** start from a mark and a charm. The ordinary Ashenvale patrol NPCs no longer supply these items in a route. Hand-in requires an active Battle for Ashenvale commander. The character snapshot lacks the realm's current event status. [Warsong Outrider Mark](https://www.wowhead.com/forever/item=211814/warsong-outrider-mark), [Silverwing Sentinel Charm](https://www.wowhead.com/forever/item=211813/silverwing-sentinel-charm)
+- **Booty Bay, Gadgetzan and Powderfuse** each have custom quest contacts whose faction was missing. Eleven NPC tooltips name the faction explicitly. The planner now checks standing before routing a character to these NPCs on 21 different quests, including the Partial Mystical Notes hand-in to Dudd. [Dudd Fizzlescroll](https://nether.wowhead.com/forever/tooltip/npc/260873), [Tazzik](https://nether.wowhead.com/forever/tooltip/npc/260857), [Wharfmaster Whizzbuzz](https://nether.wowhead.com/forever/tooltip/npc/259961)
+
+## Quest-given items and dungeon loot
+
+The Forever client tables agree across builds 1.60.1.70862 and 1.60.1.71091. Item IDs 268518, 275996, 270340 and 19973 all have `ItemSparse.StartQuestID = 0`. The Ashenvale tokens in the same tables have the positive links 211814 → 79090 and 211813 → 79098. [Game client ItemSparse, 1.60.1.70862](https://wago.tools/db2/ItemSparse?build=1.60.1.70862), [1.60.1.71091](https://wago.tools/db2/ItemSparse?build=1.60.1.71091)
+
+| Quest | Pickup, objective and recipient |
+| --- | --- |
+| [Abominable Creatures](https://www.wowhead.com/forever/quest=95250/abominable-creatures) | Speak to Captain Truman just inside the Ruins of Lordaeron. Defeat The Baron for his head, then return to Truman. |
+| [Opportunistic Education](https://www.wowhead.com/forever/quest=96987/opportunistic-education) | Speak to Rexxie Copperclutch near the sewer entrance inside the City of Dalaran. Collect the tome beyond the portal room and return to Rexxie. |
+| [An Acquaintance in Southshore](https://www.wowhead.com/forever/quest=95786/an-acquaintance-in-southshore) | After Troll Witchery, Brother Nimetz gives the quest and the Savage Coast Report Bundle. Deliver it to Loremaster Dibbs. |
+| [Nat's Measuring Tape](https://www.wowhead.com/forever/quest=8227/nats-measuring-tape) | Accept at the Battered Tackle Box in Zul'Gurub. Bring the supplied measuring tape to Nat Pagle. The Vanilla VMaNGOS template also attaches this quest to the loose item. The Forever client removed that link. |
+
+## Evidence gaps
+
+The normalized database and shipped catalog leave 73 distinct NPCs without an explicit Alliance/Horde reaction, covering 10,080 contact/profile checks. Sixteen of the 73 have client faction templates hostile by default toward both factions. They include reputation contacts such as Timbermaw Hold and the Bloodsail Buccaneers, and characters reached through a disguise, escort, tribute or other scripted action. A static reaction cannot establish whether the encounter is currently available.
+
+The other 57 lack an NPC faction template in the normalized records. Their Forever NPC tooltips were cross-checked against the selected giver and recipient for each side. Twelve city-faction tags were found, all consistent with the corrected routes, including the faction-specific recipients of Mirage Mirror. An absent reaction or missing template leaves the actual player's access uncertain. The dungeon entrance markers for Truman and Rexxie have verified directions but no verified interior coordinates.

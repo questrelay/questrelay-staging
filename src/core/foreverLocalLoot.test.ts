@@ -71,5 +71,6 @@ it("takes Orwin's Shovel on a fresh pickup and requires it to dig for missing Go
     expect(route.steps.some(s => s.kind === "turnin" && s.questId === q.id)).toBe(true);
   }
   expect((await run(true, {})).steps.some(s => s.kind === "collect" && s.questId === q.id)).toBe(false);
-  expect((await run(true, { 9463: 12 })).steps.some(s => s.kind === "turnin" && s.questId === q.id)).toBe(true);
+  expect((await run(true, { 9463: 12 })).steps.some(s => s.kind === "turnin" && s.questId === q.id)).toBe(false);
+  expect((await run(true, { 9463: 12, 9466: 1 })).steps.some(s => s.kind === "turnin" && s.questId === q.id)).toBe(true);
 });

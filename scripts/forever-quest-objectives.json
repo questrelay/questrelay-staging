@@ -272,6 +272,12 @@
     "object/642517": [16591, 61.7, 83.4]
   },
   "entities": {
+    "item/209693": {"name": "Perfect Blackfathom Pearl", "auctionRestricted": true},
+    "item/209748": {"name": "Althalaxx Orb", "auctionRestricted": true},
+    "item/209800": {"name": "Orb Fragments", "auctionRestricted": true},
+    "item/209836": {"name": "Althalaxx Orb", "auctionRestricted": true},
+    "item/211813": {"name": "Silverwing Sentinel Charm", "auctionRestricted": true},
+    "item/211814": {"name": "Warsong Outrider Mark", "auctionRestricted": true},
     "item/10008": {"name": "White Bandit Mask", "itemLevel": 43, "requiredLevel": 38},
     "item/10687": {"name": "Empty Vial Labeled #1", "itemLevel": 1, "auctionRestricted": true},
     "item/10688": {"name": "Empty Vial Labeled #2", "itemLevel": 1, "auctionRestricted": true},
