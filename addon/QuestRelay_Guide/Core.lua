@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.51"
+QuestRelay.VERSION = "0.0.52"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1234,39 +1234,56 @@ function QuestRelay:PickupLogNotice(step)
   end
 end
 
+local function logId(value)
+  if type(value) == "number" and (not issecretvalue or not issecretvalue(value))
+      and value > 0 and value == math.floor(value) then return value end
+end
+
+local function legacyLogInfo(index)
+  if not GetQuestLogTitle then return end
+  local ok, title, level, tag, group, header, collapsed, completed, frequency, id = pcall(GetQuestLogTitle, index)
+  if not ok or not title then return end
+  -- The Classic tuple omits the tag: group, header, collapsed, completed,
+  -- frequency, questID. Older tagged clients place the ID one position later.
+  if type(group) == "boolean" or (type(tag) == "number" and group == nil) then
+    header, completed, id = group, collapsed, frequency
+  end
+  return { title=title, level=level, isHeader=header, isComplete=completed == 1 or completed == true,
+    isFailed=completed == -1, questID=logId(id) }
+end
+
+local function modernLogInfo(api, index)
+  if api and api.GetInfo then
+    local ok, info = pcall(api.GetInfo, index)
+    if ok and type(info) == "table" and info.title then return info end
+  end
+end
+
 function QuestRelay:QuestLogInfo(index)
-  if C_QuestLog and C_QuestLog.GetInfo then
-    local ok, info = pcall(C_QuestLog.GetInfo, index)
-    if ok and type(info) == "table" and info.title then
-      info.questID = info.questID or info.questId
-      if info.questID == 0 then info.questID = nil end
-      return info
+  local primary = modernLogInfo(C_QuestLog, index)
+  local modern = primary or modernLogInfo(QuestLog, index)
+  local info = modern or legacyLogInfo(index)
+  if not info or info.isHeader then return info end
+  local id = logId(info.questID) or logId(info.questId)
+  if not id and C_QuestLog and C_QuestLog.GetQuestIDForLogIndex then
+    local ok, result = pcall(C_QuestLog.GetQuestIDForLogIndex, index)
+    if ok then id = logId(result) end
+  end
+  if not id and primary and QuestLog ~= C_QuestLog then
+    local alternate = modernLogInfo(QuestLog, index)
+    if alternate and not alternate.isHeader and alternate.title == info.title then
+      id = logId(alternate.questID) or logId(alternate.questId)
     end
   end
-  if QuestLog and QuestLog.GetInfo then
-    local ok, info = pcall(QuestLog.GetInfo, index)
-    if ok and type(info) == "table" and info.title then
-      info.questID = info.questID or info.questId
-      if info.questID == 0 then info.questID = nil end
-      return info
-    end
+  if not id and modern then
+    local legacy = legacyLogInfo(index)
+    if legacy and not legacy.isHeader and legacy.title == info.title then id = legacy.questID end
   end
-  if GetQuestLogTitle then
-    local ok, title, level, tag, group, isHeader, isCollapsed, isComplete, frequency, questID =
-      pcall(GetQuestLogTitle, index)
-    if ok and title then
-      if questID == 0 then questID = nil end
-      return {
-        title = title,
-        level = level,
-        isHeader = isHeader,
-        isComplete = isComplete == 1 or isComplete == true,
-        isFailed = isComplete == -1,
-        questID = questID,
-      }
-    end
-  end
-  return nil
+  if (not issecretvalue or not issecretvalue(info.questID)) and id == info.questID then return info end
+  local resolved = {}
+  for key, value in pairs(info) do resolved[key] = value end
+  resolved.questID = id
+  return resolved
 end
 
 function QuestRelay:QuestFailed(info)

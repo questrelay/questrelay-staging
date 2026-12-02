@@ -118,6 +118,42 @@ C_QuestLog.GetNumQuestLogEntries = function() return 1 end
 C_QuestLog.GetInfo = function() return { title = "Stranglethorn Fever" } end
 local entry = QuestRelay:QuestLog()[1]
 assert(entry.title == "Stranglethorn Fever" and not entry.questId, "a title-only export leaves the quest ID for the catalog to resolve")
+do
+  local originalInfo = C_QuestLog.GetInfo
+  local title = "Appel aux armes"
+  local calls = 0
+  local clientInfo = {title=title, questID=0}
+  C_QuestLog.GetInfo = function() return clientInfo end
+  C_QuestLog.GetQuestIDForLogIndex = function(slot) assert(slot == 1); calls = calls + 1; return 677 end
+  local row = QuestRelay:QuestLog()[1]
+  assert(row.title == title and row.questId == 677 and calls == 1, "recover a stable ID from the exact slot of a localized quest")
+  assert(clientInfo.questID == 0, "preserve the client-owned info table")
+  profile.questLog = {row}
+  assert(QuestRelay:ProfileJSON():find('"questId":677', 1, true), "the recovered ID reaches the planner profile")
+  C_QuestLog.GetInfo = function() return {title=title, questId=678, questID=0} end
+  assert(QuestRelay:QuestLog()[1].questId == 678 and calls == 1, "use an existing usable ID before reading another API")
+  C_QuestLog.GetInfo = function() return {title=title, isHeader=true} end
+  assert(#QuestRelay:QuestLog() == 0 and calls == 1, "never identify a header as an active quest")
+  C_QuestLog.GetInfo = function() return {title=title} end
+  C_QuestLog.GetQuestIDForLogIndex = function() error("unsupported") end
+  local previousQuestLog = QuestLog
+  QuestLog = {GetInfo=function(slot) assert(slot == 1); return {title=title, questId=678} end}
+  assert(QuestRelay:QuestLog()[1].questId == 678, "use a matching second quest-log API when the first omits the ID")
+  QuestLog.GetInfo = function() return {title="Another quest", questID=676} end
+  assert(QuestRelay:QuestLog()[1].questId == nil, "conflicting titles across APIs cannot identify the quest")
+  QuestLog = previousQuestLog
+  GetQuestLogTitle = function() return title, 40, 0, false, false, -1, 1, 679, true end
+  assert(QuestRelay:QuestLog()[1].questId == 679, "an agreeing Classic title row supplies its eighth value as the ID")
+  GetQuestLogTitle = function() return "Another quest", 40, 0, false, false, nil, 0, 676 end
+  assert(QuestRelay:QuestLog()[1].questId == nil, "do not borrow an ID from a different row")
+  C_QuestLog.GetInfo = nil
+  GetQuestLogTitle = function() return title, 40, 0, false, false, -1, 1, 678, true end
+  row = QuestRelay:QuestLog()[1]
+  assert(row.questId == 678 and row.failed, "on a legacy-only client neither frequency nor the starting-event flag is an ID")
+  GetQuestLogTitle = function() return title, 40, nil, 0, false, false, 1, 2 end
+  assert(QuestRelay:QuestLog()[1].questId == nil, "a tagged tuple with missing ID cannot use frequency as a quest ID")
+  GetQuestLogTitle, C_QuestLog.GetQuestIDForLogIndex, C_QuestLog.GetInfo = nil, nil, originalInfo
+end
 dofile("addon/QuestRelay_Guide/DungeonData.lua")
 profile.knownSpells = { 1229432, 1230171 }
 assert(QuestRelay:ProfileJSON():find('"knownSpells":[1229432,1230171]', 1, true), "learned quest recipes must reach the desktop profile")
