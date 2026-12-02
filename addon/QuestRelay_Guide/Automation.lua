@@ -640,7 +640,10 @@ function QuestRelay:UseQuestStarter(step)
   return false
 end
 
-local function repairAtMerchant()
+local merchantVisit
+
+local function repairAtMerchant(visit)
+  visit.unpaid = nil
   if not QuestRelayDB or QuestRelayDB.settings.autoRepair ~= true then return end
   if not (CanMerchantRepair and GetRepairAllCost and GetMoney and RepairAllItems) or not CanMerchantRepair() then return end
   local cost, repairable = GetRepairAllCost()
@@ -649,7 +652,7 @@ local function repairAtMerchant()
   if type(money) ~= "number" then return end
   local price = GetMoneyString and GetMoneyString(cost) or (cost .. " copper")
   if money < cost then
-    QuestRelay:Print("Skipped repairs. You need " .. price .. " to repair all equipment.")
+    visit.unpaid = price
   elseif repairable then
     RepairAllItems()
     QuestRelay:Print("Repairing equipment for " .. price .. ".")
@@ -680,12 +683,13 @@ function QuestRelay:SellJunk()
   end
 end
 
-function QuestRelay:ScheduleJunkSale()
-  if self.junkSalePending then return end
-  self.junkSalePending = true
+local function openMerchant()
+  if merchantVisit then return end
+  local visit = {}
+  merchantVisit = visit
+  repairAtMerchant(visit)
   local function run()
-    self.junkSalePending = false
-    self:SellJunk()
+    if merchantVisit == visit then QuestRelay:SellJunk() end
   end
   if C_Timer and C_Timer.After then
     C_Timer.After(0.4, run)
@@ -790,6 +794,8 @@ end
 frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 frame:RegisterEvent("PLAYER_TARGET_CHANGED")
 frame:RegisterEvent("MERCHANT_SHOW")
+frame:RegisterEvent("MERCHANT_CLOSED")
+frame:RegisterEvent("PLAYER_MONEY")
 
 frame:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" then
@@ -881,10 +887,16 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
   elseif event == "PLAYER_TARGET_CHANGED" then
     if QuestRelay.Frame then QuestRelay:RefreshNpcMarkers() end
   elseif event == "MERCHANT_SHOW" then
-    if QuestRelay.Frame then
-      repairAtMerchant()
-      QuestRelay:ScheduleJunkSale()
+    if QuestRelay.Frame then openMerchant() end
+  elseif event == "PLAYER_MONEY" then
+    if merchantVisit and merchantVisit.unpaid and MerchantFrame and MerchantFrame:IsShown() then
+      repairAtMerchant(merchantVisit)
     end
+  elseif event == "MERCHANT_CLOSED" then
+    if merchantVisit and merchantVisit.unpaid and QuestRelayDB.settings.autoRepair == true then
+      QuestRelay:Print("Skipped repairs. You need " .. merchantVisit.unpaid .. " to repair all equipment.")
+    end
+    merchantVisit = nil
   elseif event == "PLAYER_LEVEL_UP" then
     if QuestRelay.Frame then QuestRelay:RefreshAll() end
   elseif event == "PLAYER_XP_UPDATE" then
