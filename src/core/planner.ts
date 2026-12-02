@@ -81,7 +81,16 @@ interface Point {
 
 /** Using an owned quest starter is possible anywhere, even when the profile has no coordinates. */
 type BagPickup = Omit<Location, "x" | "y"> & { inBags: true; x?: number; y?: number };
-type QuestStart = Location | BagPickup;
+interface StarterEncounterPlan {
+  tool?: Location;
+  toolMinutes: number;
+  toolXp: number;
+  fightMinutes: number;
+  fightXp: number;
+  minLevel: number;
+  tripMinutes: number;
+}
+type QuestStart = (Location | BagPickup) & { encounterPlan?: StarterEncounterPlan };
 
 function isBagPickup(place: Point | null): place is BagPickup {
   return place != null && "inBags" in place;
@@ -660,13 +669,20 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     if (!id) continue;
     inLog.add(id);
     const quest = dataset.questById.get(id);
+    if (quest?.starterEncounter && quest.sourceItem && character.bagItems == null &&
+        !entry.objectives?.length && entry.readyForTurnIn !== false) {
+      // The wristguards start the quest and stay in the bag for delivery.
+      // A legacy log-only profile can establish possession on acceptance.
+      openingStock.set(quest.sourceItem, Math.max(1, openingStock.get(quest.sourceItem) ?? 0));
+    }
     // Older exports may lack a readiness flag. A complete bag snapshot can
     // still establish an item-only hand-in, including its separate parcel.
     const paid = entry.readyForTurnIn == null && character.bagItems != null && quest &&
       !quest.routeRestriction && !quest.unresolvedRequirements?.length && !quest.liveTurnIn &&
       quest.objectives.length > 0 && quest.objectives.every(o => o.type === "item" && o.target != null) &&
       (!quest.requiredParcel || openingStock.has(quest.requiredParcel)) && !missingQuestItems(quest.objectives, openingStock).length;
-    if (!quest?.turnInHelpers?.length && (questLogReady(entry, quest) || paid)) {
+    const missingStarter = quest?.starterEncounter && quest.sourceItem && character.bagItems != null && !openingStock.has(quest.sourceItem);
+    if (!missingStarter && !quest?.turnInHelpers?.length && (questLogReady(entry, quest) || paid)) {
       ready.add(id);
     }
   }
@@ -1984,12 +2000,55 @@ function carriedStarter(state: PlannerState, quest: Quest, level = state.level):
   return quest.alternateStarterItems?.find(usable);
 }
 
+function planStarterEncounter(state: PlannerState, quest: Quest, from: Point, level: number): QuestStart | null {
+  const encounter = quest.starterEncounter!;
+  const mode = outdoorCombat(state);
+  const gong = encounter.location;
+  if (state.prefs.excludedZones.includes(gong.zone) || !state.dataset.zoneById.has(gong.zone)) return null;
+  const enemies = [{ id: encounter.npc, count: 1 }, ...encounter.adds];
+  if (!enemies.every(e => state.dataset.npcs[e.id] &&
+    canLootNpc(state.dataset, e.id, level, mode, quest.level, state.character.race, state.character.reputations, true))) return null;
+  const minLevel = Math.max(...enemies.map(e => minimumFightLevel(state.dataset, e.id, mode, quest.level)));
+  const item = state.dataset.items[encounter.toolItem];
+  if (!item || !quest.sourceItem || !state.dataset.items[quest.sourceItem]) return null;
+  const objective: QuestObjective = { i: 0, type: "item", target: encounter.toolItem, name: item.name,
+    amount: 1, text: null, locations: [] };
+  const held = state.bagItems.get(encounter.toolItem) ?? 0;
+  const drops = eligibleItemLocations(state.dataset, objective, level, mode, quest.level, state.character.race,
+    state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character, state.reputation);
+  let tool: Location | undefined;
+  let toolMinutes = 0;
+  let best = Infinity;
+  for (const point of drops) {
+    if (point.source !== "npc") continue;
+    const work = sourceWorkMinutes(state, quest.level, 1, point, encounter.toolItem);
+    const minutes = journeyMinutes(state, held ? gong : from, point) + work + journeyMinutes(state, point, gong);
+    if (minutes < best) { tool = point; toolMinutes = work; best = minutes; }
+  }
+  if (!held && !tool) return null;
+  const baseFight = enemies.reduce((sum, e) => sum + e.count *
+    lootAttemptSeconds(state, quest.level, { ...gong, source: "npc", sourceId: e.id }) / 60, 0) + 0.25;
+  const chance = state.dataset.items[quest.sourceItem].sources.find(s => s.type === "npc" && s.id === encounter.npc)?.chance;
+  const dropChance = chance && chance > 0 && chance <= 1 ? chance : 1;
+  // A missed drop costs a fresh summon. The guide only asks for one tool at
+  // a time, and can use further copies already in the bags.
+  const refill = tool ? journeyMinutes(state, gong, tool) + toolMinutes + journeyMinutes(state, tool, gong) : 0;
+  const extraTools = (1 - dropChance) ** Math.max(1, held) / dropChance;
+  const fightMinutes = baseFight / dropChance + extraTools * refill;
+  const fightXp = enemies.reduce((sum, e) => sum + e.count *
+    mobXp(level, combatNpcLevel(state.dataset, e.id, quest.level)), 0);
+  const toolXp = !held && tool ? farmXp(state, combatNpcLevel(state.dataset, tool.sourceId, quest.level), expectedAttempts(1, tool)) : 0;
+  return { ...gong, encounterPlan: { tool: held ? undefined : tool, toolMinutes, toolXp, minLevel,
+    fightMinutes, fightXp, tripMinutes: (held ? journeyMinutes(state, from, gong) : best) + fightMinutes } };
+}
+
 function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = state.position, level = state.level,
   mode = outdoorCombat(state), dungeon?: Dungeon): QuestStart | null {
-  if (carriedStarter(state, quest, level) && from.zone != null) {
-    return { inBags: true, zone: from.zone, ...walkOrigin(from) };
+  if (carriedStarter(state, quest, level) && (from.zone != null || quest.starterEncounter)) {
+    return { inBags: true, zone: from.zone ?? quest.zone, ...walkOrigin(from) };
   }
   if (quest.sourceItem && questStarterProblem(state.dataset, quest.id, quest.sourceItem, state.character, level, state.reputation)) return null;
+  if (quest.starterEncounter) return planStarterEncounter(state, quest, from, level);
   const starter = questStarterObjective(quest, state.bagItems, state.character);
   if (starter) {
     const scope = dungeon ? { dungeon, outdoor: outdoorCombat(state) } : undefined;
@@ -2022,6 +2081,8 @@ function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = stat
 function canPickUpQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon): boolean {
   if (quest.requiredWrit && !state.bagItems.has(quest.requiredWrit)) return false;
   if (quest.requiredContactItem && !state.bagItems.has(quest.requiredContactItem)) return false;
+  if (quest.starterEncounter && state.inLog.has(quest.id) && !state.ready.has(quest.id) && !state.bagItems.has(quest.sourceItem!))
+    return planStarterEncounter(state, quest, state.position, level) != null;
   return state.inLog.has(quest.id) || !quest.sourceItem || plannedQuestStart(state, quest, state.position, level, mode, dungeon) != null;
 }
 
@@ -2036,6 +2097,40 @@ function applyPickupItems(stock: Map<number, number>, quest: Quest, starter: num
   }
   const supplied = quest.itemOnAccept;
   if (supplied && supplied !== starter) stock.set(supplied, (stock.get(supplied) ?? 0) + 1);
+}
+
+/** Complete the encounter before recording that the starter is in the bags. */
+function performStarterEncounter(state: PlannerState, quest: Quest, plan: StarterEncounterPlan): void {
+  const encounter = quest.starterEncounter!;
+  const reward = quest.sourceItem!;
+  const toolName = state.dataset.items[encounter.toolItem].name;
+  const rewardName = state.dataset.items[reward].name;
+  const boss = state.dataset.npcs[encounter.npc];
+  const context = { questId: quest.id, questName: quest.name };
+  if (plan.tool) {
+    const tool = plan.tool;
+    moveTo(state, tool, `Travel to ${zoneName(state.dataset, tool.zone)}`);
+    state.minutes += plan.toolMinutes;
+    addStep(state, { ...context, kind: "collect", title: `Collect ${toolName}`, detail: itemSourceHint(state.dataset, tool),
+      zone: tool.zone, x: tool.x, y: tool.y, z: tool.z, npcId: tool.sourceId, npcName: state.dataset.npcs[tool.sourceId!]?.name,
+      shoppingItem: { id: encounter.toolItem, bagTarget: 1 }, xp: plan.toolXp || undefined,
+      minCombatLevel: minimumFightLevel(state.dataset, tool.sourceId, outdoorCombat(state), quest.level) });
+    addXp(state, plan.toolXp, "mobs");
+    state.bagItems.set(encounter.toolItem, 1);
+  }
+  const { zone, x, y, z } = encounter.location;
+  moveTo(state, encounter.location, `Travel to ${zoneName(state.dataset, zone)}`);
+  spendBagItem(state, encounter.toolItem, 1);
+  state.minutes += plan.fightMinutes;
+  const step = addStep(state, { ...context, zone, x, y, z, kind: "collect", title: `Ring the gong and loot ${rewardName}`,
+    detail: `${encounter.instruction} If the wristguards do not drop, use another ${toolName} and repeat the fight.`,
+    npcId: boss.id, npcName: boss.name, minCombatLevel: plan.minLevel, shoppingItem: { id: reward, bagTarget: 1 } });
+  const beforeXp = state.xpTotal;
+  for (const enemy of [{ id: boss.id, count: 1 }, ...encounter.adds])
+    addQuestKills(state, enemy.id, combatNpcLevel(state.dataset, enemy.id, quest.level), enemy.count);
+  step.xp = state.xpTotal - beforeXp || undefined;
+  state.bagItems.set(reward, 1);
+  refreshMaterialReadiness(state);
 }
 
 function bundleContents(bundle: NonNullable<Quest["suppliedBundle"]>) {
@@ -2090,6 +2185,7 @@ function questWork(state: PlannerState, quest: Quest, level = state.level, mode 
   // has already accepted and lost the tool must still reacquire it.
   const provided = quest.itemOnAccept;
   const fresh = !state.inLog.has(quest.id);
+  const recoverStarter = !fresh && quest.starterEncounter && quest.sourceItem && !state.bagItems.has(quest.sourceItem);
   const starter = fresh && (quest.sourceItem || quest.alternateStarterItems) ? carriedStarter(state, quest, level) ?? quest.sourceItem : undefined;
   const costs = state.index.itemCosts.get(quest.id);
   const keptStarter = starter && costs?.has(starter) && !state.bagItems.has(starter);
@@ -2098,8 +2194,9 @@ function questWork(state: PlannerState, quest: Quest, level = state.level, mode 
       o.requiredTool === provided || o.actionItems?.includes(provided) || o.farmTool?.items.includes(provided)));
   let work: PlannedObjective[] | null;
   const worn = wornTurnInItems(state, quest);
-  if (freshTool || keptStarter || worn.length || (quest.suppliedBundle && state.bagItems.has(quest.suppliedBundle.id))) {
+  if (freshTool || keptStarter || recoverStarter || worn.length || (quest.suppliedBundle && state.bagItems.has(quest.suppliedBundle.id))) {
     const stock = new Map(state.bagItems);
+    if (recoverStarter) stock.set(quest.sourceItem!, 1);
     for (const id of worn) stock.set(id, (stock.get(id) ?? 0) + 1);
     if (freshTool || keptStarter) applyPickupItems(stock, quest, starter, costs);
     if (quest.suppliedBundle) unpackQuestBundle(stock, quest.suppliedBundle);
@@ -2233,7 +2330,13 @@ function pickupMinutes(state: PlannerState, quest: Quest, location: QuestStart):
   return 0.2 + (quest.sourceItem && location.source ? sourceWorkMinutes(state, quest.level, 1, location) : 0);
 }
 
+function pickupTripMinutes(state: PlannerState, quest: Quest, from: Point, start: QuestStart): number {
+  return start.encounterPlan ? start.encounterPlan.tripMinutes + 0.2 :
+    journeyMinutes(state, from, start) + pickupMinutes(state, quest, start);
+}
+
 function starterMobXp(state: PlannerState, quest: Quest, location: QuestStart): number {
+  if (location.encounterPlan) return location.encounterPlan.fightXp + location.encounterPlan.toolXp;
   if (isBagPickup(location)) return 0;
   return quest.sourceItem && location.source === "npc"
     ? farmXp(state, combatNpcLevel(state.dataset, location.sourceId, quest.level), expectedAttempts(1, location)) : 0;
@@ -3792,6 +3895,7 @@ function addReputationPhase(state: PlannerState, optimizeQuestOrder: boolean, se
 
 function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: number; start: QuestStart | null; end: Location | null; crossRegion: boolean } {
   const alreadyAccepted = quest.instantTurnIn || state.inLog.has(quest.id);
+  const recovery = alreadyAccepted && quest.starterEncounter && !state.ready.has(quest.id) && !state.bagItems.has(quest.sourceItem!);
   const current: Location = {
     zone: state.position.zone ?? quest.zone,
     x: state.position.x ?? 50,
@@ -3800,7 +3904,8 @@ function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: n
   // Never invent a zone-center location for a quest with missing world data.
   // Item-started and rare-drop quests often have no start/end in the dataset, and
   // a made-up marker is worse than leaving the quest out of the route.
-  const start = alreadyAccepted ? current : plannedQuestStart(state, quest);
+  const start: QuestStart | null = recovery ? planStarterEncounter(state, quest, current, state.level) :
+    alreadyAccepted ? current : plannedQuestStart(state, quest);
   const end = start ? deliveryLocation(state, quest.end, start) : null;
   if (!start || !end) {
     return { xp: 0, minutes: 0, start: null, end: null, crossRegion: false };
@@ -3810,11 +3915,11 @@ function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: n
   if (baseRegion != null) regions.add(baseRegion);
   let minutes = 0;
   let cursor: Point = state.position;
-  if (!alreadyAccepted) {
-    minutes += journeyMinutes(state, cursor, start) + pickupMinutes(state, quest, start);
+  if (!alreadyAccepted || recovery) {
+    minutes += pickupTripMinutes(state, quest, cursor, start);
     cursor = start;
   }
-  let xp = quest.xp * questXpFactor(state.level, quest.level) + (alreadyAccepted ? 0 : starterMobXp(state, quest, start));
+  let xp = quest.xp * questXpFactor(state.level, quest.level) + (alreadyAccepted && !recovery ? 0 : starterMobXp(state, quest, start));
   for (const objective of questWork(state, quest) ?? []) {
     if (objective.type === "reputation") continue;
     const { location, workMinutes, xp: objectiveXp } = objectiveDestination(state, objective, cursor, quest);
@@ -4004,7 +4109,7 @@ function buildCandidates(state: PlannerState): Candidate[] {
       if (!start || start.zone !== position.zone || (!isBagPickup(start) && !withinBatchRadius(state.dataset, here, start))) continue;
       if (canWorkQuest(state, quest) || !canWorkQuest(state, quest, Math.min(target, quest.maxLevel ?? target)) ||
         !deliveryLocation(state, quest.end, start)) continue;
-      const minutes = journeyMinutes(state, position, start) + pickupMinutes(state, quest, start);
+      const minutes = pickupTripMinutes(state, quest, position, start);
       candidates.push({ kind: "pickup", quest, score: TURNIN_AT_FEET_BONUS / minutes, xp: 0, minutes, start, end: isBagPickup(start) ? walkOrigin(start) ?? null : start });
     }
   }
@@ -4128,7 +4233,7 @@ function buildCandidates(state: PlannerState): Candidate[] {
   for (const { quest, dungeon, futureXp } of pickups.values()) {
     const start = plannedQuestStart(state, quest);
     if (!start) continue;
-    const minutes = journeyMinutes(state, state.position, start) + pickupMinutes(state, quest, start);
+    const minutes = pickupTripMinutes(state, quest, state.position, start);
     const score = (futureXp * 0.25) / Math.max(1, minutes);
     candidates.push({ kind: "pickup", quest, dungeon, score, xp: 0, minutes, start, end: isBagPickup(start) ? walkOrigin(start) ?? null : start });
   }
@@ -4402,6 +4507,7 @@ function questsOverlap(dataset: Dataset, a: PlannedObjective[], b: PlannedObject
 }
 
 function canBatchQuest(state: PlannerState, quest: Quest): boolean {
+  if (quest.starterEncounter) return false;
   if (wornTurnInItems(state, quest).length) return false;
   if (quest.unavailableWhileActive || quest.unavailableSpells || quest.requiredSpell || (quest.rewardSpell && state.index.gateSpells.has(quest.rewardSpell))) return false;
   if (quest.rewardMoney < 0) return false;
@@ -5144,15 +5250,18 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
     x: state.position.x ?? 50,
     y: state.position.y ?? 50,
   };
-  const start = alreadyAccepted ? current : plannedQuestStart(state, quest);
+  const recovery = alreadyAccepted && quest.starterEncounter && !readyToTurnIn && !state.bagItems.has(quest.sourceItem!);
+  const start: QuestStart | null = recovery ? planStarterEncounter(state, quest, state.position, state.level) :
+    alreadyAccepted ? current : plannedQuestStart(state, quest);
   const end = start ? deliveryLocation(state, quest.end, start) : null;
   if (!start || !end) return;
-  if (!alreadyAccepted) moveTo(state, start, `Travel to ${zoneName(state.dataset, start.zone)}`);
+  if (start.encounterPlan) performStarterEncounter(state, quest, start.encounterPlan);
+  else if (!alreadyAccepted) moveTo(state, start, `Travel to ${zoneName(state.dataset, start.zone)}`);
   const startZone = safeZone(state.dataset, start?.zone, quest.zone);
   const endZone = safeZone(state.dataset, end?.zone, quest.zone);
 
   if (!alreadyAccepted) {
-    state.minutes += pickupMinutes(state, quest, start);
+    state.minutes += start.encounterPlan ? 0.2 : pickupMinutes(state, quest, start);
     addStep(state, {
       kind: "accept",
       ...pickupFields(state, quest, start),
@@ -5703,8 +5812,9 @@ function estimateDungeonRoute(
 function addPickup(state: PlannerState, quest: Quest, dungeon?: Dungeon, work?: string): void {
   const start = plannedQuestStart(state, quest);
   if (!start) return;
-  moveTo(state, start, `Travel to ${zoneName(state.dataset, start.zone)}`);
-  state.minutes += pickupMinutes(state, quest, start);
+  if (start.encounterPlan) performStarterEncounter(state, quest, start.encounterPlan);
+  else moveTo(state, start, `Travel to ${zoneName(state.dataset, start.zone)}`);
+  state.minutes += start.encounterPlan ? 0.2 : pickupMinutes(state, quest, start);
   const pickup = pickupFields(state, quest, start);
   let detail: string;
   if (dungeon) {

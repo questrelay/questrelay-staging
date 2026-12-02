@@ -14,7 +14,7 @@ export function isStoredProfile(value: unknown): value is CharacterProfile {
     && Array.isArray(value.professions) && (value.source === "addon" || value.source === "manual");
 }
 
-const savedLootSites = new Map(savedSites.flatMap(site => site.quests.map(id => [id, site] as const)));
+const savedLootSites = new Map(savedSites.flatMap(site => site.quests.map(id => [`${id}/${site.kind ?? "collect"}`, site] as const)));
 
 function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
   let repaired: GuideStep[] | undefined;
@@ -31,7 +31,7 @@ function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
         npcId: 7287, npcName: "Foreman Silixiz", minCombatLevel: undefined, xp: undefined };
       continue;
     }
-    const site = savedLootSites.get(step.questId);
+    const site = savedLootSites.get(`${step.questId}/${step.kind}`);
     if (!site || step.kind !== (site.kind ?? "collect") || typeof step.detail !== "string") continue;
     // Earlier versions moved these pins without filling in the loot NPC.
     if (site.oldNpcId && (step.npcId !== site.npcId || step.npcName !== site.npc) &&
@@ -45,20 +45,33 @@ function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
       continue;
     }
     if (site.oldNpcId && ((step.npcId && step.npcId !== site.oldNpcId) || (step.npcName && step.npcName !== site.oldNpc))) continue;
-    if (site.kind === "accept") {
+    let detail;
+    if (site.oldDetail) {
+      if (step.title !== site.title || step.detail !== site.oldDetail || (step.npcId && step.npcId !== site.npcId) ||
+        (step.npcName && step.npcName !== site.npc) || (site.item && step.sourceItem !== site.item) ||
+        (step.objectiveIndex != null && step.objectiveIndex !== site.objective) ||
+        step.objectiveRefs?.some(ref => ref.questId !== step.questId || ref.index !== site.objective ||
+          (ref.name && ref.name !== site.objectiveName))) continue;
+      detail = site.instruction;
+    } else if (site.kind === "accept") {
       const generated = `Kill ${site.oldNpc}, loot the quest starter, then use it to accept the quest`;
       if (step.title !== site.title || (step.detail !== generated && step.detail !== "For Blackrock Spire · " + generated) ||
         (step.npcId && step.npcId !== site.npcId) || (step.sourceItem && step.sourceItem !== site.item)) continue;
-    } else if (!step.detail.startsWith(`Loot from ${site.oldNpc} · Quest: `) ||
-      (site.minItems && Number(step.title.match(/×(\d+)$/)?.[1] ?? 0) < site.minItems)) continue;
+      detail = step.detail + " · " + site.instruction;
+    } else {
+      if (!step.detail.startsWith(`Loot from ${site.oldNpc} · Quest: `) ||
+        (site.minItems && Number(step.title.match(/×(\d+)$/)?.[1] ?? 0) < site.minItems)) continue;
+      detail = step.detail.replace(`Loot from ${site.oldNpc}`, `Loot from ${site.npc}`);
+    }
     const atOldPin = (point: Pick<GuideStep, "zone" | "x" | "y"> | undefined) =>
-      point?.zone === (site.oldZone ?? site.zone) && point.x === site.oldX && point.y === site.oldY;
+      point?.zone === (site.oldZone ?? site.zone) && ((point.x === site.oldX && point.y === site.oldY) ||
+        site.alternateOldPins?.some(([x, y]) => point.x === x && point.y === y));
     if (!atOldPin(step)) continue;
     const destination = { zone: site.zone, x: site.x, y: site.y, z: site.z };
     repaired ??= steps.slice();
     repaired[i] = { ...repaired[i], ...destination, ...(site.zoneName && { zoneName: site.zoneName }),
-      ...(site.oldNpcId && { npcId: site.npcId, npcName: site.npc }),
-      detail: site.instruction ? step.detail + " · " + site.instruction : step.detail.replace(`Loot from ${site.oldNpc}`, `Loot from ${site.npc}`),
+      ...((site.oldNpcId || site.oldDetail) && { npcId: site.npcId, npcName: site.npc }), ...(site.newTitle && { title: site.newTitle }),
+      detail,
       ...(site.minCombatLevel && { minCombatLevel: Math.max(site.minCombatLevel, step.minCombatLevel ?? 0) }), walkPath: undefined };
     // A separate travel card can own the pin, or a flight can own just the walk after landing.
     const before = repaired[i - 1];

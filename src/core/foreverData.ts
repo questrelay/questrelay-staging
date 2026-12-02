@@ -192,7 +192,7 @@ export function applyCommonQuestOverrides(dataset: Dataset): Dataset {
     let next = override?.common ? { ...quest, ...override.common } : quest;
     // A recorded quest window identifies where a player actually spoke to
     // the actor. Older contact overrides may point at a nearby generic spawn.
-    if (override?.common?.start && quest.start?.locations.some(p => p.source === "quest-window"))
+    if (override?.common?.start && (quest.starterEncounter || quest.start?.locations.some(p => p.source === "quest-window")))
       next = { ...next, start: quest.start };
     if (override?.common?.end && quest.end?.locations.some(p => p.source === "quest-window"))
       next = { ...next, end: quest.end };

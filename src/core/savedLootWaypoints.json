@@ -36,6 +36,22 @@
     "npc": "Rage Scar Yeti", "x": 53.28, "y": 31.85, "z": 143
   },
   {
+    "quests": [92707], "kind": "accept", "item": 253711, "npcId": 218032, "npc": "Witherbark Goliath",
+    "title": "Loot: The Giant in the Den", "oldX": 67.8, "oldY": 79.4,
+    "alternateOldPins": [[68.4, 80.4], [68.4, 80.6], [69.2, 81.4], [69.2, 82.6], [69.4, 81.6], [69.6, 81.4], [69.6, 81.6]],
+    "zone": 45, "x": 68, "y": 74,
+    "oldDetail": "Kill Witherbark Goliath, loot the quest starter, then use it to accept the quest",
+    "newTitle": "Loot: Summon the Witherbark Goliath for its wristguards",
+    "instruction": "Loot a Witherbark Mallet from the village trolls if you need one. The pin marks the Witherbark Village cave entrance near 68, 74. Take the middle path at the first camp to the southeastern chamber and use the mallet at the gong. Defeat the level 35 elite Witherbark Goliath and two Witherbark Champions. Loot Goliath's Wristguards and use them to accept the quest. Each attempt consumes a mallet."
+  },
+  {
+    "quests": [92707], "kind": "collect", "npcId": 218032, "npc": "Witherbark Goliath",
+    "title": "Collect Goliath's Wristguards", "oldX": 69.2, "oldY": 81.4,
+    "objective": 1, "objectiveName": "Goliath's Wristguards", "zone": 45, "x": 68, "y": 74,
+    "oldDetail": "Loot from Witherbark Goliath · Quest: The Giant in the Den",
+    "instruction": "Keep the wristguards you used to start the quest for Drum Fel. If you still need them, obtain a Witherbark Mallet from the village trolls. The pin marks the Witherbark Village cave entrance near 68, 74. Take the middle path at the first camp to the southeastern chamber and strike the gong. Defeat the Witherbark Goliath and two Witherbark Champions, then loot the wristguards."
+  },
+  {
     "quests": [7761], "kind": "accept", "item": 18987, "npcId": 9046,
     "title": "Loot: Blackhand's Command",
     "oldZone": 33, "oldZoneName": "Stranglethorn Vale", "oldX": 54.6, "oldY": 3.6,

@@ -26,6 +26,16 @@ beforeAll(async () => {
 
 it("checks saved-guide pickups against starter sources and farming stops against populated camps", () => {
   for (const site of savedSites) {
+    if (site.quests.includes(92707)) {
+      // The stable waypoint for this summon is the cave entrance.
+      const quest = world.questById.get(92707)!;
+      expect(site).toMatchObject({ zone: 45, x: 68, y: 74, npcId: 218032, npc: world.npcs[218032].name });
+      expect(site.instruction).toContain("cave entrance");
+      expect(quest.sourceItem).toBe(253711);
+      if (site.kind === "accept") expect(site.item).toBe(quest.sourceItem);
+      else expect(quest.objectives).toContainEqual(expect.objectContaining({ i: site.objective, target: quest.sourceItem, name: site.objectiveName }));
+      continue;
+    }
     if (site.kind === "accept") {
       for (const id of site.quests) {
         const quest = world.questById.get(id)!;

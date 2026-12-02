@@ -176,6 +176,37 @@ describe("version-one library upgrades", () => {
     }
   });
 
+  it("repairs only the old standalone Goliath hunt cards and their attached walks", () => {
+    const pickup = { id: "s99", kind: "accept", questId: 92707, sourceItem: 253711, npcId: 218032, npcName: "Witherbark Goliath",
+      title: "Loot: The Giant in the Den", detail: "Kill Witherbark Goliath, loot the quest starter, then use it to accept the quest",
+      zone: 45, zoneName: "Arathi Highlands", x: 67.8, y: 79.4, walkPath: "old path" };
+    const oldStarterPins = [[67.8, 79.4], [68.4, 80.4], [68.4, 80.6], [69.2, 81.4],
+      [69.2, 82.6], [69.4, 81.6], [69.6, 81.4], [69.6, 81.6]];
+    for (const [x, y] of oldStarterPins) {
+      const repaired = guideFromFile(JSON.stringify({ ...guide, steps: [{ ...pickup, x, y }] })).steps[0];
+      expect(repaired, `old hunt at ${x}, ${y}`).toMatchObject({ zone: 45, x: 68, y: 74 });
+    }
+    const collect = { id: "s100", kind: "collect", questId: 92707, objectiveRefs: [{ questId: 92707, index: 1, name: "Goliath's Wristguards" }],
+      title: "Collect Goliath's Wristguards", detail: "Loot from Witherbark Goliath · Quest: The Giant in the Den",
+      zone: 45, zoneName: "Arathi Highlands", x: 69.2, y: 81.4, walkPath: "old path" };
+    const delivery = { id: "s101", kind: "turnin", title: "Turn in: The Giant in the Den", zone: 45, zoneName: "Arathi Highlands",
+      x: 74.24, y: 33.92, walkFrom: { zone: 45, x: 69.2, y: 81.4 }, walkPath: "from old creature" };
+    const overrides = [{ ...pickup, x: 68.4, y: 81.4 }, { ...pickup, sourceItem: 123 }, { ...pickup, detail: "Custom hunt" },
+      { ...collect, npcName: "Another mob" }, { ...collect, objectiveRefs: [{ questId: 92707, index: 2 }] }];
+    const parsed = guideFromFile(JSON.stringify({ ...guide, steps: [pickup, collect, delivery, ...overrides] }));
+    const [hunt, recovery, turnin] = parsed.steps;
+    expect(hunt).toMatchObject({ id: "s99", kind: "accept", sourceItem: 253711, zone: 45, x: 68, y: 74,
+      detail: expect.stringMatching(/Witherbark Mallet.*cave entrance.*southeastern chamber.*gong.*Goliath.*Wristguards/i) });
+    expect(recovery).toMatchObject({ id: "s100", kind: "collect", objectiveRefs: collect.objectiveRefs, zone: 45, x: 68, y: 74,
+      detail: expect.stringMatching(/Witherbark Mallet.*cave entrance.*southeastern chamber.*gong/i) });
+    expect(hunt.walkPath).toBeUndefined();
+    expect(recovery.walkPath).toBeUndefined();
+    expect(turnin.walkPath).toBeUndefined();
+    expect(turnin).toMatchObject({ id: delivery.id, x: delivery.x, y: delivery.y });
+    expect(parsed.steps.slice(3)).toEqual(overrides);
+    expect(guideFromFile(JSON.stringify(parsed)).steps).toEqual(parsed.steps);
+  });
+
   it("moves the old Blackrock Spire quest starter across zones and keeps any real transit", () => {
     const old = { zone: 33, x: 54.6, y: 3.6 };
     const hall = { zone: 46, x: 34.94, y: 27.86, z: 278.26 };

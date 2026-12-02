@@ -52,6 +52,12 @@ item,item_name,quest_item,item_level,required_level,npc,name,evidence,displayed_
 213127,Partial Mystical Notes,no,10,35,780,Skullsplitter Mystic,tooltip,7.90,,
 213421,Singed Note,yes,1,,2318,Argus Shadow Mage,samples,,1,14
 213421,Singed Note,yes,1,,2319,Syndicate Wizard,samples,,1,30
+216483,Witherbark Mallet,no,1,,2552,Witherbark Troll,samples,,68,1012
+216483,Witherbark Mallet,no,1,,2553,Witherbark Shadowcaster,samples,,40,878
+216483,Witherbark Mallet,no,1,,2554,Witherbark Axe Thrower,samples,,1293,18357
+216483,Witherbark Mallet,no,1,,2555,Witherbark Witch Doctor,samples,,1232,15367
+216483,Witherbark Mallet,no,1,,2556,Witherbark Headhunter,samples,,1700,21433
+216483,Witherbark Mallet,no,1,,2557,Witherbark Shadow Hunter,samples,,601,6335
 216616,Compound Cage Key,yes,1,,813,Colonel Kurzen,https://www.wowhead.com/forever/quest=97047/the-cook-in-the-cage#comments,,,
 216616,Compound Cage Key,yes,1,,978,Kurzen Subchief,https://www.wowhead.com/forever/quest=97047/the-cook-in-the-cage#comments,,,
 248002,Picture Book: Fun with Elementals,yes,1,,248464,Nimsy,tooltip,56.95,,

@@ -40,6 +40,9 @@ SCRIPTED_NPCS = {
     # Forever: Ombassa is called with the whistle, Kuramaa emerges from the
     # stump and the Ravaging Tempest is the final steam-pool wave.
     263315, 268605, 216474,
+    # The mallet summons the Goliath and both Champions in one encounter.
+    # https://www.wowhead.com/forever/item=216483/witherbark-mallet#comments
+    218029, 218032,
 }
 
 # (quest, item): (NPC after activation, trigger object if mapped, player action).
@@ -116,6 +119,20 @@ def ravasaur_nests(quest, area_triggers, bounds):
 
 def apply(quest, row, spawns):
     qid = quest["id"]
+    if qid == 92707:
+        # The mapped Goliath is a kill site. The verified approach is the
+        # cave mouth; the player reports locate the gong inside by landmarks.
+        # https://www.wowhead.com/forever/item=216483/witherbark-mallet#comments
+        # https://www.wowhead.com/forever/quest=92707/the-giant-in-the-den#comments
+        entrance = {"zone": 45, "area": 45, "x": 68, "y": 74}
+        instruction = ("Enter the cave behind Witherbark Village. Take the middle path at the first camp "
+                       "to the southeastern chamber (about 69, 81). Use the Witherbark Mallet at the gong. "
+                       "Defeat the Witherbark Goliath and "
+                       "two Witherbark Champions, then loot Goliath's Wristguards from the Goliath.")
+        quest["starterEncounter"] = {"toolItem": 216483, "npc": 218032, "adds": [{"id": 218029, "count": 2}],
+                                     "location": entrance, "instruction": instruction}
+        wristguards = next(o for o in quest["objectives"] if o["target"] == 253711)
+        wristguards.update(instruction=instruction, locations=[{**entrance, "source": "fight", "sourceId": 218032}])
     if qid == 5721:
         # VMaNGOS spell 18987 requires focus 944. The Forever focus is in
         # the Eastern Plaguelands town square. Joseph gives credit by gossip.

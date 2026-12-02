@@ -284,6 +284,45 @@ local function blackhand()
     {id="c",kind="travel",zone=51,title="Travel to Searing Gorge",detail="From Stranglethorn Vale · about 15 min",walkPath=path},
   }}
 end
+
+do
+  local function oldHunt()
+    return { name="Mining", steps={
+      {id="s99",kind="accept",quest=92707,item=253711,npc=218032,npcName="Witherbark Goliath",zone=45,x=67.8,y=79.4,
+        title="Loot: The Giant in the Den",detail="Kill Witherbark Goliath, loot the quest starter, then use it to accept the quest",walkPath=path},
+      {id="s100",kind="collect",quest=92707,npc=0,npcName="",zone=45,x=69.2,y=81.4,
+        title="Collect Goliath's Wristguards",detail="Loot from Witherbark Goliath · Quest: The Giant in the Den",walkPath=path,
+        objectives={{quest=92707,index=1,name="Goliath's Wristguards"}}},
+      {id="s101",kind="turnin",quest=92707,npc=2771,zone=45,x=74.24,y=33.92,title="Turn in: The Giant in the Den",walkPath=path},
+    }}
+  end
+  for _,pin in ipairs({{67.8,79.4},{68.4,80.4},{68.4,80.6},{69.2,81.4},{69.2,82.6},{69.4,81.6},{69.6,81.4},{69.6,81.6}}) do
+    local g=oldHunt()
+    g.steps[1].x,g.steps[1].y=unpack(pin)
+    QuestRelayDB.imported.Mining=nil
+    QuestRelayGuides.Mining=g
+    assert(QuestRelay:GetGuide().steps[1].x==68 and g.steps[1].y==74, "every old generated Goliath starter pin must move")
+  end
+  local a,b=oldHunt(),oldHunt()
+  b.steps[2].npc,b.steps[2].npcName=218032,"Witherbark Goliath"
+  QuestRelayDB.imported.Mining,QuestRelayGuides.Mining=a,b
+  assert(QuestRelay:GetGuide()==a)
+  for _,g in ipairs({a,b}) do
+    local hunt,recovery,turnin=unpack(g.steps)
+    assert(hunt.id=="s99" and hunt.item==253711 and hunt.detail:find("Witherbark Mallet",1,true)
+      and hunt.detail:find("southeastern chamber",1,true) and hunt.detail:find("gong",1,true), "old starter hunts must explain how to summon the Goliath")
+    for _,card in ipairs({hunt,recovery}) do
+      assert(card.zone==45 and card.x==68 and card.y==74 and card.detail:find("cave entrance",1,true))
+    end
+    assert(recovery.id=="s100" and recovery.detail:find("Witherbark Mallet",1,true) and recovery.objectives[1].index==1)
+    assert(not hunt.walkPath and not recovery.walkPath and not turnin.walkPath and turnin.x==74.24)
+  end
+  local custom=oldHunt()
+  custom.steps[1].item=999
+  custom.steps[2].objectives[1].quest=92706
+  QuestRelayDB.imported.Mining,QuestRelayGuides.Mining=nil,custom
+  assert(QuestRelay:GetGuide().steps[1].walkPath==path and custom.steps[2].walkPath==path, "customized sources and combined objectives survive")
+end
 local function read(guide)
   QuestRelayGuides.Mining = guide
   return QuestRelay:GetGuide().steps

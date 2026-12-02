@@ -27,6 +27,7 @@ try {
   }
   function contact(q, role) {
     const r = q[role];
+    if (role === "start" && mapped(q.starterEncounter?.location)) return "summon-with-item-" + q.starterEncounter.toolItem;
     if (mapped(r) || r?.locations.some(mapped)) return r?.type === "item" ? "mapped-starter" : "mapped";
     if (role === "start" && (q.sourceItem || r?.type === "item")) return "starter-in-bags-or-quest-already-held";
     return role === "start" ? "needs-held-quest-or-reviewed-starter" : "missing-hand-in";
@@ -40,6 +41,7 @@ try {
   }
   function objectiveEvidence(world, q, o, race) {
     if (o.manualAction) return ["manual-source-sequence", o.type === "item" ? "requires-stock-or-log-credit" : "requires-log-credit"];
+    if (q.starterEncounter && o.type === "item" && o.target === q.sourceItem) return ["loot-after-summon-" + q.starterEncounter.npc];
     if (o.type === "reputation") return ["standing"];
     if (o.instanceArea != null) return ["documented-instance-" + o.instanceArea];
     if (o.bagContainer) return ["supplied-container-" + o.bagContainer];

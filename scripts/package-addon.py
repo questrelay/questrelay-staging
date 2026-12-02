@@ -12,12 +12,20 @@ ARCHIVE = ROOT / "public/addon/QuestRelay_Addon.zip"
 WAYPOINTS = ADDONS / "QuestRelay_Guide/LootWaypoints.lua"
 
 
+def lua_value(value):
+    if isinstance(value, list):
+        return "{" + ", ".join(lua_value(entry) for entry in value) + "}"
+    return json.dumps(value, ensure_ascii=False)
+
+
 def waypoint_source():
     sites = json.loads((ROOT / "src/core/savedLootWaypoints.json").read_bytes())
     lines = ["-- Generated from src/core/savedLootWaypoints.json by scripts/package-addon.py.", "QuestRelayLootWaypoints = {"]
     for site in sites:
-        fields = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in site.items() if k != "quests")
-        lines.extend(f"  [{quest}] = {{{fields}}}," for quest in site["quests"])
+        fields = ", ".join(f"{k}={lua_value(v)}" for k, v in site.items() if k != "quests")
+        for quest in site["quests"]:
+            key = json.dumps(f"{quest}/accept") if site.get("kind") == "accept" else quest
+            lines.append(f"  [{key}] = {{{fields}}},")
     return ("\n".join([*lines, "}"]) + "\n").encode("utf-8")
 
 

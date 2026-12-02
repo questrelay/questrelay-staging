@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.36"
+QuestRelay.VERSION = "0.0.37"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -217,7 +217,14 @@ end
 -- Repair only recognizable standalone objectives, so imported guide progress and custom pins survive.
 local checkedLootGuides = setmetatable({}, {__mode = "k"})
 local function atOldLootPin(step, site)
-  return step.zone == (site.oldZone or site.zone) and step.x == site.oldX and step.y == site.oldY
+  if step.zone ~= (site.oldZone or site.zone) then return false end
+  if step.x == site.oldX and step.y == site.oldY then return true end
+  if site.alternateOldPins then
+    for _, pin in ipairs(site.alternateOldPins) do
+      if step.x == pin[1] and step.y == pin[2] then return true end
+    end
+  end
+  return false
 end
 
 local function matchesLootNpc(step, site, allowCorrected)
@@ -227,6 +234,16 @@ end
 
 local function correctedLootDetail(step, site)
   if type(step.detail) ~= "string" then return end
+  if site.oldDetail then
+    local objective = step.objectives and step.objectives[1]
+    if step.title == site.title and step.detail == site.oldDetail and matchesLootNpc(step, site, true)
+        and (not site.item or step.item == site.item)
+        and (not objective or (objective.quest == step.quest and objective.index == site.objective
+          and (not objective.name or objective.name == "" or objective.name == site.objectiveName))) then
+      return site.instruction
+    end
+    return
+  end
   if site.kind == "accept" then
     if step.title ~= site.title or (step.npc and step.npc ~= 0 and step.npc ~= site.npcId)
         or (step.item and step.item ~= 0 and step.item ~= site.item) then return end
@@ -257,7 +274,7 @@ local function repairLootWaypoints(guide)
       step.title, step.detail = "Pickpocket Silixiz's Tower Key", "Use Stealth and Pick Pocket on Foreman Silixiz · Quest: Mission: Possible But Not Probable"
       step.npc, step.npcName, step.xp, step.minCombatLevel = 7287, "Foreman Silixiz", nil, nil
     end
-    local site = QuestRelayLootWaypoints[step.quest]
+    local site = step.quest and QuestRelayLootWaypoints[step.kind == "accept" and (step.quest.."/accept") or step.quest]
     if site and site.oldNpcId and matchesLootNpc(step, site, true)
         and step.kind == "collect" and (not step.objectives or #step.objectives <= 1)
         and step.zone == site.zone and step.x == site.x and step.y == site.y
@@ -270,7 +287,8 @@ local function repairLootWaypoints(guide)
         and (not step.objectives or #step.objectives <= 1) then
       step.zone, step.zoneName, step.x, step.y = site.zone, site.zoneName or step.zoneName, site.x, site.y
       step.detail = detail
-      if site.oldNpcId then step.npc, step.npcName = site.npcId, site.npc end
+      if site.newTitle then step.title = site.newTitle end
+      if site.oldNpcId or site.oldDetail then step.npc, step.npcName = site.npcId, site.npc end
       if site.minCombatLevel then step.minCombatLevel = math.max(step.minCombatLevel or 0, site.minCombatLevel) end
       step.walkPath = nil
       -- The preceding transit may carry the walk to the old camp. The next

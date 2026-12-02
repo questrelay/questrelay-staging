@@ -373,6 +373,14 @@ export interface Quest {
   /** Guaranteed contents of a quest-given bundle needed by several hand-ins. */
   suppliedBundle?: { id: number; contents: { id: number; count: number }[] } | { id: number; item: number; count: number };
   sourceItem: number | null;
+  /** Consume the tool at this location to encounter the source of the quest starter. */
+  starterEncounter?: {
+    toolItem: number;
+    npc: number;
+    adds: { id: number; count: number }[];
+    location: Location;
+    instruction: string;
+  };
   /** Additional items that start the same quest, including alternatives to a giver. */
   alternateStarterItems?: number[];
   /** Repeatable recovery quest that replaces the item used to start this other quest. */

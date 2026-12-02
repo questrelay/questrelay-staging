@@ -2389,9 +2389,15 @@ def main() -> None:
     # Include the entities referenced by the route and its item catalog.
     # Mirage Mirror's starter is restored by the Forever quest overrides.
     npc_ids = {269756, *forever_chain_gates.LIBRARIANS}
+    starter_encounter_npcs = set()
     object_ids = set()
     item_ids = set()
     for q in quests:
+        encounter = q.get("starterEncounter")
+        if encounter:
+            item_ids.add(encounter["toolItem"])
+            starter_encounter_npcs.add(encounter["npc"])
+            starter_encounter_npcs.update(add["id"] for add in encounter["adds"])
         npc_ids.update(q.get("alternateOfferNpcs", []))
         for ref in (q["start"], q["end"]):
             if ref and ref["type"] == "npc":
@@ -2457,6 +2463,7 @@ def main() -> None:
             elif source["type"] in ("object", "fishing"):
                 object_ids.add(source["id"])
     npc_ids.update(mob["creatureId"] for mob in mob_reputation)
+    npc_ids.update(starter_encounter_npcs)
     npc_ids.update(inn["id"] for inn in inns)
     limited_stock = {
         (r["item_id"], r["npc_id"]): r["max_count"]
@@ -2483,12 +2490,12 @@ def main() -> None:
         }
         if nid in event_respawns:
             npc_out[str(nid)]["eventControlledRespawn"] = True
+        if triggers.get(nid) == "summon" and (nid in loot_npc_ids or nid in starter_encounter_npcs):
+            npc_out[str(nid)]["requiresSummon"] = True
         if nid in loot_npc_ids:
             if nid in respawns:
                 npc_out[str(nid)]["respawnSeconds"] = respawns[nid]
-            if triggers.get(nid) == "summon":
-                npc_out[str(nid)]["requiresSummon"] = True
-            else:
+            if not npc_out[str(nid)].get("requiresSummon"):
                 # Keep quest contacts and reported loot positions intact. The
                 # runtime only compares additional verified camps as loot sources.
                 npc_out[str(nid)]["locations"] = npc_out[str(nid)]["locations"].copy()
