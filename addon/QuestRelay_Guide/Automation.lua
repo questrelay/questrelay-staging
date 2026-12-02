@@ -818,19 +818,47 @@ local function automateDialogue(event)
   local textAPI = dialogueText[event]
   local page = { event = event, quest = textAPI and dialogQuestID(), giver = readDialogueValue(UnitGUID, "npc") }
   pendingDialogue = page
-  -- Spoken captures live globals during the same WoW event, then can read the
-  -- snapshot on acceptance. If the client hasn't populated them, its watcher
-  -- needs 0.4 seconds of stable text sampled at 10 Hz.
-  local getText = textAPI and _G[textAPI]
-  local text = readDialogueValue(getText)
-  local delay = textAPI and (not page.quest or not text or text == "") and 0.7 or 0
-  C_Timer.After(delay, function()
-    if pendingDialogue ~= page then return end
+  local function currentPage()
+    return pendingDialogue == page and QuestRelay.Frame and not (IsShiftKeyDown and IsShiftKeyDown())
+      and (not page.quest or dialogQuestID() == page.quest)
+      and (not page.giver or readDialogueValue(UnitGUID, "npc") == page.giver)
+  end
+  local function act()
+    if not currentPage() then return end
     pendingDialogue = nil
-    if not QuestRelay.Frame or (page.quest and dialogQuestID() ~= page.quest) then return end
-    if page.giver and readDialogueValue(UnitGUID, "npc") ~= page.giver then return end
     QuestRelay[method](QuestRelay)
-  end)
+  end
+  -- Spoken defers reading NPC menus by 0.1 seconds; selecting an entry closes
+  -- the menu and cancels that read. Populated quest pages are captured at once.
+  if not textAPI then C_Timer.After(0.15, act); return end
+  local getText = _G[textAPI]
+  local text = readDialogueValue(getText)
+  if page.quest and text and text ~= "" then C_Timer.After(0, act); return end
+
+  -- When event globals were empty, its 10-Hz watcher needs 0.4 seconds
+  -- of stable content after the ID and text appear. Bind the first readable
+  -- ID so a different quest at the same NPC cannot inherit a pending click.
+  local reads, stable, lastText = 0, 0, nil
+  local function waitForText()
+    if not currentPage() then return end
+    page.quest = page.quest or dialogQuestID()
+    text = readDialogueValue(getText)
+    reads = reads + 1
+    if page.quest and text and text ~= "" then
+      stable = text == lastText and stable + 1 or 1
+    else
+      stable = 0
+    end
+    lastText = text
+    if stable >= 6 or (reads >= 30 and stable == 0) then
+      act()
+    elseif reads < 36 then
+      C_Timer.After(0.1, waitForText)
+    else
+      pendingDialogue = nil
+    end
+  end
+  C_Timer.After(0.1, waitForText)
 end
 
 local frame = CreateFrame("Frame")
@@ -974,6 +1002,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
   elseif event == "PLAYER_XP_UPDATE" then
     if QuestRelay.Frame then QuestRelay:RefreshUI() end
   elseif event == "PLAYER_LOGOUT" then
+    pendingDialogue = nil
     QuestRelay:UpdateProfile()
   end
 end)

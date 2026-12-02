@@ -84,11 +84,39 @@ reset();fire("GOSSIP_SHOW");fire("GOSSIP_CLOSED");flush()
 assert(#actions==0, "moving away must not select from a closed NPC menu")
 reset();fire("GOSSIP_SHOW");fire("QUEST_DETAIL");fire("GOSSIP_CLOSED");flush()
 assert(#actions==1 and actions[1]=="accept", "closing an old gossip menu must not cancel the newer offer")
-reset(); currentID,text=0,"";fire("QUEST_DETAIL")
-assert(#timers==1 and timers[1].delay>=0.5, "unpopulated page globals need time for Spoken's 10-Hz watcher")
-currentID,text=600,"The quest offer";flush();assert(actions[1]=="accept")
-reset();currentID=0;fire("QUEST_DETAIL");flush()
-assert(#actions==0,"an unknown quest cannot be acknowledged")
+-- Spoken 3.13.2 reads GOSSIP_SHOW and QUEST_GREETING 100 ms after the event;
+-- its real close handler cancels that read when selecting a quest changes pages.
+for _,event in ipairs({"GOSSIP_SHOW","QUEST_GREETING"}) do
+  reset();fire(event)
+  assert(timers[1].delay>0.1, "selecting the next quest cancelled Spoken's greeting")
+  flush();assert(#actions==1 and actions[1]=="select")
+end
+-- The accepted quest may populate much later than its first event. Spoken
+-- requires four stable 100-ms ticks once it can identify the offer or reward.
+for _,event in ipairs({"QUEST_DETAIL","QUEST_PROGRESS","QUEST_COMPLETE"}) do
+  reset();currentID,text=0,"";fire(event)
+  for _=1,8 do flush() end
+  assert(#actions==0)
+  currentID,text=600,"The quest offer"
+  for _=1,4 do flush() end
+  assert(#actions==0, "action closed a late "..event.." before it could be recorded")
+  for _=1,3 do flush() end
+  assert(#actions==1, "the late "..event.." was left open")
+end
+reset();currentID,text=0,"";fire("QUEST_DETAIL")
+currentID,text=600,"The quest offer";flush()
+currentID=601;flush();currentID=600
+for _=1,35 do flush() end
+assert(#actions==0,"an arriving ID must lock the action to that page")
+reset();currentID=0;fire("QUEST_DETAIL")
+for _=1,40 do flush() end
+assert(#actions==0 and #timers==0,"an unknown quest must stop retrying")
+reset();text="";fire("QUEST_DETAIL")
+for _=1,40 do flush() end
+assert(actions[1]=="accept","a real quest with no prose must remain usable")
+reset();function QuestRelay:UpdateProfile() end
+fire("QUEST_DETAIL");fire("PLAYER_LOGOUT");flush()
+assert(#actions==0,"leaving the session must cancel pending dialogue")
 reset();QuestGetAutoAccept=function() return true end;fire("QUEST_DETAIL");flush()
 assert(actions[1]=="ack");QuestGetAutoAccept=nil
 
