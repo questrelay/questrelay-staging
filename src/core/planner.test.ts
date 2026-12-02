@@ -4255,6 +4255,12 @@ describe("xp rules", () => {
     expect(questXpFactor(15, 10)).toBe(0.8);
     expect(questXpFactor(20, 10)).toBe(0.05);
   });
+  it("awards XP for fights and hand-ins through level 59", () => {
+    expect(mobXp(59, 60)).toBeGreaterThan(0);
+    expect(questXpFactor(59, 60)).toBe(1);
+    expect(mobXp(60, 62)).toBe(0);
+    expect(questXpFactor(60, 60)).toBe(0);
+  });
 });
 
 describe("faction availability", () => {

@@ -88,6 +88,7 @@ AFTER_STARTING = {92595: 92514, 92596: 93461}
 # required item as a guaranteed turn-in reward.
 SUPPLIERS = {
     338: {2756: 339, 2757: 340, 2758: 341, 2759: 342},
+    1654: {6993: 1655, 7083: 1442},  # Bailor refines the ore, Thundris purifies the gem.
     1712: {6851: 1714},
     6543: {16763: 6545, 16765: 6546, 16764: 6547},
     7643: {18775: 7645},

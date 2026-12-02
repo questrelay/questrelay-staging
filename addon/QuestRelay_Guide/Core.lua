@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.50"
+QuestRelay.VERSION = "0.0.51"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -494,6 +494,30 @@ end
 function QuestRelay:Steps()
   local guide = self:GetGuide()
   return guide and guide.steps or {}
+end
+
+-- Older guides can list the full XP award after the Forever level cap. The
+-- live bar applies to pending actions; browsing a completed action uses its plan.
+function QuestRelay:StepXpAllowance(step)
+  local guide = self:GetGuide()
+  if (step.level or (guide and guide.startLevel) or 0) >= 60 then return 0 end
+  local level = UnitLevel and UnitLevel("player")
+  if not level or level < 59 or self:IsDone(step.id) then return nil end
+  if level >= 60 then return 0 end
+  local current, maximum = UnitXP and UnitXP("player"), UnitXPMax and UnitXPMax("player")
+  if current and maximum and maximum > 0 then return math.max(0, maximum - current) end
+end
+
+function QuestRelay:DisplayStepDetail(step, xpLimit)
+  local detail = step.detail or ""
+  if step.kind == "turnin" and xpLimit ~= nil then
+    local raw, tail = detail:match("^Reward: (%d[%d,]*) XP(.*)$")
+    if raw and (xpLimit == 0 or tonumber((raw:gsub(",", ""))) > xpLimit) then
+      if tail == "" then return "" end
+      if tail:sub(1, #" · ") == " · " then return tail:sub(#" · " + 1) end
+    end
+  end
+  return detail
 end
 
 function QuestRelay:DisplayStepTitle(step, fallback)
@@ -1016,14 +1040,38 @@ local function offeringFulfilled(step, questId)
   return true
 end
 
+-- A direct exchange can consume its stack before BAG_UPDATE. Its native
+-- receipt proves this one purchase and delivery, even for a repeatable quest.
+local function creditExchangeShopping(self, questId, current, state)
+  if not current or current.quest ~= questId or not current.shoppingItem or state.browsing then return false end
+  local handin = QuestRelayCompleteHandins and QuestRelayCompleteHandins[questId]
+  local cost = handin and handin.directNpc and #handin.items == 1 and handin.items[1]
+  if not cost or current.shoppingItem.id ~= cost[1] or current.shoppingItem.bagTarget ~= cost[2] then return false end
+  for _, ref in ipairs(current.objectives or {}) do
+    if ref.quest ~= questId then return false end
+  end
+  local steps = self:Steps()
+  local index = self:StepIndex(current.id)
+  if not index then return false end
+  for i = index + 1, #steps do
+    local nextStep = steps[i]
+    if nextStep.quest == questId then
+      if nextStep.kind ~= "turnin" or state.done[nextStep.id] then return false end
+      state.done[current.id], state.done[nextStep.id] = true, true
+      return true
+    end
+  end
+  return false
+end
+
 function QuestRelay:CompleteQuestSteps(questId)
   if not questId then return end
   local state = self:State()
   if not state then return end
   state.turnedIn = state.turnedIn or {}
   if not (self.RepeatableQuests and self.RepeatableQuests[questId]) then state.turnedIn[questId] = true end
-  local changed = false
   local current = self:CurrentStep()
+  local changed = creditExchangeShopping(self, questId, current, state)
   for _, step in ipairs(self:Steps()) do
     if not state.done[step.id] and (offeringFulfilled(step, questId) or self:QuestCreditCoversStep(step, questId, state, current)) then
       state.done[step.id] = true
@@ -1169,8 +1217,17 @@ function QuestRelay:QuestLogFull()
   return false
 end
 
+-- Older generated guides inserted an ordinary NPC pickup before gathering for
+-- these request-items exchanges. Leave customized instructions and item starts alone.
+function QuestRelay:IsLegacyExchangePickup(step)
+  local handin = step.kind == "accept" and QuestRelayCompleteHandins and QuestRelayCompleteHandins[step.quest]
+  return handin and handin.directNpc and handin.directNpc == step.npc and (step.item or 0) == 0
+    and step.questName and step.title == "Accept: " .. step.questName
+    and step.npcName and step.npcName ~= "" and step.detail == "From " .. step.npcName
+end
+
 function QuestRelay:PickupLogNotice(step)
-  if step.kind ~= "accept" or self:IsBrowsing() or self:IsDone(step.id) then return end
+  if step.kind ~= "accept" or self:IsBrowsing() or self:IsDone(step.id) or self:IsLegacyExchangePickup(step) then return end
   local full, held, cap = self:QuestLogFull()
   if full and not self:QuestLogIndex(step.questName, step.quest) then
     return string.format("Quest log full (%d/%d)", held, cap)

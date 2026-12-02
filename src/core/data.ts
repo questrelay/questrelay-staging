@@ -395,8 +395,19 @@ export function xpForLevel(meta: DatasetMeta, level: number): number {
   return meta.xpTable[clampLevel(level)] ?? 0;
 }
 
+export function remainingXpToCap(meta: DatasetMeta, level: number, xp: number): number {
+  let remaining = -Math.max(0, xp || 0);
+  for (let next = clampLevel(level); next < 60; next++) {
+    const required = xpForLevel(meta, next);
+    if (!(required > 0)) return Infinity;
+    remaining += required;
+  }
+  return Math.max(0, remaining);
+}
+
 /** Classic quest-XP colour penalty, as a fraction of the listed reward. */
 export function questXpFactor(characterLevel: number, questLevel: number): number {
+  if (characterLevel >= 60) return 0;
   const diff = characterLevel - questLevel;
   if (diff <= 4) return 1;
   if (diff === 5) return 0.8;
@@ -418,7 +429,7 @@ const XP_LEVEL_BANDS = [[8, 5], [10, 6], [12, 7], [16, 8], [20, 9], [30, 11],
   [40, 12], [45, 13], [50, 14], [55, 15], [60, 16]];
 
 export function mobXp(characterLevel: number, mobLevel: number): number {
-  if (mobLevel <= grayMobLevel(characterLevel)) return 0;
+  if (characterLevel >= 60 || mobLevel <= grayMobLevel(characterLevel)) return 0;
   const base = 5 * Math.max(1, characterLevel) + 45;
   const diff = mobLevel - characterLevel;
   if (diff >= 0) return Math.round(base * (1 + 0.05 * Math.min(diff, 4)));

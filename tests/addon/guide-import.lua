@@ -160,4 +160,14 @@ assert(QuestRelay:GetGuide() and QuestRelay:GetGuide() ~= herbGuide and not Ques
   "an identical clipboard must still activate the importing character's own copy")
 realm = "Test Realm"
 assert(QuestRelay:GetGuide() == herbGuide and QuestRelay:IsDone("s1"), "preserve the named owner's legacy progress")
+local legacyWool = QuestRelay:EncodeGuideText({
+  name="Saved Wool route", startLevel=59, targetLevel=60,
+  steps={{ id="wool", kind="turnin", quest=7791, title="Turn in: A Donation of Wool", xp=650, detail="Reward: 650 XP" }},
+})
+assert(QuestRelay:ImportGuideString(legacyWool))
+local wool = QuestRelay:CurrentStep()
+assert(wool.xp == 650 and wool.kind == "turnin" and wool.quest == 7791, "retain the original QR1 award for historical browsing")
+UnitLevel = function() return 60 end
+assert(QuestRelay:StepXpAllowance(wool) == 0 and QuestRelay:DisplayStepDetail(wool, 0) == "",
+  "a pasted legacy guide must not promise XP on the player's pending max-level hand-in")
 print("Guide import, duplicate names, character selection and progress passed")

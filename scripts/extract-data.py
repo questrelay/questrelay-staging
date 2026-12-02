@@ -65,6 +65,7 @@ import reviewed_text_objectives
 import reviewed_paladin
 import reviewed_pickpockets
 import reviewed_escorts
+import forever_direct_exchanges
 import forever_chain_gates
 import forever_couriers
 import forever_client_starters
@@ -1432,6 +1433,7 @@ def main() -> None:
     riverglades_rewards = forever_riverglades_rewards.reviewed_rewards()
     with (HERE / "forever-loot-quest-levels.csv").open(encoding="utf-8", newline="") as source:
         packet_levels = {(int(row["quest"]), int(row["minimum"])): int(row["level"]) for row in csv.DictReader(source)}
+    direct_exchanges = forever_direct_exchanges.load()
     zone_levels: dict[int, list[int]] = defaultdict(list)
     zone_quest_count: Counter[int] = Counter()
 
@@ -1823,6 +1825,7 @@ def main() -> None:
         recorded_ground_pickups.apply_quest(q)
         reviewed_focus_items.apply(q, r)
         reviewed_vendor_offers.apply_quest(q)
+        forever_direct_exchanges.apply(q, direct_exchanges)
         for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
             quests.append(variant)
             zone = variant["zone"]

@@ -7,6 +7,7 @@ export type QuestItemRequirements = Record<number, [number, number][]>;
 type Standing = [faction: number, points: number];
 interface Handin {
   items: [number, number][];
+  directNpc?: number;
   money?: number;
   minimum?: Standing[];
   maximum?: Standing[];
@@ -37,7 +38,7 @@ export function completeHandins(dataset: Dataset): Record<number, Handin> {
     if (!minimum.every(knownStanding) || !maximum.every(knownStanding)) continue;
     const costs = questMaterialCosts(quest, repeatable);
     if (quest.requiredContactItem && !costs.has(quest.requiredContactItem)) costs.set(quest.requiredContactItem, 1);
-    out[quest.id] = { items: [...costs],
+    out[quest.id] = { items: [...costs], ...(quest.requestItemsNpc && { directNpc: quest.requestItemsNpc }),
       ...(quest.rewardMoney < 0 && { money: -quest.rewardMoney }),
       ...(minimum.length && { minimum: uniqueStandings(minimum) }), ...(maximum.length && { maximum: uniqueStandings(maximum) }) };
   }

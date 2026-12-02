@@ -12,10 +12,10 @@ beforeAll(async () => {
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
-async function orb(race: number, selected: number[], bags: Record<number, number> = {}, full = false, cls = 9) {
+async function orb(race: number, selected: number[], bags: Record<number, number> = {}, full = false, cls = 9, xp = 0) {
   const quest = world.questById.get(1740)!;
   const start = quest.start!;
-  const character = { ...emptyCharacter(race, cls, 26), zone: start.zone!, x: start.x!, y: start.y!, bagItems: bags };
+  const character = { ...emptyCharacter(race, cls, 26), xp, zone: start.zone!, x: start.x!, y: start.y!, bagItems: bags };
   const dungeons = world.dungeons.map(d => ({ ...d, quests: d.quests.filter(id => id === quest.id) }));
   const data = full ? world : { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), children: new Map(),
     dungeons, dungeonById: new Map(dungeons.map(d => [d.id, d])), repeatables: [], mobReputation: [] };
@@ -41,6 +41,13 @@ it.each([1, 2])("fits both Soran'ruk pieces into two full-catalog dungeon runs f
   expect(clears[0].questId).toBe(1740);
   const firstBag = clears[0].dungeonId === 719 ? { id: 6914, bagTarget: 3 } : { id: 6915, bagTarget: 1 };
   expect(decodeGuide(encodeGuide(guide)).steps.some(s => s.shoppingItem?.id === firstBag.id && s.shoppingItem.bagTarget === firstBag.bagTarget)).toBe(true);
+});
+
+it("credits the dungeon level-up before the warlock collects its fragment", async () => {
+  const guide = await orb(1, [719, 209], {}, true, 9, 30000);
+  const run = guide.steps.findIndex(s => s.kind === "dungeon" && s.questId === 1740);
+  expect(guide.steps[run]).toMatchObject({ level: 26 });
+  expect(guide.steps[run + 1]).toMatchObject({ kind: "collect", questId: 1740, level: 27 });
 });
 
 it("uses carried fragments and requires both selected instances for missing pieces", async () => {

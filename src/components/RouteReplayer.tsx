@@ -65,7 +65,10 @@ function itemSummary(items: ReplayItem[], handins: number): string {
 }
 
 export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps) {
-  const steps = guide.steps;
+  const start = guide.summary.levelCurve[0] ?? guide.character;
+  const { steps, rewards, rewardsByStep, totals, stepTotals, rewardXp } = useMemo(
+    () => replayRewards(guide.steps, dataset, start), [guide.steps, dataset, start],
+  );
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(4);
@@ -87,8 +90,6 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
     );
     return () => window.clearTimeout(timer);
   }, [playing, index, speed, steps.length]);
-
-  const { rewards, rewardsByStep, totals, stepTotals, rewardXp } = useMemo(() => replayRewards(steps, dataset), [steps, dataset]);
 
   if (!steps.length) {
     return (

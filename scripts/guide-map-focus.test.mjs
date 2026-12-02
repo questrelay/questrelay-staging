@@ -142,6 +142,75 @@ test("Show on map opens the selected replay waypoint with its guide step number"
   } finally { await page.close(); }
 });
 
+test("the Steps map follows completed steps and leaves a replay preview when returning to the list", async t => {
+  const page = await openGuide();
+  t.after(() => page.close());
+  const stepsTab = page.getByRole("tab", { name: /^Steps/ });
+  const rows = page.getByRole("region", { name: "Route steps" });
+  await stepsTab.click();
+  await rows.getByRole("button", { name: guide.steps[1].title, exact: true }).click();
+  await page.getByRole("img", { name: "Map of Stranglethorn Vale" }).waitFor();
+  await rows.getByRole("button", { name: `Mark ${guide.steps[1].title} done`, exact: true }).click();
+  await page.getByRole("button", { name: /Current step.*Report to Kargath/ }).waitFor();
+  await page.getByRole("img", { name: "Map of Badlands" }).waitFor({ timeout: 5000 });
+  await page.getByRole("tab", { name: "Replay" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("button", { name: "Show on map" }).click();
+  await page.getByRole("img", { name: "Map of Stranglethorn Vale" }).waitFor();
+  await stepsTab.click();
+  await page.getByRole("img", { name: "Map of Badlands" }).waitFor({ timeout: 5000 });
+});
+
+test("shared quest rewards show each quest, its recorded payout, and guaranteed versus choice items", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const saved = { ...guide, steps: [
+    { ...guide.steps[0], kind: "collect", title: "Collect supplies", questId: 4449, questName: "Caught!",
+      objectiveRefs: [{ questId: 4449, index: 2, name: "Silk Cloth" }, { questId: 617, index: 1, name: "Akiris Reed" }] },
+    { ...guide.steps[1], kind: "dungeon", title: "Run the dungeon", questRewards: [
+      { id: 55, name: "Morbent Fel", xp: 123, money: 7500 },
+      { id: 799999, name: "Archived quest", xp: 0, money: -5000 },
+    ] },
+  ] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const rewards = page.getByRole("region", { name: "Selected quest rewards" });
+  const picker = rewards.getByRole("combobox", { name: "Quest rewards for" });
+  await picker.selectOption({ label: "Akiris by the Bundle" }, { timeout: 5000 });
+  await rewards.getByText("Scorching Sash", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Route steps" }).getByRole("button", { name: "Run the dungeon", exact: true }).click();
+  await rewards.getByText("123", { exact: true }).waitFor();
+  await rewards.getByText("75s", { exact: true }).waitFor();
+  await rewards.getByRole("group", { name: "Guaranteed items" }).getByText("Torch of Holy Flame").waitFor();
+  await rewards.getByRole("group", { name: "Choose one" }).getByText("Sparkmetal Coif").waitFor();
+  await picker.selectOption({ label: "Archived quest" });
+  await rewards.getByText("0", { exact: true }).waitFor();
+  await rewards.getByText("-50s", { exact: true }).waitFor();
+  assert.equal(await rewards.getByText("No item rewards.", { exact: true }).count(), 0);
+});
+
+test("a capped character sees zero upcoming quest XP and can inspect an earlier completed payout", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const route = { ...guide, steps: [
+    { ...guide.steps[0], kind: "turnin", questId: 617, title: "Earlier hand-in", level: 49, xp: 123 },
+    { ...guide.steps[1], kind: "dungeon", title: "Upcoming dungeon", level: 50,
+      questRewards: [{ id: 55, name: "Morbent Fel", xp: 2500, money: 0 }] },
+  ] };
+  await page.addInitScript(route => {
+    localStorage.setItem("questrelay.v1.guides", JSON.stringify([route]));
+    localStorage.setItem("questrelay.v1.progress", JSON.stringify({ [route.id]: { guideId: route.id,
+      completed: ["start"], currentStepId: "camp", level: 60, xp: 0, updatedAt: route.createdAt, source: "addon" } }));
+  }, route);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + route.id);
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const rewards = page.getByRole("region", { name: "Selected quest rewards" });
+  await rewards.getByText("0", { exact: true }).waitFor({ timeout: 5000 });
+  await page.getByRole("region", { name: "Route steps" }).getByRole("button", { name: "Earlier hand-in", exact: true }).click();
+  await rewards.getByText("123", { exact: true }).waitFor();
+});
+
 test("selecting another step in a zoomed zone brings its pin into view at the same zoom", async () => {
   const page = await openGuide();
   try {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { currentStep } from "../core/guide";
+import { currentStep, stepQuestIds } from "../core/guide";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
 import { FarmStanding } from "./FarmStanding";
 import { Badge, SearchInput } from "./ui";
@@ -85,17 +85,10 @@ export function GuideStepList({
   }, [guide.id, guide.createdAt]);
 
   const entries = useMemo(() => guide.steps.map(step => {
-    const ids = new Set<number>();
-    if (step.questId) ids.add(step.questId);
+    const ids = stepQuestIds(step);
     const terms = [step.title, step.detail, step.zoneName, step.npcName, step.questName];
-    for (const ref of step.objectiveRefs ?? []) {
-      ids.add(ref.questId);
-      terms.push(ref.name);
-    }
-    for (const reward of step.questRewards ?? []) {
-      ids.add(reward.id);
-      terms.push(reward.name);
-    }
+    for (const ref of step.objectiveRefs ?? []) terms.push(ref.name);
+    for (const reward of step.questRewards ?? []) terms.push(reward.name);
     for (const id of ids) terms.push(questById.get(id)?.name);
     return { step, ids, text: terms.join(" ").toLowerCase() };
   }), [guide.steps, questById]);

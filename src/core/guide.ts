@@ -285,6 +285,14 @@ function currentStepIndex(guide: Guide, progress: GuideProgress, completed?: Set
   return guide.steps.findIndex(s => !done.has(s.id));
 }
 
+export function stepQuestIds(step: GuideStep): Set<number> {
+  const ids = new Set<number>();
+  if (step.questId) ids.add(step.questId);
+  for (const ref of step.objectiveRefs ?? []) ids.add(ref.questId);
+  for (const reward of step.questRewards ?? []) ids.add(reward.id);
+  return ids;
+}
+
 export function currentStep(guide: Guide, progress: GuideProgress): GuideStep | null {
   return guide.steps[currentStepIndex(guide, progress)] ?? null;
 }

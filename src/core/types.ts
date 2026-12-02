@@ -118,6 +118,8 @@ export interface EntityRef {
   locations: Location[];
   /** Directions from a mapped approach to the actual contact. */
   instruction?: string;
+  /** Loot beside the dungeon giver that the next quest will require. */
+  adjacentLoot?: { item: number; instruction: string };
   /** Encounter that creates an item starter's loot source inside its dungeon. */
   afterDungeonEncounter?: string;
   /** A documented interaction supplies the quest-starting item. */
@@ -320,6 +322,8 @@ export interface Quest {
   routeRestriction?: string;
   /** An exchange offered and completed at the NPC without entering the quest log. */
   instantTurnIn?: boolean;
+  /** A recorded material exchange with a request-items page at this NPC. */
+  requestItemsNpc?: number;
   /** The recipient leaves this instance after the hand-in. */
   dismissesDungeonContact?: boolean;
   /** Later objectives depend on earlier conversations or interactions in the log. */

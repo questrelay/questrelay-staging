@@ -1,3 +1,4 @@
+import { remainingXpToCap } from "./data";
 import type { Dataset, GuideStep, Quest } from "./types";
 
 export interface ReplayItem {
@@ -34,7 +35,23 @@ function deliveryCount(step: GuideStep, quest?: Quest): number {
   return Number.isSafeInteger(count) ? count : 0;
 }
 
-export function replayRewards(steps: GuideStep[], dataset: Dataset) {
+export function replayRewards(recordedSteps: GuideStep[], dataset: Dataset, start?: { level: number; xp?: number }) {
+  // A saved plan retains its initial XP bar, even after the live character levels.
+  // Earlier generators credited the full award at 60 and on the level-up itself.
+  let remaining = start ? remainingXpToCap(dataset.meta, start.level, start.xp ?? 0) : Infinity;
+  const allowance: number[] = [];
+  const steps = recordedSteps.map(step => {
+    if ((step.level ?? start?.level ?? 0) >= 60) remaining = 0;
+    allowance.push(remaining);
+    const xp = step.xp == null ? undefined : Math.min(step.xp, remaining);
+    let detail = step.detail;
+    if (step.kind === "turnin" && detail) {
+      const reward = /^Reward: (\d[\d,]*) XP(?: · (.*))?$/.exec(detail);
+      if (reward && (remaining === 0 || Number(reward[1].replaceAll(",", "")) > remaining)) detail = reward[2] || undefined;
+    }
+    remaining -= xp ?? 0;
+    return xp === step.xp && detail === step.detail ? step : { ...step, xp, detail };
+  });
   // Current guides can list the same payout inside a dungeon and at its turn-in.
   // Older guides sometimes have only the dungeon summary. Match occurrences so
   // separate runs of a repeatable can each earn their own reward.
@@ -79,8 +96,10 @@ export function replayRewards(steps: GuideStep[], dataset: Dataset) {
   const add = (id: number, stepIndex: number, count: number, xp: number, money?: number, name?: string) => {
     const quest = dataset.questById.get(id);
     const items = (quest?.rewardItems ?? []).map(item => ({ ...item, name: dataset.items[item.id]?.name ?? `Item ${item.id}` }));
+    const earnedXp = Math.min(xp, allowance[stepIndex]);
+    allowance[stepIndex] -= earnedXp;
     const reward = { questId: id, questName: name || quest?.name || `Quest ${id}`, stepIndex, count,
-      xp, money: (money ?? quest?.rewardMoney ?? 0) * count, items };
+      xp: earnedXp, money: (money ?? quest?.rewardMoney ?? 0) * count, items };
     rewards.push(reward);
     const here = rewardsByStep.get(stepIndex) ?? [];
     here.push(reward);
@@ -116,5 +135,5 @@ export function replayRewards(steps: GuideStep[], dataset: Dataset) {
     }
     return { ...totals, xp: Math.round(totals.xp) };
   });
-  return { rewards, rewardsByStep, totals, stepTotals, rewardXp };
+  return { steps, rewards, rewardsByStep, totals, stepTotals, rewardXp };
 }

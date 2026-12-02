@@ -726,8 +726,9 @@ function QuestRelay:CreateMapPin()
     if not self.step then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(QuestRelay:DisplayStepTitle(self.step, "Step"), 1, 0.82, 0.3)
-    if self.step.detail and self.step.detail ~= "" then
-      GameTooltip:AddLine(self.step.detail, 0.8, 0.85, 0.95, true)
+    local detail = QuestRelay:DisplayStepDetail(self.step, QuestRelay:StepXpAllowance(self.step))
+    if detail ~= "" then
+      GameTooltip:AddLine(detail, 0.8, 0.85, 0.95, true)
     end
     if self.step.zoneName then GameTooltip:AddLine(self.step.zoneName, 0.55, 0.62, 0.74) end
     GameTooltip:Show()

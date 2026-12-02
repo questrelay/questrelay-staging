@@ -284,6 +284,39 @@ QuestRelay.DetailsButton:RunScript("OnClick")
 assert(QuestRelay.Frame:GetHeight() * QuestRelay.Frame:GetScale() <= UIParent:GetHeight(), "scaled tracker stays on screen")
 assert(QuestRelay.TrackerScroll:GetVerticalScrollRange() > 0, "long details are scrollable")
 assert(visible("Dungeon quest 40"), "last reward remains in scroll content")
+
+do
+  local savedLevel, savedXP, savedMax = UnitLevel, UnitXP, UnitXPMax
+  local before, isDone = QuestRelay.IsDone, false
+  function QuestRelay:IsDone(id) return isDone and id == step.id end
+  UnitLevel = function() return 60 end
+  dungeon.level = 59
+  QuestRelay:RefreshUI()
+  assert(visible("Dungeon quest 40") and visible("2g 20s") and visible("5s 50c") and not visible("+100 XP · 5s 50c")
+    and not visible("+300 XP  ·  2g 20s"), "a live level-60 run keeps its currency but cannot earn stale summary or checklist XP")
+  isDone = true
+  QuestRelay:RefreshUI()
+  assert(visible("+100 XP · 5s 50c"), "a completed lower-level run retains its planned payout when browsed at level 60")
+  dungeon.level = 60
+  QuestRelay:RefreshUI()
+  assert(not visible("+100 XP · 5s 50c"), "a completed max-level run also paid zero XP")
+  isDone = false
+  dungeon.level = 59
+  UnitLevel, UnitXP, UnitXPMax = function() return 59 end, function() return 998 end, function() return 1000 end
+  QuestRelay:RefreshUI()
+  assert(visible("+2 XP  ·  2g 20s") and visible("5s 50c"), "after this last dungeon combat there is no more XP to distribute")
+  step = {id="wool", kind="turnin", title="Turn in: A Donation of Wool", xp=650, level=59, detail="Reward: 650 XP · Pay 3s"}
+  QuestRelay:RefreshUI()
+  assert(visible("+2 XP") and visible("Pay 3s"), "only two XP remain before 60; the older generated detail must preserve the fee")
+  UnitLevel = function() return 60 end
+  QuestRelay:RefreshUI()
+  assert(not visible("+650 XP") and not visible("+2 XP") and visible("Pay 3s"), "old single hand-in loses fictitious XP only")
+  dungeon.level, step, QuestRelay.IsDone = nil, dungeon, before
+  UnitLevel, UnitXP, UnitXPMax = savedLevel, savedXP, savedMax
+  QuestRelay:RefreshUI()
+  QuestRelay.DetailsButton:RunScript("OnClick")
+end
+
 QuestRelay.TrackerScroll:RunScript("OnMouseWheel", -1)
 assert(QuestRelay.TrackerScroll:GetVerticalScroll() > 0, "scroll wheel moves through reward rows")
 assert(QuestRelay.Buttons.done:IsVisible() and QuestRelay.Buttons.settings:IsVisible(), "controls stay available")

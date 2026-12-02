@@ -499,12 +499,19 @@ local function trackerData(self, guide, step)
     if pace then data.standing = data.standing .. "\n" .. pace end
     if breakdown and breakdown ~= "" then data.farmBreakdown = breakdown end
   end
-  data.detail = step.detail or ""
+  data.xpLimit = self:StepXpAllowance(step)
+  data.detail = self:DisplayStepDetail(step, data.xpLimit)
   data.next = self:NextSteps(5)
   if step.kind == "dungeon" and step.rewards and #step.rewards > 0 then
     data.rewards = step.rewards
-    local money = 0
-    for _, reward in ipairs(data.rewards) do money = money + (reward.money or 0) end
+    local money, questXp = 0, 0
+    for _, reward in ipairs(data.rewards) do
+      money = money + (reward.money or 0)
+      questXp = questXp + (reward.xp or 0)
+    end
+    -- With insufficient room on the last XP bar, the order of future hand-ins
+    -- determines their individual payouts. The live turn-in card can show each.
+    data.showDungeonQuestXp = not data.xpLimit or questXp <= math.max(0, data.xpLimit - (step.xp or 0))
     data.quest = string.format("%d/%d planned %s in your log", plannedQuestsHeld(self, data.rewards),
       #data.rewards, #data.rewards == 1 and "quest" or "quests")
     -- The planner also lists these names in detail; the expanded reward rows
@@ -544,7 +551,8 @@ local function trackerData(self, guide, step)
       data.detail = ""
     end
   end
-  if step.xp and step.xp > 0 then data.reward = "+" .. comma(step.xp) .. " XP" end
+  local xp = math.min(step.xp or 0, data.xpLimit or math.huge)
+  if xp > 0 then data.reward = "+" .. comma(xp) .. " XP" end
   if data.money then data.reward = (data.reward and data.reward .. "  ·  " or "") .. data.money end
   if QuestRelayDB.settings.compass == false then
     local distance = self:DistanceTo(step)
@@ -664,8 +672,9 @@ local function layoutCard(self, data, width)
     y = y + putText(self.ExtraHeading, body, 0, y, width, #data.rewards > 0 and "DUNGEON QUESTS" or "OTHER OBJECTIVES") + 4
     for _, entry in ipairs(data.others) do objectiveRow(entry) end
     for _, reward in ipairs(data.rewards) do
-      local value = "+" .. comma(reward.xp) .. " XP"
-      if (reward.money or 0) > 0 then value = value .. " · " .. moneyText(reward.money) end
+      local xp = data.showDungeonQuestXp and (reward.xp or 0) or 0
+      local value = xp > 0 and ("+" .. comma(xp) .. " XP") or nil
+      if (reward.money or 0) > 0 then value = (value and value .. " · " or "") .. moneyText(reward.money) end
       row(reward.name, value)
     end
   end

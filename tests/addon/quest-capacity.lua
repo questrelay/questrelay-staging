@@ -151,4 +151,59 @@ for _, row in ipairs({
   state.browsing=false
 end
 
+-- The Forever recorder saw the Stormwind quartermaster both offer and take
+-- 7791. Its type-0 page requests items without adding a quest to the log.
+dofile("addon/QuestRelay_Guide/Handins.lua")
+held,offered,MAX_QUESTS=40,7791,40
+local cloth,requests,rewards=60,0,0
+function QuestRelay:BagItemCount(id) return id==2592 and cloth or 0 end
+function QuestRelay:RefreshRewardMarks() end
+function IsQuestCompletable() return cloth>=60 end
+function CompleteQuest() requests=requests+1 end
+function GetQuestReward() rewards=rewards+1 end
+local oldPickup="old~accept~1519~Stormwind City~53.9~81.4~7791~A Donation of Wool~Accept: A Donation of Wool~From Clavicus Knavingham~0~0~0~14722~Clavicus Knavingham~0"
+local material="wool~collect~1519~Stormwind City~53.9~81.4~7791~A Donation of Wool~Collect Wool Cloth ×60~For A Donation of Wool"..string.rep("~",10).."2592:60:60"
+local handin="donate~turnin~1519~Stormwind City~53.9~81.4~7791~A Donation of Wool~Turn in: A Donation of Wool~To Clavicus Knavingham"
+assert(QuestRelay:ImportGuideString("QR1~Old donation~52~60\n"..oldPickup.."\n"..material.."\n"..handin))
+assert(not QuestRelay:PickupLogNotice(QuestRelay:CurrentStep()),"an old direct exchange does not need a free slot")
+cloth=0
+fire("QUEST_LOG_UPDATE")
+assert(QuestRelay:IsDone("old") and not QuestRelay:IsDone("wool") and not QuestRelay:IsDone("donate"),
+  "skip only the exact obsolete pickup; the materials and payout still need real evidence")
+local prevSelections,prevAccept=selections,accepted
+fire("GOSSIP_SHOW")
+assert(selections==prevSelections,"a full log does not select a direct exchange lacking the cloth")
+cloth=60
+fire("QUEST_LOG_UPDATE")
+assert(QuestRelay:IsDone("wool") and not QuestRelay:IsDone("donate"), "bag proof releases collection but not the hand-in")
+fire("GOSSIP_SHOW")
+assert(selections==prevSelections+1,"a verified, stocked direct exchange can open from available offers at 40/40")
+fire("QUEST_PROGRESS"); fire("QUEST_COMPLETE")
+assert(requests==1 and rewards==1 and accepted==prevAccept and not QuestRelay:IsDone("donate"),
+  "request items and claim the reward without trying to accept or claiming credit ahead of the server")
+fire("QUEST_TURNED_IN",7791)
+assert(QuestRelay:IsDone("donate") and not QuestRelay:CurrentStep(),"a real receipt closes the donation")
+-- An immediate hand-in may consume the cloth before BAG_UPDATE and before
+-- the shopping tracker ever observed the full stack. One receipt covers one visit.
+local runecloth=material:gsub("7791","7796"):gsub("A Donation of Wool","Additional Runecloth"):gsub("2592:60:60","14047:20:20")
+local runeHandin=handin:gsub("7791","7796"):gsub("A Donation of Wool","Additional Runecloth")
+local repeatVisit=runecloth:gsub("^wool~","wool2~").."\n"..runeHandin:gsub("^donate~","donate2~")
+assert(QuestRelay:ImportGuideString("QR1~Consecutive trades~52~60\n"..runecloth.."\n"..runeHandin.."\n"..repeatVisit))
+QuestRelay.RepeatableQuests={[7796]=true}
+cloth=0
+fire("QUEST_TURNED_IN",7796)
+assert(QuestRelay:IsDone("wool") and QuestRelay:IsDone("donate") and not QuestRelay:IsDone("wool2")
+  and not QuestRelay:IsDone("donate2"),"only the redeemed exchange clears after its ingredients were consumed")
+QuestRelay.RepeatableQuests=nil
+assert(QuestRelay:ImportGuideString("QR1~Custom visit~52~60\n"..oldPickup:gsub("From Clavicus Knavingham","Ask about the Stormwind quartermaster")))
+fire("QUEST_LOG_UPDATE")
+assert(not QuestRelay:IsDone("old"),"keep a custom instruction for the same NPC")
+QuestRelayDB.settings.autoTurnIn=false
+fire("GOSSIP_SHOW")
+assert(selections==prevSelections+1,"a player who disabled turn-ins keeps manual control")
+QuestRelayDB.settings.autoTurnIn=true
+offered=606
+fire("GOSSIP_SHOW")
+assert(selections==prevSelections+1,"the exchange exception cannot select a regular pickup")
+
 print("Full logs leave NPC and item offers manual; real acceptance alone advances the route")

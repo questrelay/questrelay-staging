@@ -84,6 +84,7 @@ function QuestRelay:CheckCurrentObjectives(bagsSettled)
   end
   if not step.quest or not step.questName then return end
   if step.kind == "accept" then
+    if self:IsLegacyExchangePickup(step) then self:MarkDone(step.id, true); return end
     if self:QuestLogIndex(step.questName, step.quest) then self:MarkAccept(step.quest) return end
     self:UseQuestStarter(step)
     return
@@ -430,7 +431,14 @@ function QuestRelay:CanHandInOffRoute(questId)
   return not closesPlannedQuest(self, questId, true)
 end
 
-local function questOffer(self, questId, allowOptional)
+local function questOffer(self, questId, allowOptional, full)
+  if full then
+    local direct = QuestRelayCompleteHandins and QuestRelayCompleteHandins[questId]
+    if not direct or not direct.directNpc or not self:CanHandInOffRoute(questId) or closesPlannedQuest(self, questId) then return end
+    if self:WantedQuest(questId) then return "guide" end
+    if allowOptional then return "optional" end
+    return
+  end
   if self:WantedQuest(questId) then
     if not closesPlannedQuest(self, questId, true) then return "guide" end
   elseif allowOptional and self:CanHandInOffRoute(questId) then
@@ -441,7 +449,9 @@ end
 function QuestRelay:AutoQuestGossip()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   local autoTurnIn = QuestRelayDB.settings.autoTurnIn ~= false
-  local autoAccept = QuestRelayDB.settings.autoAccept ~= false and not self:QuestLogFull()
+  local autoAccept = QuestRelayDB.settings.autoAccept ~= false
+  local full = autoAccept and self:QuestLogFull()
+  if full and not autoTurnIn then autoAccept = false end
   if not autoTurnIn and not autoAccept then return end
 
   if C_GossipInfo and C_GossipInfo.GetActiveQuests and C_GossipInfo.SelectActiveQuest and autoTurnIn then
@@ -455,7 +465,7 @@ function QuestRelay:AutoQuestGossip()
   if C_GossipInfo and C_GossipInfo.GetAvailableQuests and C_GossipInfo.SelectAvailableQuest and autoAccept then
     local optional
     for _, quest in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
-      local offer = questOffer(self, quest.questID, not optional)
+      local offer = questOffer(self, quest.questID, not optional, full)
       if offer == "guide" then
         C_GossipInfo.SelectAvailableQuest(quest.questID)
         return
@@ -481,7 +491,7 @@ function QuestRelay:AutoQuestGossip()
     local optional
     for index = 1, GetNumAvailableQuests() do
       local _, _, _, _, questId = GetAvailableQuestInfo(index)
-      local offer = questOffer(self, questId, not optional)
+      local offer = questOffer(self, questId, not optional, full)
       if offer == "guide" then
         SelectAvailableQuest(index)
         return

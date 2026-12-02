@@ -1,6 +1,6 @@
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { beforeAll, expect, it, vi } from "vitest";
-import { loadDataset } from "./data";
+import { loadDataset, xpForLevel } from "./data";
 import { defaultPreferences } from "./guide";
 import { planRoute } from "./planner";
 import { replayRewards } from "./replayRewards";
@@ -91,13 +91,25 @@ it("counts both Zorbin repeatables for each original town and requires a feasibl
   expect((await route(7726, 41950, {}, { excludedZones: [357] })).steps.some(s => s.reputationFarm)).toBe(false);
 });
 
-it("turns in Zorbin's introductory quest once to unlock repeated deliveries and preserves a legacy ready log", async () => {
-  const guide = await route(7726, 41800, { questsDone: [], questLog: [{ questId: 7721, title: "Fuel for the Zapping",
+it.each([59, 60])("turns in Zorbin's introductory quest once at level %i, then unlocks the repeat and preserves a legacy ready log", async level => {
+  const guide = await route(7726, 41800, { level, xp: level === 59 ? xpForLevel(world.meta, 59) - 1 : 0,
+    questsDone: [], questLog: [{ questId: 7721, title: "Fuel for the Zapping",
     objectives: [{ text: "Water Elemental Core: 10/10", done: true }] }] }, {}, [7721]);
-  const steps = guide.steps.filter(s => s.reputationFarm);
-  expect(steps.map(s => s.reputationFarm?.gain)).toEqual([150, 50]);
-  expect(steps[0].xp).toBeGreaterThan(0);
-  expect(steps[0].detail).toMatch(/Deliver/);
+  const intro = guide.steps.filter(s => s.questId === 7721);
+  expect(intro).toHaveLength(1);
+  if (level === 59) {
+    expect(intro[0].xp).toBe(1);
+    expect(guide.summary.totalXp).toBe(1);
+    expect(guide.summary.xpBreakdown.quests).toBe(1);
+    expect(guide.summary.levelCurve.at(-1)).toMatchObject({level: 60, xp: 0});
+  }
+  else {
+    expect(intro[0].reputationFarm?.gain).toBe(150);
+    expect(intro[0].detail).toMatch(/Deliver/);
+  }
+  expect(guide.steps.filter(s => s.level === 60).every(s => !s.xp)).toBe(true);
+  expect(guide.steps.find(s => s.questId === 7726 && s.kind === "reputation")?.reputationFarm?.gain).toBe(50);
+  expect(guide.summary.reputations[0].earned).toBe(42000);
 });
 
 it("uses both 21-silver payouts for a 30-silver hand-in and collects only the outstanding elemental cores", async () => {

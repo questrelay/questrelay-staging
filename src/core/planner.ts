@@ -13,6 +13,7 @@ import {
   professionName,
   profileMapPosition,
   questXpFactor,
+  remainingXpToCap,
   raceInfo,
   raceMaskIncludes,
   terrainWalkDistance,
@@ -146,6 +147,7 @@ interface PlannerState {
   classQuests: number;
   dungeonRuns: number;
   xpTotal: number;
+  maxEarnableXp: number;
   reputation: Map<number, number>;
   /** Those hand-ins changed access to quest givers and merchants in this itinerary. */
   contactStandingChanges?: ReadonlySet<number>;
@@ -301,7 +303,7 @@ function executeCandidate(state: PlannerState, best: Candidate, exactDungeonStop
   if (best.quest && preserveQuestIntroductions(state, best.quest)) return;
   if (best.dungeonQuests?.some(q => preserveQuestIntroductions(state, q))) return;
   if (best.kind === "prepare" && best.quest && best.dungeon) {
-    const prepared = planSuppliedQuest(state, best.quest, best.dungeon);
+    const prepared = planDungeonPreparation(state, best.quest, best.dungeon);
     if (prepared) Object.assign(state, prepared);
   } else if (best.kind === "dungeon" && best.dungeon) {
     // An earlier arrival can change a later hearth cooldown. Search scores
@@ -738,6 +740,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     classQuests: 0,
     dungeonRuns: 0,
     xpTotal: 0,
+    maxEarnableXp: remainingXpToCap(dataset.meta, character.level, character.xp),
     reputation: startingReputation(dataset, request.character),
     knownSpells: openingSpells(dataset, character, index.completedAtStart),
     reputationHistory: undefined,
@@ -1269,6 +1272,7 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
     time: step.time ?? state.minutes,
     ...step,
   };
+  if (full.xp) full.xp = Math.min(full.xp, state.maxEarnableXp - state.xpTotal) || undefined;
   const at = state.position;
   if ((full.kind === "transport" || full.kind === "fly") && full.arrival) {
     full.arrival = { ...full.arrival, mapID: state.dataset.zoneById.get(full.arrival.zone)?.map?.id };
@@ -1308,7 +1312,8 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
 }
 
 function addXp(state: PlannerState, amount: number, source: "quests" | "mobs" | "dungeons" | "exploration"): void {
-  if (amount <= 0) return;
+  amount = Math.min(amount, state.maxEarnableXp - state.xpTotal);
+  if (amount <= 0 || state.level >= 60) return;
   state.xp += amount;
   state.xpTotal += amount;
   state.breakdown[source] += amount;
@@ -4068,8 +4073,15 @@ function isQuestAvailable(state: PlannerState, quest: Quest, deferred = false, s
   if (!questZone) return false;
   if (done.has(quest.id) && !quest.replacesStarterFor && !summoning) return false;
   if (!reputationQuestAllowed(state, quest, false, undefined, summoning)) return false;
-  if (!summoning && quest.xp <= 0 && quest.objectives.length === 0 && !isClassQuest(quest) &&
-    !quest.rewardItems.some(item => !item.choice && state.index.questMaterials.has(item.id))) return false;
+  if (!summoning && quest.xp <= 0 && !isClassQuest(quest) &&
+      !quest.rewardItems.some(item => !item.choice && state.index.questMaterials.has(item.id))) {
+    if (!quest.objectives.length) return false;
+    // An immediate exchange such as 200 shells for 200 arrows cannot level the
+    // character. Keep exchanges that unlock work or advance a chosen goal.
+    if (quest.requestItemsNpc && quest.rewardMoney <= 0 && !state.inLog.has(quest.id) &&
+        !state.dataset.children.get(quest.id)?.length && !isProfessionQuest(quest) &&
+        !reputationGainFor(state, quest) && !state.index.hasQuestKillAwards(quest)) return false;
+  }
   if (!hasRace(quest, state.character.race) || !hasClass(quest, state.character.class)) return false;
   if (!deferred && quest.level > level + 5) return false;
   if (!deferred && quest.level < level - 11) {
@@ -4198,7 +4210,11 @@ function buildCandidates(state: PlannerState): Candidate[] {
     const questZone = state.dataset.zoneById.get(quest.zone)!;
 
     const dungeon = state.index.dungeonFor(quest);
-    if (dungeon) {
+    // The item next to this giver belongs to the follow-up. An already
+    // accepted introduction can be taken outside even if the item was missed.
+    const carriedIntroduction = quest.start?.adjacentLoot && state.inLog.has(quest.id) && !quest.objectives.length &&
+      !state.index.dungeonAt(deliveryLocation(state, quest.end));
+    if (dungeon && !carriedIntroduction) {
       if (!state.prefs.dungeons.includes(dungeon.id)) continue;
       // A quest with no objectives is a breadcrumb or lead-in, not work inside the
       // instance: plan it like a normal quest so its giver and turn-in are in the route.
@@ -4301,7 +4317,7 @@ function buildCandidates(state: PlannerState): Candidate[] {
     if (!useful) continue;
     const dungeon = state.index.dungeonFor(quest) ?? state.index.dungeonFor(children[0]);
     if (!dungeon) continue;
-    const futureXp = Math.max(...children.map((child) => child.xp * questXpFactor(level, child.level)), quest.xp);
+    const futureXp = Math.max(questTurnInXp(level, quest), ...children.map(child => questTurnInXp(level, child)));
     considerPickup(quest, dungeon, futureXp);
   }
   for (const { quest, dungeon, futureXp } of pickups.values()) {
@@ -4370,7 +4386,7 @@ function dungeonCandidates(state: PlannerState, canEarnXpElsewhere: boolean, ord
         acceptable.push(quest);
       } else if (!ordinaryRun && (quest.objectives.some(o => o.supplierQuest) || otherDungeonObjective(quest, dungeon)) &&
         (mandatory || state.inLog.has(id) || dungeonQuestRequired(state, quest))) {
-        const prepared = planSuppliedQuest(state, quest, dungeon);
+        const prepared = planDungeonPreparation(state, quest, dungeon);
         if (!prepared) continue;
         const minutes = prepared.minutes - state.minutes;
         const xp = prepared.xpTotal - state.xpTotal;
@@ -5143,17 +5159,23 @@ function planOtherDungeonItem(state: PlannerState, quest: Quest, finalDungeon: D
     quest, item, target, minimum, index: objective.i, name: objective.name ?? undefined, instruction: objective.instruction ?? `Collect ${objective.name} inside ${other.name}.`,
   });
   if (grouped.some(q => q.timeLimit && !completedQuestInTime(trial, q)) ||
-    (trial.bagItems.get(item) ?? 0) < target || !canWorkQuest(trial, quest, trial.level, "dungeon", finalDungeon)) return;
-  return trial;
+    (trial.bagItems.get(item) ?? 0) < target) return;
+  if (canWorkQuest(trial, quest, trial.level, "dungeon", finalDungeon)) return trial;
+  return planSuppliedQuest(trial, quest, finalDungeon);
+}
+
+function planDungeonPreparation(state: PlannerState, quest: Quest, dungeon: Dungeon): PlannerState | undefined {
+  if (otherDungeonObjective(quest, dungeon)) {
+    const trip = planOtherDungeonItem(state, quest, dungeon);
+    if (trip) return trip;
+  }
+  return planSuppliedQuest(state, quest, dungeon);
 }
 
 /** Replay the supplier quests while their parent is in the log. Their actual
  * reward turn-ins fund the parent; reject the whole trip if an input, contact,
  * deadline or remaining parent objective cannot be satisfied. */
 function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon): PlannerState | undefined {
-  if (dungeon && otherDungeonObjective(quest, dungeon)) {
-    return planOtherDungeonItem(state, quest, dungeon);
-  }
   if (quest.turnInHelpers?.length) {
     const trial = forkPlannerState(state);
     if (!trial.inLog.has(quest.id)) {
@@ -5443,7 +5465,7 @@ const DUNGEON_VISIT_MINUTES = 24;
 const DUNGEON_COMBAT_XP_SHARE = 0.12;
 
 function questTurnInXp(level: number, quest: Quest): number {
-  return level >= 60 ? 0 : Math.round(quest.xp * questXpFactor(level, quest.level));
+  return Math.round(quest.xp * questXpFactor(level, quest.level));
 }
 
 function dungeonCombatXp(state: PlannerState, quests: Quest[]): number {
@@ -5932,6 +5954,7 @@ function estimateDungeonRoute(
   // The cheap entrance-and-givers estimate misses trips such as Alterac for
   // Vorrel's ring. Price mixed runs in the same order the player will follow.
   if (!dungeonRewardLevelsStable(state, quests, combatXp) || pickups.accepts.some(stop => stop.quest.sourceItem && !isBagPickup(stop.location)) ||
+      quests.some(quest => quest.start?.adjacentLoot) ||
       runQuests.some(quest => quest.start?.afterDungeonEncounter || dungeonOutdoorWork(state, dungeon, quest).length)) {
     const trial = forkPlannerState(state);
     runDungeon(trial, dungeon, quests, false, pickups);
@@ -6055,7 +6078,7 @@ function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): number | u
   if (run && inside && dungeon && run.id !== dungeon.id && !endedInsideDungeon(state, dungeon)) state.minutes += DUNGEON_VISIT_MINUTES;
   moveTo(state, location, `Travel to ${zoneName(state.dataset, location.zone)}`);
   state.minutes += 0.25;
-  const questXp = questTurnInXp(state.level, quest);
+  const questXp = Math.min(questTurnInXp(state.level, quest), state.maxEarnableXp - state.xpTotal);
   const alreadyCounted = state.xpCounted.has(quest.id);
   addStep(state, {
     kind: "turnin",
@@ -6183,6 +6206,20 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
   const needsInstance = clear || insideTurnIns.length > 0;
   if (entrance && needsInstance) moveTo(state, entrance, `Travel to ${dungeon.name}`);
 
+  // Take a follow-up's material on this visit, even when the dungeon giver's
+  // quest was accepted before the player synced their character.
+  function collectBesideGiver(quest: Quest): void {
+    const adjacent = quest.start?.adjacentLoot;
+    if (adjacent && (state.bagItems.get(adjacent.item) ?? 0) < 1) {
+      state.minutes += 0.25;
+      addStep(state, { kind: "collect", title: `Pick up ${state.dataset.items[adjacent.item]?.name ?? "the nearby quest item"}`,
+        detail: adjacent.instruction, questId: quest.id, questName: quest.name,
+        dungeonId: dungeon.id, shoppingItem: { id: adjacent.item, bagTarget: 1 },
+        zone: entrance?.zone ?? dungeon.entrance.zone ?? 0, x: entrance?.x, y: entrance?.y });
+      state.bagItems.set(adjacent.item, 1);
+    }
+  }
+
   function acceptInside(stop: DungeonStop): void {
     state.minutes += pickupMinutes(state, stop.quest, stop.location);
     const fields = pickupFields(state, stop.quest, stop.location, "dungeon");
@@ -6197,6 +6234,10 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       questName: stop.quest.name,
     });
     state.inLog.add(stop.quest.id);
+    collectBesideGiver(stop.quest);
+  }
+  if (needsInstance) {
+    for (const quest of quests) if (state.inLog.has(quest.id)) collectBesideGiver(quest);
   }
   for (const stop of beforeEncounter) acceptInside(stop);
 
@@ -6238,6 +6279,8 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       ...(partial ? { objectiveRefs, questId: partial.quest.id, questName: partial.quest.name } : {}),
       ...(partial && !questRewards.length ? { shoppingItem: { id: partial.item, bagTarget: partial.target } } : {}),
     });
+    addXp(state, xp, "dungeons");
+    state.dungeonRuns += 1;
     if (partial) {
       if (questRewards.length) {
         addStep(state, { kind: "collect", objectiveRefs, questId: partial.quest.id, questName: partial.quest.name, dungeonId: dungeon.id,
@@ -6247,8 +6290,6 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       }
       state.bagItems.set(partial.item, partial.target);
     }
-    addXp(state, xp, "dungeons");
-    state.dungeonRuns += 1;
   }
   for (const stop of afterEncounter) acceptInside(stop);
 

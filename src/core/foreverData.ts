@@ -9,6 +9,7 @@ export const MARKET_CRAFTS: ReadonlyMap<number, string> = new Map([
   [2841, "Mining"], // Bronze Bar, made with Smelt Bronze (2659)
   [3575, "Mining"], // Iron Bar, made with Smelt Iron (3307)
   [12359, "Mining"], // Thorium Bar, made with Smelt Thorium (16153)
+  [12655, "Enchanting"], // Enchanted Thorium Bar, produced by Enchanted Thorium (17180)
   [2868, "Blacksmithing"], // Patterned Bronze Bracers
   [3823, "Alchemy"],       // Lesser Invisibility Potion
   [3829, "Alchemy"],       // Frost Oil

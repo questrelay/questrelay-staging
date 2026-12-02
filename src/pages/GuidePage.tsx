@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { GuideStepList } from "../components/GuideStepList";
@@ -19,7 +19,7 @@ import {
   reputationStanding,
   standingLabel,
 } from "../core/guide";
-import { classInfo, raceInfo } from "../core/data";
+import { classInfo, raceInfo, remainingXpToCap } from "../core/data";
 import { confirmAction, copyAddonGuide } from "../core/desktop";
 import { sameCharacterIdentity } from "../core/characterLocations";
 import { startingReputation } from "../core/reputationSources";
@@ -48,7 +48,7 @@ export function GuidePage({ id }: { id: string }) {
     syncAddon,
     settings,
   } = useApp();
-  const [selectedStep, setSelectedStep] = useState<string | null>(null);
+  const [mapPreview, setMapPreview] = useState<{ stepId: string; revision: string } | null>(null);
   const [tab, setTab] = useState<GuideTab>("overview");
   const [initialMapMode, setInitialMapMode] = useState<"atlas" | "zone">("atlas");
   const guide = guides.find((g) => g.id === id);
@@ -56,15 +56,9 @@ export function GuidePage({ id }: { id: string }) {
   const progress = guide ? progressMap[guide.id] ?? createProgress(guide, profile) : undefined;
   const cls = guide && dataset ? classInfo(dataset, guide.character.class) : undefined;
   const race = guide && dataset ? raceInfo(dataset, guide.character.race) : undefined;
-  const focused = useMemo<GuideStep | null>(() => {
-    if (!guide) return null;
-    if (selectedStep) return guide.steps.find((s) => s.id === selectedStep) ?? null;
-    return progress ? currentStep(guide, progress) : guide.steps[0] ?? null;
-  }, [guide, progress, selectedStep]);
-
   useEffect(() => {
     setTab("overview");
-    setSelectedStep(null);
+    setMapPreview(null);
   }, [id]);
 
   if (!dataset) return null;
@@ -85,6 +79,14 @@ export function GuidePage({ id }: { id: string }) {
   const openings = reputations.some(result => result.startingPoints == null) ? startingReputation(dataset, guide.character) : undefined;
   const fraction = progressFraction(guide, progress);
   const current = currentStep(guide, progress);
+  const characterLevel = Math.max(progress.level, profile?.level ?? 0);
+  const completed = current && progress.completed.includes(current.id);
+  const rewardLevel = completed ? current.level ?? characterLevel : Math.max(characterLevel, current?.level ?? 0);
+  const liveXp = Math.max(progress.level === characterLevel ? progress.xp : 0, profile?.level === characterLevel ? profile.xp : 0);
+  const rewardLimit = completed ? undefined : remainingXpToCap(dataset.meta, characterLevel, liveXp);
+  const revision = guide.routeRevision ?? guide.createdAt;
+  const mapStepId = tab === "map" && mapPreview?.revision === revision && guide.steps.some(s => s.id === mapPreview.stepId)
+    ? mapPreview.stepId : current?.id;
   const upcoming = nextSteps(guide, progress, 3);
   const active = activeId === guide.id;
   const tabs = [
@@ -101,6 +103,7 @@ export function GuidePage({ id }: { id: string }) {
   ];
 
   const changeTab = (next: GuideTab, mapMode: "atlas" | "zone" = "atlas") => {
+    setMapPreview(null);
     if (next === "map") setInitialMapMode(mapMode);
     setTab(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -109,18 +112,17 @@ export function GuidePage({ id }: { id: string }) {
     updateProgress(guide.id, (p) => markStep(p, guide, stepId, done));
   };
   const focus = (step: GuideStep) => {
-    setSelectedStep(step.id);
     if (current?.id === step.id) return;
     updateProgress(guide.id, (p) => ({ ...p, currentStepId: step.id, updatedAt: new Date().toISOString(), source: "manual" }));
   };
   const showStepOnMap = (step: GuideStep) => {
-    setSelectedStep(step.id);
     changeTab("map", hasMapPosition(step) && dataset.zoneById.get(step.zone)?.map ? "zone" : "atlas");
+    setMapPreview({ stepId: step.id, revision });
   };
   const reset = async () => {
     if (!await confirmAction("Reset every completed step in this guide?")) return;
     updateProgress(guide.id, (p) => ({ ...p, completed: [], currentStepId: guide.steps[0]?.id ?? null, updatedAt: new Date().toISOString(), source: "manual" }));
-    setSelectedStep(null);
+    setMapPreview(null);
   };
   const copyAddon = async () => {
     try {
@@ -217,7 +219,7 @@ export function GuidePage({ id }: { id: string }) {
         )}
 
         {tab === "map" && (
-          <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={focused?.id} profile={profile} title="Route and focus" defaultMode={initialMapMode} fill />
+          <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={mapStepId} profile={profile} title="Route and focus" defaultMode={initialMapMode} fill />
         )}
 
         {tab === "steps" && (
@@ -238,8 +240,8 @@ export function GuidePage({ id }: { id: string }) {
               <GuideStepList guide={guide} questById={dataset.questById} progress={progress} profile={profile} onToggle={toggle} onSelect={focus} />
             </Card>
             <div className="guide-map-pane">
-              <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={focused?.id} profile={profile} title="Route map" defaultMode="zone" fill />
-              <QuestRewardCard dataset={dataset} step={focused} level={profile?.level ?? progress.level} />
+              <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={current?.id} profile={profile} title="Route map" defaultMode="zone" fill />
+              {current && <QuestRewardCard key={current.id} dataset={dataset} step={current} level={rewardLevel} xpLimit={rewardLimit} />}
             </div>
           </div>
         )}

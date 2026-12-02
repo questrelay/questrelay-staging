@@ -16,12 +16,13 @@ DALARAN_RESIDENTS = {246016, 246017, 246020, 246600, 246664, 247001, 247003, 247
 # encounter source. A marketable material alone does not establish membership.
 OUTDOOR_DUNGEON_QUESTS = {
     719: {1740},  # Small Soran'ruk fragments in Blackfathom Deeps.
-    209: {1740},  # Large fragment in Shadowfang Keep.
+    209: {1654, 1740},  # Jordan's hammer and the large Soran'ruk fragment.
+    1581: {1654},  # Whitestone Oak Lumber from Goblin Woodcarvers.
     491: {1701, 1838, 79360, 96264},  # Roogug's vial and Charlga's note.
     796: {1951},  # Rituals of Power, in the Monastery library.
     1337: {1956},  # Obsidian Sentinel's power source.
     1477: {4143, 4146, 8232, 8236, 8253, 8257, 8413, 8418, 8422, 8425, 9053},
-    1583: {5306, 6821},  # Vosh'gajin and Pyroguard Emberseer.
+    1583: {5124, 5306, 6821},  # Unfired gauntlets, Vosh'gajin and Pyroguard Emberseer.
     2017: {5305, 5307, 7642},  # The two swordsmiths and Stratholme Holy Water.
     2057: {8258},  # Death Knight Darkreaver in the Great Ossuary.
     2557: {7581},  # Whole Dire Maul or the Warpwood Quarter selection.
@@ -58,6 +59,8 @@ def correct_dalaran_spawns(npcs, spawns):
 
 STEPS = {
     # quest ID, objective index: instance area, directions
+    (1654, 1): (1581, "Loot Whitestone Oak Lumber from a Goblin Woodcarver inside the Deadmines."),
+    (1654, 3): (209, "Pick up Jordan's Smithing Hammer in the stables inside Shadowfang Keep."),
     (1740, 1): (719, "Loot three Soran'ruk Fragments from Twilight Acolytes inside Blackfathom Deeps."),
     (1740, 2): (209, "Loot a Large Soran'ruk Fragment from a Shadowfang Darksoul inside Shadowfang Keep."),
     (1144, 1): (491, "Escort Willix from his cage to the Razorfen Kraul exit."),
@@ -69,6 +72,7 @@ STEPS = {
     (4282, 2): (1584, "Recover Golem Lord Argelmach's copy of Marshal Windsor's Lost Information in Blackrock Depths."),
     (4729, 1): (1583, "Use the cage on a Bloodaxe Worg Pup inside Blackrock Spire."),
     (4771, 2): (2057, "Place Dawn's Gambit in the Viewing Room in Scholomance."),
+    (5124, 1): (1583, "Loot the Unfired Plate Gauntlets beside the Human Remains in the lava beneath the bridge in Lower Blackrock Spire."),
     (5282, 1): (2017, "Use Egan's Blaster on spectral citizens, then on each freed soul in Stratholme."),
     (5384, 1): (2057, "Place the Blood of Innocents in the porch brazier and defeat Kirtonos."),
     (7029, 1): (2100, "Use the Filled Cerulean Vial on the vines and defeat the emerging Noxxious Scions."),
@@ -96,6 +100,13 @@ STEPS = {
 }
 
 def apply(quest):
+    # Independent, unconditional object 176089 is beside the quest giver on map
+    # 229. Quest 5103 can still be turned in without it; 5124 consumes it.
+    if quest["id"] == 5103 and (quest.get("start") or {}).get("id") == 176090:
+        quest["start"]["adjacentLoot"] = {
+            "item": 12812,
+            "instruction": "Loot the Unfired Plate Gauntlets from the lava beside the Human Remains. Keep them for Malyfous Darkhammer in Everlook.",
+        }
     for objective in quest["objectives"]:
         key = (quest["id"], objective["i"])
         if key in STEPS:
