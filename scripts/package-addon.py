@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build or check the addon archive downloaded by browser users."""
 import argparse
+import filecmp
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -69,6 +70,9 @@ def main():
                 entry.create_system = 3
                 entry.external_attr = 0o100644 << 16
                 archive.writestr(entry, contents(path), compress_type=ZIP_DEFLATED)
+        if ARCHIVE.is_file() and filecmp.cmp(temporary, ARCHIVE, shallow=False):
+            print(f"{ARCHIVE.name} is already current ({len(files)} files).")
+            return
         temporary.replace(ARCHIVE)
     finally:
         temporary.unlink(missing_ok=True)

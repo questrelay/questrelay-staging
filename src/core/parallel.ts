@@ -1,4 +1,4 @@
-import { characterMountBonus } from "./data";
+import { characterDepartureSpell, characterMountBonus } from "./data";
 import { betterRoute, createRoutePlanner, optimizeRoute, RouteSearch, scoreRoute, type OptimizeOptions, type RouteScore } from "./planner";
 import { routeTimerExpired } from "./questTimers";
 import type { Dataset, Guide, PlanProgress, PlanRequest } from "./types";
@@ -38,7 +38,7 @@ function newPlannerWorker() {
  * take longer than the entire variation-search budget. */
 const WORKER_START_TIMEOUT = 12_000;
 
-function firstWorkerRoute(request: PlanRequest, options: ParallelOptions, coverage: { dataRoot?: string; terrainAvailable: boolean; groundMountBonus: number }) {
+function firstWorkerRoute(request: PlanRequest, options: ParallelOptions, coverage: { dataRoot?: string; terrainAvailable: boolean; groundMountBonus: number; departureSpellId: number }) {
   return new Promise<{ worker: Worker; guide: Guide; score: RouteScore }>((resolve, reject) => {
     const worker = newPlannerWorker();
     const startup = setTimeout(() => fail(new Error("The route worker did not start")), WORKER_START_TIMEOUT);
@@ -92,7 +92,8 @@ export async function optimizeRouteParallel(
   }
   const dataRoot = typeof document === "undefined" ? undefined
     : new URL(`${import.meta.env.BASE_URL}data/forever`, document.baseURI).href;
-  const coverage = { dataRoot, terrainAvailable: Boolean(dataset.terrain), groundMountBonus: characterMountBonus(dataset, request.character) };
+  const coverage = { dataRoot, terrainAvailable: Boolean(dataset.terrain), groundMountBonus: characterMountBonus(dataset, request.character),
+    departureSpellId: characterDepartureSpell(dataset, request.character)?.spellId ?? 0 };
   let initial: Awaited<ReturnType<typeof firstWorkerRoute>>;
   try {
     initial = await firstWorkerRoute(request, options, coverage);

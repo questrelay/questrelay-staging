@@ -11,10 +11,12 @@ export class GroundMountTerrain {
   private expectedTerrain?: Uint8Array;
   private verified = false;
   private readonly clientBuild: number;
+  private readonly stride: number;
 
   constructor(data: ArrayBuffer) {
     const magic = new DataView(data).getUint32(0);
-    if (magic !== 0x51524d33 && magic !== 0x51524d34) throw new Error("Unsupported ground mount mask");
+    if (![0x51524d33, 0x51524d34, 0x51524d35].includes(magic)) throw new Error("Unsupported ground mount mask");
+    this.stride = magic === 0x51524d35 ? 12 : 8;
     const raw = unzlibSync(new Uint8Array(data, 4)), view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
     this.clientBuild = view.getUint32(0, true);
     const spells = view.getUint16(4, true), tiles = view.getUint16(6, true);
@@ -22,7 +24,7 @@ export class GroundMountTerrain {
     let at = 8;
     for (let i = 0; i < spells; i++, at += 5) this.bonuses.set(view.getUint32(at, true), raw[at + 4]);
     for (let i = 0; i < tiles; i++, at += 514) this.tiles.set(view.getUint16(at, true), raw.subarray(at + 2, at + 514));
-    if (magic === 0x51524d34) {
+    if (magic !== 0x51524d33) {
       this.expectedTerrain = raw.slice(at, at + 32);
       at += 32;
       const countGroups = view.getUint16(at, true);
@@ -31,7 +33,7 @@ export class GroundMountTerrain {
         const floor = view.getUint32(at, true), count = view.getUint16(at + 4, true);
         at += 6;
         this.groups.set(floor, { start: at, count });
-        at += count * 8;
+        at += count * this.stride;
       }
       this.index = view;
     }
@@ -47,18 +49,20 @@ export class GroundMountTerrain {
   }
 
   get matchesWalkGraph() { return this.verified; }
+  get departureTravelBuild() { return this.verified && this.stride === 12 ? this.clientBuild : undefined; }
 
-  indexedRun(from: number, to: number) {
-    if (!this.verified) return 0;
-    return this.lookup(from, to, 4) ?? this.lookup(to, from, 6) ?? 0;
+  indexedRun(from: number, to: number, fromStart: boolean) {
+    if (!this.verified || (fromStart && this.stride < 12)) return 0;
+    const column = fromStart ? 8 : 4;
+    return this.lookup(from, to, column) ?? this.lookup(to, from, column + 2) ?? 0;
   }
 
-  private lookup(floor: number, point: number, column: 4 | 6) {
+  private lookup(floor: number, point: number, column: number) {
     const group = this.groups.get(floor), view = this.index;
     if (!group || !view) return;
     let low = 0, high = group.count - 1;
     while (low <= high) {
-      const mid = (low + high) >>> 1, at = group.start + mid * 8, id = view.getUint32(at, true);
+      const mid = (low + high) >>> 1, at = group.start + mid * this.stride, id = view.getUint32(at, true);
       if (point === id) return view.getUint16(at + column, true);
       if (point < id) high = mid - 1;
       else low = mid + 1;

@@ -552,85 +552,95 @@ end
 local function arrayLength(array) return #array end
 local function classicOfferID(slot) return select(5, GetAvailableQuestInfo(slot)) end
 
+local function gossipRowCount(rows)
+  local count = type(rows) == "table" and readDialogueValue(arrayLength, rows)
+  return positiveInteger(count) and count or 0
+end
+
 local function availableOffers(self)
-  local modern, classic, seen = {}, {}, {}
-  local function record(list, slot, id)
+  local offers, seen = {}, {}
+  local function record(id, selectOffer, key)
     if not positiveInteger(id) then return end
-    list[#list + 1] = {slot=slot, id=id}
+    if selectOffer then offers[#offers + 1] = {id=id, select=selectOffer, key=key or id} end
     if not seen[id] then
       seen[id] = true
       explainEarlyOffer(self, id)
     end
   end
   local rows = readDialogueValue(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
-  local count = type(rows) == "table" and readDialogueValue(arrayLength, rows)
+  for index = 1, gossipRowCount(rows) do
+    local row = readDialogueValue(rawget, rows, index)
+    if type(row) == "table" then record(readDialogueValue(rawget, row, "questID"), C_GossipInfo.SelectAvailableQuest) end
+  end
+  local count = GetAvailableQuestInfo and readDialogueValue(GetNumAvailableQuests)
   if positiveInteger(count) then
-    for index = 1, count do
+    for slot = 1, count do record(readDialogueValue(classicOfferID, slot), SelectAvailableQuest, slot) end
+  end
+  return offers
+end
+
+local function isReady(value) return value == true or value == 1 end
+
+local function classicRewardId(self, slot)
+  local ok, title, ready = pcall(GetActiveTitle, slot)
+  if not ok or not isReady(publicValue(ready)) then return end
+  local id = readDialogueValue(GetActiveQuestID, slot)
+  if positiveInteger(id) then return id end
+  title = publicValue(title)
+  if type(title) == "string" and title ~= "" then
+    local entry = readDialogueValue(self.QuestLogEntry, self, title)
+    if type(entry) == "table" then return readDialogueValue(rawget, entry, "questID") end
+  end
+end
+
+local function selectReadyReward(self)
+  local fallback, fallbackKey
+  local function consider(id, selectReward, key)
+    if not positiveInteger(id) or closesPlannedQuest(self, id) then return end
+    if self:WantedQuest(id) then
+      selectReward(key)
+      return true
+    end
+    if not fallback then fallback, fallbackKey = selectReward, key end
+  end
+  if C_GossipInfo and C_GossipInfo.SelectActiveQuest then
+    local rows = readDialogueValue(C_GossipInfo.GetActiveQuests)
+    for index = 1, gossipRowCount(rows) do
       local row = readDialogueValue(rawget, rows, index)
-      if type(row) == "table" then record(modern, index, readDialogueValue(rawget, row, "questID")) end
+      if type(row) == "table" and isReady(readDialogueValue(rawget, row, "isComplete")) then
+        local id = readDialogueValue(rawget, row, "questID")
+        if consider(id, C_GossipInfo.SelectActiveQuest, id) then return true end
+      end
     end
   end
-  count = GetAvailableQuestInfo and readDialogueValue(GetNumAvailableQuests)
+  local count = GetActiveTitle and SelectActiveQuest and readDialogueValue(GetNumActiveQuests)
   if positiveInteger(count) then
-    for slot = 1, count do record(classic, slot, readDialogueValue(classicOfferID, slot)) end
+    for slot = 1, count do
+      if consider(classicRewardId(self, slot), SelectActiveQuest, slot) then return true end
+    end
   end
-  return modern, classic
+  if fallback then fallback(fallbackKey); return true end
 end
 
 function QuestRelay:AutoQuestGossip()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
-  local offers, classic = availableOffers(self)
+  local offers = availableOffers(self)
   local autoTurnIn = QuestRelayDB.settings.autoTurnIn ~= false
-  local autoAccept = QuestRelayDB.settings.autoAccept ~= false
-  local full = autoAccept and self:QuestLogFull()
-  if full and not autoTurnIn then autoAccept = false end
-  if not autoTurnIn and not autoAccept then return end
+  if autoTurnIn and selectReadyReward(self) then return end
+  if QuestRelayDB.settings.autoAccept == false then return end
+  local full = self:QuestLogFull()
+  if full and not autoTurnIn then return end
 
-  if C_GossipInfo and C_GossipInfo.GetActiveQuests and C_GossipInfo.SelectActiveQuest and autoTurnIn then
-    for _, quest in ipairs(C_GossipInfo.GetActiveQuests() or {}) do
-      if quest.isComplete and not closesPlannedQuest(self, quest.questID) then
-        C_GossipInfo.SelectActiveQuest(quest.questID)
-        return
-      end
+  local optional
+  for _, entry in ipairs(offers) do
+    local offer = questOffer(self, entry.id, not optional, full)
+    if offer == "guide" then
+      entry.select(entry.key)
+      return
     end
+    if offer == "optional" then optional = entry end
   end
-  if autoAccept and C_GossipInfo and C_GossipInfo.SelectAvailableQuest then
-    local optional
-    for _, quest in ipairs(offers) do
-      local offer = questOffer(self, quest.id, not optional, full)
-      if offer == "guide" then
-        C_GossipInfo.SelectAvailableQuest(quest.id)
-        return
-      end
-      if offer == "optional" then optional = quest.id end
-    end
-    if optional then C_GossipInfo.SelectAvailableQuest(optional); return end
-  end
-
-  if autoTurnIn and GetNumActiveQuests and GetActiveTitle and SelectActiveQuest then
-    for index = 1, GetNumActiveQuests() do
-      local title, isComplete = GetActiveTitle(index)
-      if isComplete then
-        local entry = type(title) == "string" and not (issecretvalue and issecretvalue(title)) and self:QuestLogEntry(title)
-        if not closesPlannedQuest(self, entry and entry.questID) then
-          SelectActiveQuest(index)
-          return
-        end
-      end
-    end
-  end
-  if autoAccept and SelectAvailableQuest then
-    local optional
-    for _, entry in ipairs(classic) do
-      local offer = questOffer(self, entry.id, not optional, full)
-      if offer == "guide" then
-        SelectAvailableQuest(entry.slot)
-        return
-      end
-      if offer == "optional" then optional = entry.slot end
-    end
-    if optional then SelectAvailableQuest(optional) end
-  end
+  if optional then optional.select(optional.key) end
 end
 
 function QuestRelay:AutoQuestDetail()

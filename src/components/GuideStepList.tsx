@@ -176,7 +176,7 @@ export function GuideStepList({
                       onClick={(event) => { event.stopPropagation(); onSelect(step); }}>{step.title}</button> : step.title}</strong>
                     {step.optional && <Badge tone="neutral">optional</Badge>}
                   </div>
-                  {(step.detail || step.rideApproach) && <span className="step-detail">{stepTravelDetail(step)}</span>}
+                  {(step.detail || step.rideApproach || step.travelSpell) && <span className="step-detail">{stepTravelDetail(step)}</span>}
                 </div>
                 <div className="step-meta">
                   {step.xp ? <span className="xp-chip">{step.xp.toLocaleString()} XP</span> : null}

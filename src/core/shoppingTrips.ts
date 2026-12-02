@@ -92,8 +92,8 @@ export function combineAuctionTrips(dataset: Dataset, character: CharacterProfil
   let changed = false;
   function emit(step: GuideStep, omitWalk = false) {
     clock += duration.get(step.id)! - (omitWalk ? step.travelMinutes ?? 0 : 0);
-    result.push(omitWalk || changed ? { ...step, time: clock, travelMinutes: omitWalk ? undefined : step.travelMinutes,
-      walkFrom: omitWalk ? undefined : step.walkFrom } : step);
+    result.push(omitWalk || changed ? { ...step, time: clock,
+      ...(omitWalk && { travelMinutes: undefined, walkFrom: undefined, walkPath: undefined, rideApproach: undefined, travelSpell: undefined }) } : step);
     if (step.questId && step.kind === "accept") open.add(step.questId);
     if (step.questId && step.kind === "turnin") open.delete(step.questId);
   }

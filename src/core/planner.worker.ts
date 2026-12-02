@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { characterMountBonus, loadDataset, setDataRoot } from "./data";
+import { characterDepartureSpell, characterMountBonus, loadDataset, setDataRoot } from "./data";
 import { createRoutePlanner, RouteSearch, scoreRoute } from "./planner";
 import type { PlanProgress, PlanRequest } from "./types";
 
@@ -12,6 +12,7 @@ interface WorkerMessage {
   dataRoot?: string;
   terrainAvailable?: boolean;
   groundMountBonus?: number;
+  departureSpellId?: number;
 }
 
 const scope = self as unknown as {
@@ -48,6 +49,9 @@ scope.onmessage = async (event: MessageEvent) => {
     }
     if (message.groundMountBonus !== undefined && message.groundMountBonus !== characterMountBonus(dataset, request.character)) {
       throw new Error("Worker mount speed differs from the loaded character and travel data");
+    }
+    if (message.departureSpellId !== undefined && message.departureSpellId !== (characterDepartureSpell(dataset, request.character)?.spellId ?? 0)) {
+      throw new Error("Worker class travel differs from the loaded character and terrain");
     }
     const search = new RouteSearch(message.seed ?? 1, message.lane ?? 0);
     const generate = createRoutePlanner(dataset, request);

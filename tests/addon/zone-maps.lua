@@ -70,6 +70,62 @@ assert(not tramPosition(76,1250,-4,369):find('"tramPlatform"',1,true), "no city 
 assert(not tramPosition(76,10,-4,0):find('"tramPlatform"',1,true), "a position on another physical map cannot identify a platform")
 UnitPosition = function() error("not available here") end
 assert(not QuestRelay:ProfileJSON():find('"tramPlatform"',1,true), "a restricted API must not interrupt profile capture")
+-- Localized instance name, no outdoor percentages. Only this build's mapped floor is evidence.
+inside,realName=true,"Une aile de donjon"
+local map, build=189,"71139"
+GetInstanceInfo=function() return realName,"party",1,"",5,0,false,map end
+GetBuildInfo=function() return "1.60.1",build end
+local function at(n,w,z,world)
+  UnitPosition=function() return n,w,z,world end
+  return QuestRelay:ProfileJSON():match('"instanceExit":{"trigger":(%d+),"build":71139}')
+end
+local tested={
+  {189,602,1687.57,1040.09,20.9829,1687.27,1050.09,18.6773},
+  {189,604,853.679,1308.1,19.6714,853.179,1319.18,18.6714},
+  {189,606,1608.65,-308.97,20.7824,1608.1,-318.919,18.6714},
+  {189,608,253.601,-196.804,21.0385,253.672,-206.624,18.6773},
+  {429,3190,-55.9658,159.867,-3.46206,-65.6559,159.561,-3.4647},
+  {429,3193,255.249,-9.05606,-2.58737,254.92,-19.463,-2.5596},
+}
+for _,d in ipairs(tested) do
+  map=d[1]
+  assert(tonumber(at(d[3],d[4],d[5],map))==d[2],"missing verified exit "..d[2])
+  assert(tonumber(at(d[6],d[7],d[8],map))==d[2],"missing arrival at the inside of the doorway "..d[2])
+  assert(not at(d[3],d[4],d[5]+8,map),"another floor coincides in XY")
+  assert(not at(d[4],d[3],d[5],map),"swapped world axes cannot match")
+  assert(not at(d[3],d[4],d[5],189+429-map),"position belongs to a different world")
+end
+-- Native map ID, physical position, instance type and localized name must describe the same frame.
+map=189
+local nativeInfo=GetInstanceInfo
+inside=false
+assert(not at(1687.57,1040.09,20.9829,map),"stale world ID during transition from a party instance")
+inside=true
+GetInstanceInfo=function() return realName,"none",0,"",0,0,false,map end
+assert(not at(1687.57,1040.09,20.9829,map),"incomplete native party type")
+GetInstanceInfo=function() return "Scholomance","party",1,"",5,0,false,map end
+assert(not at(1687.57,1040.09,20.9829,map),"mix of old and new localized instance names")
+GetInstanceInfo=nativeInfo
+-- Even a position on the right floor cannot choose between overlapping records.
+map=189
+local doors=QuestRelay.InstanceDoors[map].doors
+table.insert(doors,doors[1])
+assert(not at(1687.57,1040.09,20.9829,map))
+table.remove(doors)
+map=429
+assert(not at(24.56,159.45,-3.47,429),"Dire Maul 3191 has no certified exterior approach")
+map=70
+assert(not at(-228.193,34.1602,-39.2339,70) and not at(-213.72,370.607,-35.3887,70),
+  "neither Classic Uldaman doorway has a matched trigger in this Forever build")
+map,build=189,"80000"
+assert(not at(1687.57,1040.09,20.9829,189),"a different client build cannot inherit a doorway")
+build="71139"
+assert(not at(nil,0,0,189))
+assert(not at(0/0,1040.09,20.9829,189))
+UnitPosition=function() error("protected position") end
+assert(not QuestRelay:ProfileJSON():find('"instanceExit"',1,true))
+-- Resume the regular outdoor-map tests below.
+inside=false
 GetInstanceInfo=nil
 currentMap,realName=10000,"Vallée de Strangleronce"
 name,px,py,area=captured()

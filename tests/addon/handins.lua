@@ -281,6 +281,73 @@ function GetAvailableQuestInfo(i) return nil, nil, nil, nil, i == 1 and 7824 or 
 function SelectAvailableQuest(i) picked = i end
 events.GOSSIP_SHOW:RunScript("OnEvent", "GOSSIP_SHOW")
 assert(picked == 2, "the classic quest menu should also open the guide donation first")
+-- A Forever greeting can expose different rows on its modern and Classic APIs.
+-- Three independent donations at this one NPC allow all selections to be distinguished.
+do
+  local secret,oldSecret={},issecretvalue
+  issecretvalue=function(v) return v==secret end
+  holdings[2592]=60 -- A Donation of Wool is ready if there is no guide work.
+  local offers,active={},{}
+  C_GossipInfo={GetAvailableQuests=function() return offers end, GetActiveQuests=function() return active end,
+    SelectAvailableQuest=function(q) picked="offer "..q end, SelectActiveQuest=function(q) picked="reward "..q end}
+  local classicOffers,classicActive={},{}
+  GetNumAvailableQuests=function() return #classicOffers end
+  GetAvailableQuestInfo=function(slot) return nil,nil,nil,nil,classicOffers[slot] end
+  SelectAvailableQuest=function(slot) picked="offer slot "..slot end
+  GetNumActiveQuests=function() return #classicActive end
+  GetActiveTitle=function(slot) local row=classicActive[slot]; return row.name,row.complete end
+  GetActiveQuestID=function(slot) return classicActive[slot].id end
+  SelectActiveQuest=function(slot) picked="reward slot "..slot end
+  local function choose(expected)
+    picked=nil
+    events.GOSSIP_SHOW:RunScript("OnEvent","GOSSIP_SHOW")
+    assert(picked==expected, "expected "..tostring(expected)..", selected "..tostring(picked))
+  end
+  offers={{questID=7826}}
+  classicOffers={7826,secret,7827}
+  choose("offer slot 3") -- guide silk donation before optional wool
+  classicOffers={}
+  classicActive={{complete=false,id=7831},{complete=true,id=7827}}
+  choose("reward slot 2") -- guide turn-in before optional wool
+  active={{questID=7826,isComplete=true}}
+  choose("reward slot 2") -- guide reward before another completed donation
+  active={{questID=7827,isComplete=true}}
+  choose("reward 7827") -- duplicate modern/Classic entries agree on identity
+  active={};offers={{questID=7827}}
+  classicActive={{complete=true,id=7831}}
+  choose("reward slot 1") -- completed work retains priority over a new pickup
+  classicActive={};offers={{questID=7826}}
+  choose("offer 7826") -- a safe optional pickup is available when no reward is open
+  active={secret,false,{questID=secret,isComplete=true},{questID=7831,isComplete=secret},
+    {questID=7831,isComplete=0},{questID=7827,isComplete=true}}
+  choose("reward 7827")
+  C_GossipInfo.GetActiveQuests=function() error("restricted active quests") end
+  classicActive={{id=7831,complete=true},{id=secret,complete=true},{id=7831,complete=secret},{id=7827,complete=1}}
+  GetActiveTitle=function(slot)
+    if slot==1 then error("restricted title") end
+    return secret,classicActive[slot].complete
+  end
+  choose("reward slot 4")
+  GetNumActiveQuests=function() return secret end
+  choose("offer 7826")
+  C_GossipInfo.GetActiveQuests=function() return secret end
+  GetNumActiveQuests=function() error("greeting is closed") end
+  choose("offer 7826")
+  -- On clients without a native slot ID an ambiguous localized title cannot identify a reward.
+  GetNumActiveQuests=function() return 1 end
+  GetActiveTitle=function() return "A Donation of Silk",true end
+  GetActiveQuestID=nil
+  C_QuestLog={GetNumQuestLogEntries=function() return 2 end, GetInfo=function(i)
+    return {questID=i==1 and 7827 or 7834,title="A Donation of Silk"}
+  end}
+  choose("offer 7826")
+  C_QuestLog.GetNumQuestLogEntries=function() return 1 end
+  choose("reward slot 1") -- a unique log entry identifies the same Classic title
+  C_QuestLog=nil
+  C_GossipInfo,GetNumActiveQuests,GetActiveTitle,GetActiveQuestID,SelectActiveQuest=nil,nil,nil,nil,nil
+  GetNumAvailableQuests,GetAvailableQuestInfo,SelectAvailableQuest=nil,nil,nil
+  issecretvalue=oldSecret
+end
 print("Optional hand-ins require the full item, money, and reputation costs on clipboard and desktop installs")
 
 -- Existing guide strings carry only the quest, objective index and name.

@@ -108,6 +108,36 @@ it("keeps Tooga with the player on foot even when the road to Torta permits ridi
   expect(route.steps.some(s => s.kind === "fly" || s.kind === "hearth")).toBe(false);
 });
 
+it("uses the synced departure spell on the Raptor Mastery hand-in and compares it with the character's mount", async () => {
+  const quest = data.questById.get(194)!;
+  const from = quest.objectives[0].locations[0];
+  const scope = { ...data, quests: [quest], questById: new Map([[194, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...imported(), race: 6, class: 7, zone: from.zone, x: from.x, y: from.y,
+    questLog: [{ questId: 194, title: quest.name, readyForTurnIn: true }] };
+  const spell = { spellId: 2645, build: 71139, level: character.level, active: false, canActivate: true,
+    mana: 200, manaCost: 100, castMs: 3000 } as const;
+  const route = (patch: Partial<CharacterProfile>) => planRoute(scope,
+    { character: { ...character, ...patch }, preferences: defaultPreferences(50) }, { background: true });
+  const walking = await route({}), cast = await route({ classTravel: spell });
+  const active = await route({ classTravel: { ...spell, active: true, canActivate: false, mana: 0 } });
+  expect(cast.steps[0]).toMatchObject({ kind: "turnin", questId: 194, travelSpell: 2645 });
+  expect(active.steps[0].travelSpell).toBe(2645);
+  const saving = (740 / 7) * (1 - 1 / 1.4);
+  expect((walking.steps[0].time! - cast.steps[0].time!) * 60).toBeCloseTo(saving - 3, 4);
+  expect((walking.steps[0].time! - active.steps[0].time!) * 60).toBeCloseTo(saving, 4);
+  for (const text of [stepTravelDetail(cast.steps[0]), decodeGuide(encodeGuide(cast)).steps[0].detail,
+    guideToLua([cast], cast.id)]) expect(text).toContain("Ghost Wolf");
+  const mount = await route({ classTravel: spell, usableMountSpells: [18990] });
+  expect(mount.steps[0].rideApproach).toBe(true);
+  expect(mount.steps[0].travelSpell).toBeUndefined();
+  for (const patch of [{ classTravel: spell, source: "manual" as const }, { classTravel: spell, class: 1 },
+    { knownSpells: [2645] }, { classTravel: { ...spell, mana: 99 } }]) {
+    const unconfirmed = await route(patch);
+    expect(unconfirmed.steps[0].time).toBe(walking.steps[0].time);
+    expect(unconfirmed.steps[0].travelSpell).toBeUndefined();
+  }
+});
+
 it("disables baked station keys for a different walking graph", async () => {
   const file = await readFile("public/data/forever/ground-mounts.bin");
   const actual = await readFile("public/data/forever/terrain.bin");
@@ -118,10 +148,15 @@ it("disables baked station keys for a different walking graph", async () => {
   const station = data.flightPoints.find(p => p.id === 77)!;
   const brigand = data.questById.get(887)!.objectives.find(o => o.target === 3381)!.locations[0];
   expect(terrain.rideableYards(station, brigand)).toBe(1758);
+  // An already-active form cannot be carried across the station's buildings,
+  // but the outdoor return starts with 403 continuous yards before the break.
+  expect(terrain.rideableYards(station, brigand, true)).toBe(0);
+  expect(terrain.rideableYards(brigand, station, true)).toBe(403);
   const different = contents.slice();
   different[0] ^= 1;
   await mask.verifyWalkGraph(different.buffer);
   expect(terrain.rideableYards(station, brigand)).toBe(0);
+  expect(terrain.rideableYards(brigand, station, true)).toBe(0);
   expect(terrain.groundMountBonus([18990], 71139)).toBe(0);
   expect(terrain.rideableYards({ zone: 17, x: 42, y: 70 }, { zone: 17, x: 42.2, y: 70.3 })).toBe(0);
 });

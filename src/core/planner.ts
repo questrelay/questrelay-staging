@@ -1,6 +1,7 @@
 import {
   bestObjectiveLocation,
   bestLocation,
+  characterDepartureSpell,
   classInfo,
   dungeonForArea,
   factionAvailable,
@@ -11,12 +12,14 @@ import {
   isProfessionQuest,
   mobXp,
   professionName,
+  observedInstanceDoor,
   profileMapPosition,
   questXpFactor,
   remainingXpToCap,
   raceInfo,
   raceMaskIncludes,
   terrainWalkDistance,
+  terrainGroundTravel,
   terrainTravelMinutes,
   travelEstimate,
   located,
@@ -77,6 +80,7 @@ const ESTIMATED_DELIVERY_LIMIT = 50;
 const farmAlternatives = new Intl.ListFormat("en", { type: "disjunction" });
 
 interface Point {
+  departureSpell?: CharacterProfile["classTravel"];
   zone?: number | null;
   x?: number | null;
   y?: number | null;
@@ -108,7 +112,7 @@ interface PlannerState {
   flights: FlightRoutes;
   request: PlanRequest;
   prefs: PlanPreferences;
-  character: CharacterProfile;
+  character: CharacterProfile & Pick<Location, "z">;
   level: number;
   xp: number;
   minutes: number;
@@ -117,6 +121,7 @@ interface PlannerState {
   pendingWalkMinutes?: number;
   pendingWalkFrom?: Location;
   pendingRide?: boolean;
+  pendingTravelSpell?: GuideStep["travelSpell"];
   /** Quests whose optional introductions are being tried on this route. */
   pendingIntroductions?: ReadonlySet<number>;
   delayedQuestIds?: ReadonlySet<number>;
@@ -364,7 +369,8 @@ function retainSharedPrefix(trace: RouteTrace | undefined, firstChangedDecision:
 /** An optimizer's variations all use the same character, data corrections and indexes. */
 export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
   const position = profileMapPosition(dataset, request.character);
-  if (request.character.zone !== position.zone || request.character.x !== position.x || request.character.y !== position.y) {
+  if (request.character.zone !== position.zone || request.character.x !== position.x || request.character.y !== position.y ||
+      request.character.instanceExit !== position.instanceExit) {
     request = { ...request, character: { ...request.character, ...position } };
   }
   if (request.character.professions?.some(p => !p.id)) {
@@ -652,7 +658,7 @@ export function planRoute(dataset: Dataset, request: PlanRequest, options: PlanO
   return createRoutePlanner(dataset, request)(options);
 }
 
-async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights: FlightRoutes, request: PlanRequest, character: CharacterProfile, options: PlanOptions): Promise<Guide> {
+async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights: FlightRoutes, request: PlanRequest, character: CharacterProfile & Pick<Location, "z">, options: PlanOptions): Promise<Guide> {
   // A goal the character's race can never make progress on would only produce a dead
   // end in the reputation phase, so drop it before planning.
   const reputationGoals = filterExclusiveGoals(
@@ -717,9 +723,11 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     xp: Math.max(0, request.character.xp || 0),
     minutes: 0,
     position: {
+      departureSpell: character === request.character ? characterDepartureSpell(dataset, character) : undefined,
       zone: character.zone ?? startZone(dataset, character),
       x: character.x ?? (dataset.terrain ? undefined : 50),
       y: character.y ?? (dataset.terrain ? undefined : 50),
+      ...(character.z != null && { z: character.z }),
       estimated: !dataset.terrain && (character.x == null || character.y == null),
     },
     done: new Set(index.completedAtStart),
@@ -1213,7 +1221,7 @@ function startZone(dataset: Dataset, character: CharacterProfile): number {
 }
 
 /** Route from the outdoor entrance while retaining the reported instance in the saved guide. */
-function characterAtOutdoorStart(dataset: Dataset, character: CharacterProfile): CharacterProfile {
+function characterAtOutdoorStart(dataset: Dataset, character: CharacterProfile): CharacterProfile & Pick<Location, "z"> {
   if (character.zone != null && dataset.zoneById.has(character.zone)) return character;
   const byArea = character.zone != null ? dungeonForArea(dataset, character.zone) : undefined;
   const name = typeof character.zoneName === "string" ? character.zoneName.trim().toLowerCase() : undefined;
@@ -1228,6 +1236,8 @@ function characterAtOutdoorStart(dataset: Dataset, character: CharacterProfile):
     return terminal ? { ...character, zone: terminal.zone, zoneName: zoneName(dataset, terminal.zone), x: terminal.x, y: terminal.y } :
       { ...character, zone: 2257, x: undefined, y: undefined };
   }
+  const observed = observedInstanceDoor(dataset, character);
+  if (observed) return { ...character, ...observed.landing, zoneName: zoneName(dataset, observed.landing.zone) };
   const entrance = dungeons[0]?.entrance;
   if (entrance?.zone == null || !dataset.zoneById.has(entrance.zone)) return character;
   if (dungeons.some(dungeon => dungeon.entrance.zone !== entrance.zone)) return character;
@@ -1256,6 +1266,9 @@ function yieldToBrowser(): Promise<void> {
 }
 
 function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | "level" | "time"> & { level?: number; time?: number }): GuideStep {
+  // Using an item from the bag can be the first action without moving at all.
+  // Replace the point so other candidate routes retain their opening snapshot.
+  if (state.position.departureSpell) state.position = { ...state.position, departureSpell: undefined };
   const interaction = step.questId && (step.kind === "turnin" || step.kind === "accept") ? state.dataset.questById.get(step.questId) : undefined;
   if (interaction && step.kind === "accept" && step.sourceItem && carriedStarter(state, interaction) === step.sourceItem) {
     const at = walkOrigin(state.position);
@@ -1299,6 +1312,8 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
     full.travelMinutes = state.pendingWalkMinutes;
     full.walkFrom = state.pendingWalkFrom;
     if (state.pendingRide) full.rideApproach = true;
+    if (state.pendingTravelSpell) full.travelSpell = state.pendingTravelSpell;
+    state.pendingTravelSpell = undefined;
     state.pendingRide = undefined;
     state.pendingWalkFrom = undefined;
     state.pendingWalkMinutes = 0;
@@ -1385,7 +1400,7 @@ function addArrivalRidingDirections(dataset: Dataset, steps: GuideStep[]): void 
     const destination = transit.journeyDestination;
     if (!located(destination) || next.zone !== destination.zone || next.x !== destination.x || next.y !== destination.y ||
       (next.z != null && destination.z != null && next.z !== destination.z)) continue;
-    if (ridingSavesStationTime(dataset, transit.arrival, destination)) {
+    if (stationTravelMode(dataset, transit.arrival, destination)?.usesGroundMount) {
       steps[i] = { ...next, rideApproach: true, walkFrom: next.walkFrom ?? transit.arrival };
     }
   }
@@ -1546,7 +1561,7 @@ function polishRoute(state: PlannerState): void {
       clock += trip.minutes - (step.travelMinutes ?? 0);
     }
     clock += duration[index];
-    polished.push(trip ? { ...step, time: clock, travelMinutes: trip.pendingWalkMinutes, walkFrom: trip.pendingWalkFrom, rideApproach: trip.pendingRide } :
+    polished.push(trip ? { ...step, time: clock, travelMinutes: trip.pendingWalkMinutes, walkFrom: trip.pendingWalkFrom, rideApproach: trip.pendingRide, travelSpell: undefined } :
       { ...step, time: clock });
   }
   state.steps = polished;
@@ -1711,9 +1726,9 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     return true;
   };
 
-  if (!state.dataset.terrain || located(state.character)) recordVisit({
+  if (!steps[0]?.travelSpell && (!state.dataset.terrain || located(state.character))) recordVisit({
     zone: state.character.zone ?? startZone(state.dataset, state.character),
-    x: state.character.x ?? 50, y: state.character.y ?? 50,
+    x: state.character.x ?? 50, y: state.character.y ?? 50, z: state.character.z,
   }, state.character.level);
 
   for (let i = 0; i < steps.length; i++) {
@@ -1733,7 +1748,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     const walk = step.travelMinutes ?? 0;
     const elapsed = step.time! - before;
     if (walk && !step.walkOnly && located(step) && replaceTrip(step, walk, step.level)) {
-      append({ ...step, travelMinutes: undefined, walkFrom: undefined, rideApproach: undefined }, elapsed - walk);
+      append({ ...step, travelMinutes: undefined, walkFrom: undefined, rideApproach: undefined, travelSpell: undefined }, elapsed - walk);
     } else {
       append(step, elapsed);
     }
@@ -1766,7 +1781,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
 /** Replay just the travel instructions and elapsed time between two existing stops. */
 function materializeJourney(state: PlannerState, flights: FlightRoutes, from: Location, to: Location, level: number, stepId: number): PlannerState {
   const trip: PlannerState = { ...state, flights, position: from, level, stepId, steps: [], minutes: 0,
-    pendingWalkMinutes: undefined, pendingWalkFrom: undefined, pendingRide: undefined };
+    pendingWalkMinutes: undefined, pendingWalkFrom: undefined, pendingRide: undefined, pendingTravelSpell: undefined };
   moveTo(trip, to);
   return trip;
 }
@@ -1788,10 +1803,12 @@ function stationWalk(dataset: Dataset, point: Point, station: Location): number 
   return regionOf(point.zone) === regionOf(station.zone) ? 1 : travelEstimate(dataset, point, station).minutes;
 }
 
-function ridingSavesStationTime(dataset: Dataset, from: Point, to: Location): boolean {
-  if (!dataset.groundMountBonus) return false;
+function stationTravelMode(dataset: Dataset, from: Point, to: Location) {
+  if (!dataset.groundMountBonus && !from.departureSpell) return;
   const yards = terrainWalkDistance(dataset, from, to);
-  return yards !== undefined && Math.max(0.3, terrainTravelMinutes(dataset, from, to, yards)) < yards / 420;
+  if (yards === undefined) return;
+  const mode = terrainGroundTravel(dataset, from, to, yards);
+  if (Math.max(0.3, mode.minutes) < yards / 420) return mode;
 }
 
 type TransitLegs = NonNullable<ReturnType<FlightRoutes["path"]>>;
@@ -1890,7 +1907,8 @@ function atJourneyDestination(dataset: Dataset, from: Point, to: Location, walk:
 function departureDiscovery(state: TransitState, from: Point) {
   let cache = nearbyMasterCaches.get(state.dataset);
   if (!cache) nearbyMasterCaches.set(state.dataset, cache = new Map());
-  const key = `${from.zone}/${from.x}/${from.y}/${from.z}`;
+  const spell = from.departureSpell;
+  const key = `${from.zone}/${from.x}/${from.y}/${from.z}` + (spell ? `/${spell.spellId}/${spell.active}/${spell.castMs}` : "");
   let nearby = cache.get(key);
   if (!nearby) {
     nearby = localStations(state.dataset, from.zone)
@@ -1943,7 +1961,7 @@ function onwardJourney(state: TransitState, from: Point, to: Location): Journey 
   if (!dataset.terrain && !dataset.flightById.size) return direct;
   let cache = journeyCaches.get(state.flights);
   if (!cache) journeyCaches.set(state.flights, cache = new Map());
-  const key = `${from.zone}/${from.x}/${from.y}/${from.z}>${to.zone}/${to.x}/${to.y}/${to.z}`;
+  const key = `${from.zone}/${from.x}/${from.y}/${from.z}>${to.zone}/${to.x}/${to.y}/${to.z}` + (from.departureSpell ? "/departure" : "");
   const cached = cache.get(key);
   if (cached) return cached;
   const legs = stationJourney(state, from, to);
@@ -2006,7 +2024,9 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
   if (journey.discovery) {
     const { station, approach } = journey.discovery;
     state.minutes += approach;
+    const spell = stationTravelMode(state.dataset, state.position, station)?.travelSpell;
     learnFlightPoint(state, station, walkOrigin(state.position));
+    if (spell) state.steps[state.steps.length - 1].travelSpell = spell;
     state.position = station;
   }
   const origin = walkOrigin(state.position);
@@ -2022,11 +2042,11 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
       const board = legs[0].from;
       const leave = legs[legs.length - 1].to;
       const landingWalkMinutes = stationWalk(state.dataset, leave, location);
-      const rideToBoard = ridingSavesStationTime(state.dataset, state.position, board);
+      const boardingMode = stationTravelMode(state.dataset, state.position, board);
       const approach = board.zone !== currentZone
-        ? `${rideToBoard ? "Travel" : "Walk"} to ${shortFlightName(board.name)} in ${zoneName(state.dataset, board.zone)} (${board.x.toFixed(1)}, ${board.y.toFixed(1)}) · ` : "";
+        ? `${boardingMode ? "Travel" : "Walk"} to ${shortFlightName(board.name)} in ${zoneName(state.dataset, board.zone)} (${board.x.toFixed(1)}, ${board.y.toFixed(1)}) · ` : "";
       const walkOn = leave.zone !== location.zone
-        ? ` · ${ridingSavesStationTime(state.dataset, leave, location) ? "Travel" : "Walk"} from ${shortFlightName(leave.name)} to ${zoneName(state.dataset, location.zone)} (${location.x.toFixed(1)}, ${location.y.toFixed(1)})` : "";
+        ? ` · ${stationTravelMode(state.dataset, leave, location) ? "Travel" : "Walk"} from ${shortFlightName(leave.name)} to ${zoneName(state.dataset, location.zone)} (${location.x.toFixed(1)}, ${location.y.toFixed(1)})` : "";
       state.minutes += stationWalk(state.dataset, state.position, board);
       for (let index = 0; index < legs.length; ) {
         const leg = legs[index];
@@ -2053,7 +2073,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
             y: start.y,
             z: start.z,
             walkFrom: index === 0 ? origin : undefined,
-            ...(index === 0 && rideToBoard && { rideApproach: true }),
+            ...(index === 0 && boardingMode && { rideApproach: boardingMode.usesGroundMount, travelSpell: boardingMode.travelSpell }),
             flightTo: end.id,
             arrival: walkOrigin(end),
             journeyDestination: last === legs.length - 1 ? location : undefined,
@@ -2080,7 +2100,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
             y: leg.from.y,
             z: leg.from.z,
             walkFrom: index === 0 ? origin : undefined,
-            ...(index === 0 && rideToBoard && { rideApproach: true }),
+            ...(index === 0 && boardingMode && { rideApproach: boardingMode.usesGroundMount, travelSpell: boardingMode.travelSpell }),
             arrival: walkOrigin(leg.to),
             journeyDestination: index === legs.length - 1 ? location : undefined,
           });
@@ -2111,6 +2131,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
   if (!estimate.zoneChanged || sameRegion) {
     state.pendingWalkFrom ??= origin;
     if (estimate.usesGroundMount) state.pendingRide = true;
+    if (estimate.travelSpell) state.pendingTravelSpell = estimate.travelSpell;
     state.pendingWalkMinutes = (state.pendingWalkMinutes ?? 0) + minutes;
     return;
   }
@@ -2118,6 +2139,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
     kind: "travel",
     title: estimate.zoneChanged ? `Travel to ${destination}` : title ?? `Travel to ${destination}`,
     ...(estimate.usesGroundMount && { rideApproach: true }),
+    ...(estimate.travelSpell && { travelSpell: estimate.travelSpell }),
     detail: estimate.zoneChanged
       ? `From ${zoneName(state.dataset, currentZone)} · about ${Math.max(1, Math.round(estimate.minutes))} min`
       : `${Math.max(1, Math.round(estimate.minutes))} min on foot`,
@@ -3613,6 +3635,7 @@ function chooseFarm(state: PlannerState, faction: number, remaining: number, off
     preview.steps.length = 0;
     preview.pendingWalkMinutes = 0;
     preview.pendingRide = undefined;
+    preview.pendingTravelSpell = undefined;
     moveTo(preview, location);
     return preview.steps.some(s => s.manualTransfer) ? Infinity : preview.minutes;
   };
@@ -6032,6 +6055,7 @@ function shortestDungeonStops(state: PlannerState, original: DungeonStop[], dest
     preview.steps.length = 0;
     preview.pendingWalkMinutes = 0;
     preview.pendingRide = undefined;
+    preview.pendingTravelSpell = undefined;
     moveTo(preview, to);
     return preview.steps.some(s => s.manualTransfer) ? Infinity : preview.minutes;
   }));

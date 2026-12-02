@@ -119,10 +119,11 @@ export function CharacterEditor({
         </Field>
         <Field label="Class" htmlFor="character-class">
           <CharacterSelect kind="class" value={character.class} options={classes}
-            onChange={(id) => { if (id !== character.class) onChange({ ...character, class: id, usableMountSpells: undefined }); }} />
+            onChange={(id) => { if (id !== character.class) onChange({ ...character, class: id, usableMountSpells: undefined, classTravel: undefined }); }} />
         </Field>
         <Field label="Start level">
-          <Stepper value={character.level} min={1} max={Math.max(1, targetLevel - 1)} onChange={(level) => onChange({ ...character, level, xp: 0, usableMountSpells: level < character.level ? undefined : character.usableMountSpells })} />
+          <Stepper value={character.level} min={1} max={Math.max(1, targetLevel - 1)} onChange={(level) => onChange({ ...character, level, xp: 0,
+            usableMountSpells: level < character.level ? undefined : character.usableMountSpells, classTravel: undefined })} />
         </Field>
         {showTarget && (
           <Field label="Target level">

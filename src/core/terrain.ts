@@ -269,6 +269,7 @@ export class TerrainRouter {
   }
 
   groundMountBonus(spells: readonly number[], clientBuild?: number) { return this.mounts?.speedBonus(spells, clientBuild) ?? 0; }
+  get departureTravelBuild() { return this.mounts?.departureTravelBuild; }
 
   private clearStraightCell(map: number, row: number, col: number) {
     // The player's exact endpoints may be off the sampled cell centers.
@@ -283,7 +284,7 @@ export class TerrainRouter {
     return Number.isSafeInteger(packed) ? packed : floorKey(a) + "/" + floorKey(b);
   }
 
-  rideableYards(from: Location, to: Location): number {
+  rideableYards(from: Location, to: Location, fromStart = false): number {
     if (!this.mounts?.matchesWalkGraph) return 0;
     const ends = this.ends(from, to);
     if (!ends) return 0;
@@ -291,7 +292,10 @@ export class TerrainRouter {
     if (!this.distances.has(key)) this.distance(from, to);
     const distance = this.distances.get(key);
     if (distance === undefined || distance === null || !Number.isFinite(distance)) return 0;
-    if (distance !== direct) return this.mounts.indexedRun(floorKey(a), floorKey(b));
+    if (distance !== direct) {
+      if (fromStart && !this.clearStraightCell(p.map, a.row, a.col)) return 0;
+      return this.mounts.indexedRun(floorKey(a), floorKey(b), fromStart);
+    }
     let allowed = this.straightRides.get(key);
     if (allowed === undefined) {
       allowed = this.straight(a, b, true);

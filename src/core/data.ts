@@ -1,6 +1,8 @@
 import { GroundMountTerrain } from "./groundMountTerrain";
+import { CLASS_TRAVEL_SPELLS, sanitizeClassTravel } from "./classTravel";
 import type {
   CharacterProfile,
+  ClassTravelSnapshot,
   Dataset,
   DatasetMeta,
   Dungeon,
@@ -249,7 +251,33 @@ export function profileMapPosition(dataset: Dataset, profile: Partial<CharacterP
   if (valid && zone == null && profile.source === "manual" && profile.zone == null && !name && profile.race != null) {
     zone = startZoneFor(dataset, profile.race);
   }
-  return valid && zone != null && dataset.zoneById.has(zone) ? { zone, x, y } : { zone, x: undefined, y: undefined };
+  const door = profile.instanceExit == null ? {} : {
+    instanceExit: observedInstanceDoor(dataset, profile) ? profile.instanceExit : undefined,
+  };
+  return valid && zone != null && dataset.zoneById.has(zone) ? { zone, x, y, ...door } :
+    { zone, x: undefined, y: undefined, ...door };
+}
+
+/** A localized name can identify a wing. A recognized different place cannot name the recorded instance. */
+export function profileZoneName(dataset: Dataset, profile: Partial<CharacterProfile>): string | undefined {
+  const name = typeof profile.zoneName === "string" ? profile.zoneName : undefined;
+  const instance = profile.zone != null && dataset.dungeonById.get(profile.zone);
+  if (!name || !instance || !instance.exitDoors) return name;
+  const normalized = name.trim().toLowerCase();
+  const matches = (dungeon: Dungeon) => dungeon.name.toLowerCase() === normalized ||
+    dungeon.aliases?.some(alias => alias.toLowerCase() === normalized);
+  if (matches(instance)) return name;
+  const elsewhere = dataset.dungeons.some(matches) || dataset.zones.some(z => z.name.toLowerCase() === normalized);
+  return elsewhere ? instance.name : name;
+}
+
+/** A door observed in an older profile is useful only with its matching build, area and trigger. */
+export function observedInstanceDoor(dataset: Dataset, profile: Partial<CharacterProfile>) {
+  if (profile.source !== "addon" || profile.zone == null || !profile.instanceExit ||
+      profile.x != null || profile.y != null || profileZoneName(dataset, profile) !== profile.zoneName) return undefined;
+  const group = dataset.dungeonById.get(profile.zone)?.exitDoors;
+  const { build, trigger } = profile.instanceExit;
+  return group && group.build === build ? group.doors.find(door => door.id === trigger) : undefined;
 }
 
 /** Profile zone IDs and dungeon areas refer to the same area catalog. */
@@ -257,7 +285,7 @@ export function dungeonForArea(dataset: Dataset, area: number): Dungeon | undefi
   return dataset.dungeonById.get(area) ?? dataset.dungeons.find(dungeon => dungeon.areas.includes(area));
 }
 
-type PartialPoint = { zone?: number | null; x?: number | null; y?: number | null; walkOnly?: boolean };
+type PartialPoint = { zone?: number | null; x?: number | null; y?: number | null; walkOnly?: boolean; departureSpell?: ClassTravelSnapshot };
 
 export function located(point?: PartialPoint | null): point is Location {
   return point?.zone != null && point.x != null && point.y != null;
@@ -323,6 +351,7 @@ export interface TravelEstimate {
   zoneChanged: boolean;
   terrainYards?: number;
   usesGroundMount?: boolean;
+  travelSpell?: ClassTravelSnapshot["spellId"];
 }
 
 /** A city-only snapshot can still rule out walking across a known terrain barrier. */
@@ -340,14 +369,39 @@ export function terrainWalkDistance(dataset: Dataset, from: PartialPoint | null,
 /** Apply the mount only to one continuous, certified stretch of the walking route.
  * One three-second mounting cast and a conservative 1.5 s dismount/interaction
  * allowance are paid per leg. Physical distances and reachability stay separate. */
-export function terrainTravelMinutes(dataset: Pick<Dataset, "groundMountBonus" | "terrain">, from: PartialPoint | null, to: PartialPoint | null, yards: number) {
+export function terrainGroundTravel(dataset: Pick<Dataset, "groundMountBonus" | "terrain">, from: PartialPoint | null, to: PartialPoint | null,
+  yards: number): Pick<TravelEstimate, "minutes" | "usesGroundMount" | "travelSpell"> {
   const bonus = dataset.groundMountBonus;
-  const transitionYards = 4.5 * 7;
-  if (!bonus || to?.walkOnly || !Number.isFinite(yards) || yards * bonus / (100 + bonus) <= transitionYards ||
-    !located(from) || !located(to)) return yards / 420;
-  const ride = Math.min(yards, dataset.terrain?.rideableYards?.(from, to) ?? 0);
-  const savedYards = ride * bonus / (100 + bonus) - transitionYards;
-  return (yards - Math.max(0, savedYards)) / 420;
+  const spell = from?.departureSpell;
+  const foot = { minutes: yards / 420 };
+  if ((!bonus && !spell) || to?.walkOnly || !Number.isFinite(yards) || !located(from) || !located(to)) return foot;
+  const mountCost = 4.5 * 7;
+  let mountSaving = 0;
+  if (bonus && yards * bonus / (100 + bonus) > mountCost) {
+    const stretch = Math.min(yards, dataset.terrain?.rideableYards?.(from, to) ?? 0);
+    mountSaving = Math.max(0, stretch * bonus / (100 + bonus) - mountCost);
+  }
+  if (spell) {
+    const { speedBonus, gcdMs } = CLASS_TRAVEL_SPELLS[spell.spellId];
+    // This snapshot establishes one departure, before a fight, a swim or a
+    // transfer can remove the aura or spend the mana needed to cast it.
+    const stretch = Math.min(yards, dataset.terrain?.rideableYards?.(from, to, true) ?? 0);
+    const travel = stretch / (7 * (1 + speedBonus / 100));
+    const seconds = spell.active ? travel : Math.max(gcdMs / 1000, spell.castMs / 1000 + travel);
+    const saved = stretch - seconds * 7;
+    if (saved > mountSaving) return { minutes: (yards - saved) / 420, travelSpell: spell.spellId };
+  }
+  return mountSaving ? { minutes: (yards - mountSaving) / 420, usesGroundMount: true } : foot;
+}
+
+export function terrainTravelMinutes(dataset: Pick<Dataset, "groundMountBonus" | "terrain">, from: PartialPoint | null, to: PartialPoint | null, yards: number) {
+  return terrainGroundTravel(dataset, from, to, yards).minutes;
+}
+
+export function characterDepartureSpell(dataset: Dataset, character: CharacterProfile): ClassTravelSnapshot | undefined {
+  if (character.source !== "addon" || !character.classTravel || !located(character) || !dataset.zoneById.has(character.zone) ||
+      dataset.terrain?.departureTravelBuild !== character.classTravel.build) return;
+  return sanitizeClassTravel(character.classTravel, character.class, character.level);
 }
 
 export function characterMountBonus(dataset: Dataset, character: CharacterProfile): number {
@@ -392,9 +446,8 @@ export function travelEstimate(
   const terrainYards = terrainWalkDistance(dataset, from, to);
   if (terrainYards !== undefined) {
     const sameZone = from.zone === to.zone;
-    const moving = terrainTravelMinutes(dataset, from, to, terrainYards);
-    return { minutes: moving + 0.3, sameZone, zoneChanged: !sameZone, terrainYards,
-      ...(moving < terrainYards / 420 && { usesGroundMount: true }) };
+    const ground = terrainGroundTravel(dataset, from, to, terrainYards);
+    return { ...ground, minutes: ground.minutes + 0.3, sameZone, zoneChanged: !sameZone, terrainYards };
   }
   if (from.zone === to.zone && from.x != null && from.y != null && to.x != null && to.y != null) {
     const yards = zoneDistance(dataset, to.zone, { x: from.x, y: from.y }, { x: to.x, y: to.y });

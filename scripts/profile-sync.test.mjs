@@ -12,32 +12,42 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-test("route workers use the same mounted travel costs as the character preview", async () => {
+test("route workers agree with the preview on mounts and the character's opening travel spell", async () => {
   const filename = (await readdir(new URL("../dist/assets/", import.meta.url))).find(name => name.startsWith("planner.worker-") && name.endsWith(".js"));
   assert.ok(filename);
   const page = await browser.newPage();
   try {
     await page.goto(server.resolvedUrls.local[0]);
-    const generate = (spells, expectedBonus) => page.evaluate(({ filename, spells, expectedBonus }) => new Promise((resolve, reject) => {
+    const generate = (spells, expectedBonus, departure = {}) => page.evaluate(({ filename, spells, expectedBonus, departure }) => new Promise((resolve, reject) => {
       const worker = new Worker(new URL("assets/" + filename, document.baseURI), { type: "module" });
       worker.onerror = event => { worker.terminate(); reject(new Error(event.message)); };
       worker.onmessage = ({ data }) => {
         if (data.type !== "error" && data.type !== "initial") return;
         worker.terminate();
-        resolve(data.type === "error" ? data.message : data.guide.summary.estimatedMinutes);
+        resolve(data.type === "error" ? data.message : {
+          minutes: data.guide.summary.estimatedMinutes, first: data.guide.steps[0].title,
+          spells: data.guide.steps.map(step => step.travelSpell).filter(Boolean),
+        });
       };
-      worker.postMessage({ type: "start", initial: true, terrainAvailable: true, groundMountBonus: expectedBonus,
+      worker.postMessage({ type: "start", initial: true, terrainAvailable: true, groundMountBonus: expectedBonus, departureSpellId: departure.expectedId,
         dataRoot: new URL("data/forever", document.baseURI).href, request: {
           character: { source: "addon", race: 6, class: 1, level: 49, xp: 0, zone: 17, x: 44.46, y: 59.1,
-            questsDone: [], questLog: [], professions: [], usableMountBuild: 71139, usableMountSpells: spells },
+            questsDone: [], questLog: [], professions: [], usableMountBuild: 71139, usableMountSpells: spells, ...departure.profile },
           preferences: { targetLevel: 50, professions: [], preferredZones: [], excludedZones: [], dungeons: [],
             mandatoryDungeons: [], reputationGoals: [], includeClassQuests: true },
         } });
-    }), { filename, spells, expectedBonus });
+    }), { filename, spells, expectedBonus, departure });
     assert.match(String(await generate([], 60)), /mount/i);
     assert.match(String(await generate([18990], 0)), /mount/i);
-    assert.equal(typeof await generate([18990], 60), "number");
-    assert.equal(typeof await generate([], 0), "number");
+    assert.equal(typeof (await generate([18990], 60)).minutes, "number");
+    assert.equal(typeof (await generate([], 0)).minutes, "number");
+    const profile = { class: 7, zone: 33, x: 25.72, y: 15.81,
+      questLog: [{ questId: 194, title: "Raptor Mastery", readyForTurnIn: true }],
+      classTravel: { build: 71139, spellId: 2645, level: 49, active: true, canActivate: false, mana: 0, manaCost: 100, castMs: 3000 } };
+    assert.match(String(await generate([], 0, { profile, expectedId: 0 })), /class travel/i);
+    const trip = await generate([], 0, { profile, expectedId: 2645 });
+    assert.equal(trip.first, "Fly to Booty Bay");
+    assert.deepEqual(trip.spells, [2645]);
   } finally { await page.close(); }
 });
 

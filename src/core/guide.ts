@@ -1,3 +1,4 @@
+import { CLASS_TRAVEL_SPELLS, sanitizeClassTravel } from "./classTravel";
 import type {
   AppSettings,
   CharacterProfile,
@@ -16,7 +17,7 @@ import type {
   CurrentStanding,
   StepKind,
 } from "./types";
-import { characterMountBonus, profileMapPosition, questXpFactor, xpForLevel } from "./data";
+import { characterDepartureSpell, characterMountBonus, profileMapPosition, profileZoneName, questXpFactor, xpForLevel } from "./data";
 import { importedQuestTimer } from "./questTimers";
 import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
@@ -126,11 +127,16 @@ export function defaultPreferences(targetLevel = 60): PlanPreferences {
 
 export function groundTravelPace(dataset: Dataset, character: CharacterProfile): string {
   const bonus = characterMountBonus(dataset, character);
-  return bonus ? `+${bonus}% mount speed outdoors` : "Walking pace";
+  const mount = bonus ? `+${bonus}% mount speed outdoors` : "";
+  const spell = characterDepartureSpell(dataset, character);
+  if (!spell) return mount || "Walking pace";
+  return [mount, `${CLASS_TRAVEL_SPELLS[spell.spellId].name} available at departure`].filter(Boolean).join(" · ");
 }
 
 /** Keep route timing guidance out of the objective text used for quest matching. */
 export function stepTravelDetail(step: GuideStep): string {
+  const spell = step.travelSpell && CLASS_TRAVEL_SPELLS[step.travelSpell];
+  if (spell) return [step.detail, `Use ${spell.name} on the outdoor approach.`].filter(Boolean).join(" · ");
   if (step.rideApproach !== true) return step.detail ?? "";
   return [step.detail, "Ride the outdoor stretch on the way to this stop."].filter(Boolean).join(" · ");
 }
@@ -632,7 +638,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     ...profileMapPosition(dataset, profile),
     tramPlatform: profile.zone === 2257 && (profile.tramPlatform === 1537 || profile.tramPlatform === 1519)
       ? profile.tramPlatform : undefined,
-    zoneName: typeof profile.zoneName === "string" ? profile.zoneName : undefined,
+    zoneName: profileZoneName(dataset, profile),
     hearth: profile.hearth?.trim() || undefined,
     merchantsFavor: Number.isSafeInteger(profile.merchantsFavor) && profile.merchantsFavor! >= 0 ? profile.merchantsFavor : undefined,
     moneyCopper: Number.isSafeInteger(profile.moneyCopper) && profile.moneyCopper! >= 0 ? profile.moneyCopper : undefined,
@@ -648,6 +654,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     bagFreeSlots: profile.bagFreeSlots != null && Number.isSafeInteger(profile.bagFreeSlots) && profile.bagFreeSlots >= 0
       ? profile.bagFreeSlots : undefined,
     bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),
+    classTravel: profile.source === "addon" ? sanitizeClassTravel(profile.classTravel, cls, level) : undefined,
     usableMountBuild: Number.isSafeInteger(profile.usableMountBuild) && profile.usableMountBuild! > 0 ? profile.usableMountBuild : undefined,
     usableMountSpells: Array.isArray(profile.usableMountSpells)
       ? [...new Set(profile.usableMountSpells.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,

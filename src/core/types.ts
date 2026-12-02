@@ -414,6 +414,9 @@ export interface Dungeon {
   instanceType?: 1 | 2;
   /** A profile inside this instance does not establish a single outdoor exit pin. */
   multipleExitPoints?: boolean;
+  exitDoors?: { build: number; world: number; doors: {
+    id: number; trigger: [number, number, number]; entry: [number, number, number]; landing: Pick<Location, "zone" | "x" | "y" | "z">;
+  }[] };
   aliases?: string[];
   areas: number[];
   levelMin: number;
@@ -573,7 +576,7 @@ export interface FlightData {
 export interface Dataset {
   /** Outdoor walking distances in yards. Infinity means no mapped walking connection. */
   terrain?: Pick<import("./terrain").TerrainRouter, "distance" | "path"> &
-    Partial<Pick<import("./terrain").TerrainRouter, "groundMountBonus" | "rideableYards">>;
+    Partial<Pick<import("./terrain").TerrainRouter, "groundMountBonus" | "rideableYards" | "departureTravelBuild">>;
   groundMountBonus?: number;
   meta: DatasetMeta;
   zones: Zone[];
@@ -638,6 +641,18 @@ export interface ReputationState {
   atWar?: boolean;
 }
 
+/** A current personal outdoor movement effect, or one cast the player can afford at capture. */
+export interface ClassTravelSnapshot {
+  build: number;
+  spellId: 783 | 2645 | 5118;
+  level: number;
+  active: boolean;
+  canActivate: boolean;
+  mana: number;
+  manaCost: number;
+  castMs: number;
+}
+
 export interface CharacterProfile {
   name: string;
   /** Quantities in carried bags. Absent on older or unavailable snapshots. */
@@ -665,6 +680,8 @@ export interface CharacterProfile {
   y?: number;
   /** City served by the platform observed inside the Deeprun Tram (area 2257). */
   tramPlatform?: 1537 | 1519;
+  /** Native trigger observed on its own floor inside this dungeon on the matching client build. */
+  instanceExit?: { trigger: number; build: number };
   /** The inn the player's hearthstone is currently bound to, as the client reports it. */
   hearth?: string;
   /** Seconds remaining on the carried hearthstone at the time of the addon snapshot. */
@@ -677,6 +694,7 @@ export interface CharacterProfile {
   usableMountSpells?: number[];
   /** Client build that confirmed mount eligibility. */
   usableMountBuild?: number;
+  classTravel?: ClassTravelSnapshot;
   /** Confirmed learned spells used by quest eligibility checks. */
   knownSpells?: number[];
   /** Spell IDs queried successfully, including spells the character does not know. */
@@ -770,6 +788,8 @@ export interface GuideStep {
   travelMinutes?: number;
   /** This approach was priced with a confirmed outdoor riding stretch. */
   rideApproach?: boolean;
+  /** Class movement spell used on the opening outdoor approach. */
+  travelSpell?: ClassTravelSnapshot["spellId"];
   /** A quest follower must accompany the player for this walk. */
   walkOnly?: boolean;
   /** Starting position of the walk to this action or boarding point. */

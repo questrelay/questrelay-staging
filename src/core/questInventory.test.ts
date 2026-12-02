@@ -4,7 +4,9 @@ import { loadDataset } from "./data";
 import { planRoute } from "./planner";
 import { defaultPreferences } from "./guide";
 import { questMaterialCosts, missingTurnInMaterials } from "./questInventory";
-import { parseProfile } from "./addon";
+import { decodeGuide, encodeGuide, guideToLua, parseProfile } from "./addon";
+import { prepareAddonGuides } from "./addonWalks";
+import { combineAuctionTrips } from "./shoppingTrips";
 import { completeHandins, questItemRequirements } from "./questItems";
 import type { CharacterProfile, Dataset, Quest } from "./types";
 
@@ -123,6 +125,38 @@ it("accepts two confirmed Light's Hope writs and shops for both before returning
     "Buy Imperial Plate Chest ×3 at the auction house", "Buy Volcanic Hammer ×3 at the auction house",
   ]);
   expect(guide.steps.filter(s => s.kind === "fly" && s.title === "Fly to Undercity")).toHaveLength(1);
+});
+
+it("keeps the Hammerfall riding trail once when two Undercity purchases share a return to Muggol", async () => {
+  const writs = [94212, 94221].map(id => world.questById.get(id)!);
+  const profile = { level: 59, zone: 45, x: 48.62, y: 55.84, usableMountBuild: 71139, usableMountSpells: [23249],
+    bagItems: { 264012: 1, 264021: 1 }, questLog: writs.map(q => ({ questId: q.id, title: q.name })) };
+  // Both original outings have a real mounted approach from the Hammerfall flight master.
+  const guides = await Promise.all(writs.map(q => generate([q], { ...profile, questLog: [{ questId: q.id, title: q.name }] })));
+  const prepared = await prepareAddonGuides(guides, world);
+  let elapsed = 0;
+  const separate = prepared.flatMap((g, i) => {
+    const [out, buy, back, turn] = g.steps;
+    expect(buy.title).toMatch(/at the auction house/);
+    expect(back.title).toBe("Fly to Hammerfall");
+    expect(back.arrivalPath).toBeTruthy();
+    expect(turn).toMatchObject({ kind: "turnin", npcId: 257296, rideApproach: true });
+    // An encoded approach can also be stored on the objective itself.
+    const steps = [out, buy, back, { ...turn, walkPath: back.arrivalPath }].map(s =>
+      ({ ...s, id: `${i}-${s.id}`, time: elapsed + s.time! }));
+    elapsed = steps.at(-1)!.time;
+    return steps;
+  });
+  const steps = combineAuctionTrips(world, { ...warrior, ...profile }, separate);
+  expect(steps.map(s => s.kind)).toEqual(["fly", "collect", "collect", "fly", "turnin", "turnin"]);
+  const guide = { ...guides[0], steps };
+  const rewards = decodeGuide(encodeGuide(guide)).steps.filter(s => s.kind === "turnin");
+  expect(rewards.map(s => s.walkPath)).toEqual([separate[3].walkPath, undefined]);
+  expect(rewards.map(s => Boolean(s.detail?.includes("Ride the outdoor stretch")))).toEqual([true, false]);
+  expect(steps[3].arrivalPath).toBe(separate[2].arrivalPath);
+  const lua = guideToLua([guide], guide.id).split("\n").filter(line => line.includes('kind="turnin"'));
+  expect(lua.map(line => line.includes("Ride the outdoor stretch"))).toEqual([true, false]);
+  expect(lua.map(line => line.includes('walkPath="'))).toEqual([true, false]);
 });
 
 it("retains a complete bag snapshot across profile import and distinguishes unavailable bags", () => {

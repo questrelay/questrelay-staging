@@ -1,4 +1,4 @@
-import { dungeonForArea } from "./data";
+import { dungeonForArea, profileZoneName } from "./data";
 import type { CharacterProfile, Dataset } from "./types";
 
 interface CharacterLocation {
@@ -25,7 +25,7 @@ export function compatibleCharacters(a: CharacterProfile, b: CharacterProfile): 
 
 function observedZone(character: CharacterProfile, dataset: Dataset): string | undefined {
   if (character.source !== "addon") return undefined;
-  const name = typeof character.zoneName === "string" ? character.zoneName.trim() : undefined;
+  const name = profileZoneName(dataset, character)?.trim();
   if (name && name.toLowerCase() !== "unknown") return name;
   if (character.zone == null) return undefined;
   return dataset.zoneById.get(character.zone)?.name ?? dungeonForArea(dataset, character.zone)?.name;

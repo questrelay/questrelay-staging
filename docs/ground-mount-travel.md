@@ -23,3 +23,19 @@ node scripts/mount-stations.mjs scripts/forever-ground-mount-cells.bin public/da
 ```
 
 The normal data extraction rebuilds the travel index from the checked-in permission cells, walking graph and quest locations. Run the station command again after changing path reconstruction. Workers compare the index’s SHA-256 walking-graph fingerprint before using any precomputed floor IDs.
+
+## Class travel observed by the addon
+
+On Forever build 71139, the addon can record a trained outdoor movement spell and the mana available for it. The player must be alive, on dry outdoor ground, out of combat, off a mount and outside vehicles. An active effect needs a permanent helpful aura cast by that player and a running speed consistent with the spell. For an inactive effect the client must report a ready cooldown, a usable spell, and enough mana for its current cost. A discounted cast uses the cost and cast time reported for that character. An active toggle proves only the current effect. Older profiles carry no class travel observation. [Forever spell API](https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_APIDocumentationGenerated/SpellDocumentation.lua) · [Player aura API](https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitAuraDocumentation.lua)
+
+| Spell | Outdoor run speed bonus | Base mana cost | Base cast |
+| --- | ---: | ---: | ---: |
+| Travel Form (783) | 40% | 20% of base mana | Instant |
+| Ghost Wolf (2645) | 40% | 100 mana | 3 seconds |
+| Aspect of the Cheetah (5118) | 30% | 40 mana | Instant |
+
+In the installed build, all three spells have indefinite duration (SpellDuration 21), zero mana upkeep and a 1.5-second global cooldown (start recovery category 133). A global cooldown limits the next action and overlaps an existing cast. SpellPower entries 169455, 171027 and 173225 give the base mana costs. SpellEffect gives Ghost Wolf and Cheetah their movement bonuses. Druid Travel Form selects shapeshift form 3, whose Travel Form passive (5419) supplies the speed effect. Cheetah can trigger Dazed (15571) on damage for four seconds, so a combat or slowed snapshot cannot establish its normal travel speed. [Travel Form](https://www.wowhead.com/forever/spell=783/travel-form) · [Ghost Wolf](https://www.wowhead.com/forever/spell=2645/ghost-wolf) · [Aspect of the Cheetah](https://www.wowhead.com/forever/spell=5118/aspect-of-the-cheetah)
+
+The planner compares walking, riding, and the confirmed spell on the first trip from the recorded outdoor position. A fresh cast pays the player's cast time. An active form can continue immediately. Only the continuous dry stretch from departure gets the speed bonus. The first interaction, including boarding a flight, uses up the observation. The step details identify the spell when it saves time.
+
+To inspect these records locally, use the export and hotfix commands above for SpellPower, SpellCooldowns, SpellCategories, SpellDuration, SpellShapeshiftForm, SpellLevels, SpellEffect, SpellMisc and SpellCastTimes. Apply hotfix rows by increasing PushID before reading the spell entries.

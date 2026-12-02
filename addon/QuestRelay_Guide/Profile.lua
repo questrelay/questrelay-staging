@@ -654,6 +654,85 @@ local function tramPlatform(area)
   if ok then return platform end
 end
 
+-- Test the short doorway between the exit trigger and the return teleport's
+-- landing in three dimensions. UnitPosition gives north, west, height, world.
+local function observedInstanceExit(self, area, zoneName)
+  if not area or not self.InstanceDoors or not UnitPosition or not GetBuildInfo then return end
+  local ok, id = pcall(function()
+    local n, w, z, world = UnitPosition("player")
+    local group = self.InstanceDoors[world]
+    if not group or group.area ~= area or not IsInInstance or IsInInstance() ~= true or not GetInstanceInfo then return end
+    local name, kind, _, _, _, _, _, instance = GetInstanceInfo()
+    if instance ~= world or kind ~= "party" or type(name) ~= "string" or name == "" or name ~= zoneName then return end
+    local _, build = GetBuildInfo()
+    if tonumber(build) ~= group.build or type(n) ~= "number" or type(w) ~= "number" or type(z) ~= "number" then return end
+    local found
+    for _, door in ipairs(group.doors) do
+      local a, b = door.trigger, door.entry
+      local dn, dw, dz = b[1]-a[1], b[2]-a[2], b[3]-a[3]
+      local pn, pw, pz = n-a[1], w-a[2], z-a[3]
+      local t = math.max(0, math.min(1, (pn*dn + pw*dw + pz*dz) / (dn*dn + dw*dw + dz*dz)))
+      if (pn-t*dn)^2 + (pw-t*dw)^2 + (pz-t*dz)^2 <= 3^2 then
+        if found then return end
+        found = door.id
+      end
+    end
+    if found then return { trigger = found, build = group.build } end
+  end)
+  if ok then return id end
+end
+
+-- Effective Forever 71139 spells. The extra speed lasts until the form or
+-- aspect ends. Learning a spell alone does not prove it can be used now.
+local travelSpells = {
+  [3] = {id=5118, level=20, cast=0, run=9.1},
+  [7] = {id=2645, level=20, cast=3000, run=9.8},
+  [11] = {id=783, level=30, cast=0, run=9.8},
+}
+
+local function travelInteger(value)
+  return publicMountValue(value) and type(value) == "number" and value >= 0 and value < 2147483648 and value == math.floor(value)
+end
+
+local function classTravelSnapshot(class, level)
+  local spell = travelSpells[class]
+  if not spell or not travelInteger(level) or level < spell.level then return end
+  local _, build = GetBuildInfo()
+  if not publicMountValue(build) or tonumber(build) ~= 71139 then return end
+  if not mountCheck(C_SpellBook and C_SpellBook.IsSpellKnown, true, spell.id) or
+    not mountCheck(IsOutdoors, true) or not mountCheck(IsInInstance, false) or not mountCheck(IsSwimming, false) or
+    not mountCheck(IsFlying, false) or not mountCheck(IsMounted, false) or not mountCheck(UnitOnTaxi, false, "player") or
+    not mountCheck(UnitInVehicle, false, "player") or not mountCheck(UnitIsDeadOrGhost, false, "player") or
+    not mountCheck(UnitAffectingCombat, false, "player") then return end
+  -- Restrict every read to this player. A failed/secret API must not invalidate the rest of the export.
+  local info = C_Spell.GetSpellInfo(spell.id)
+  local costs = C_Spell.GetSpellPowerCost(spell.id)
+  local mana = UnitPower("player", 0)
+  if not info or info.spellID ~= spell.id or not travelInteger(info.castTime) or info.castTime > spell.cast
+    or not travelInteger(mana) or not costs or #costs ~= 1 then return end
+  local row = costs[1]
+  if row.type ~= 0 or row.costPerSec ~= 0 or row.requiredAuraID ~= 0 or not travelInteger(row.cost) or row.cost < 1
+    or row.minCost ~= row.cost then return end
+  local buff = C_UnitAuras.GetPlayerAuraBySpellID(spell.id)
+  if not publicMountValue(buff) then return end
+  local active = buff ~= nil
+  if active and (buff.spellId ~= spell.id or buff.sourceUnit ~= "player" or buff.isHelpful ~= true
+    or buff.duration ~= 0 or buff.expirationTime ~= 0) then return end
+  local _, run = GetUnitSpeed("player")
+  -- The second result is the player's actual running speed limit, even while standing still.
+  if not publicMountValue(run) or type(run) ~= "number" or not (run >= (active and spell.run or 7) - 0.001) then return end
+  local canActivate = false
+  if not active then
+    local usable, insufficient = C_Spell.IsSpellUsable(spell.id)
+    local cd = C_Spell.GetSpellCooldown(spell.id)
+    if usable ~= true or insufficient ~= false or mana < row.cost or not cd or cd.isEnabled ~= true
+      or cd.startTime ~= 0 or cd.duration ~= 0 then return end
+    canActivate = true
+  end
+  return {build=71139, spellId=spell.id, level=level, active=active, canActivate=canActivate,
+    mana=mana, manaCost=row.cost, castMs=info.castTime}
+end
+
 function QuestRelay:BuildProfile()
   local zoneName, x, y, zone = self:PlayerPos()
   local level = UnitLevel("player") or 1
@@ -668,12 +747,15 @@ function QuestRelay:BuildProfile()
   local bagsOk, bagItems, bagFreeSlots, bagStackSizes = pcall(self.BagItems, self)
   local knownSpells, checkedSpells = self:KnownQuestSpells()
   local mountSpells, mountBuild = self:UsableMountSpells()
+  local class = self:ClassID()
+  local travelOk, classTravel
+  if x and y then travelOk, classTravel = pcall(classTravelSnapshot, class, level) end
   local profile = {
     name = UnitName("player") or "Character",
     realm = GetRealmName and GetRealmName() or nil,
     playerGuid = UnitGUID and UnitGUID("player") or nil,
     race = self:RaceID(),
-    class = self:ClassID(),
+    class = class,
     level = level,
     xp = xp,
     xpMax = xpMax,
@@ -685,12 +767,14 @@ function QuestRelay:BuildProfile()
     flightPoints = self:FlightKnowledge(),
     zone = zone,
     tramPlatform = tramPlatform(zone),
+    instanceExit = observedInstanceExit(self, zone, zoneName),
     x = x,
     y = y,
     questsDone = self:CompletedQuestIds(),
     knownSpells = knownSpells,
     checkedSpells = checkedSpells,
     usableMountSpells = mountSpells, usableMountBuild = mountBuild,
+    classTravel = travelOk and classTravel or nil,
     questLog = self:QuestLog(),
     professions = self:Professions(),
     bagItems = bagsOk and bagItems or nil,
@@ -725,6 +809,9 @@ function QuestRelay:ProfileJSON()
   parts[#parts + 1] = '"x":' .. (profile.x and string.format("%.2f", profile.x) or "null") .. ","
   parts[#parts + 1] = '"y":' .. (profile.y and string.format("%.2f", profile.y) or "null") .. ","
   parts[#parts + 1] = '"hearth":' .. jsonString(profile.hearth) .. ","
+  if profile.instanceExit then
+    parts[#parts + 1] = '"instanceExit":{"trigger":' .. profile.instanceExit.trigger .. ',"build":' .. profile.instanceExit.build .. '},'
+  end
   if profile.tramPlatform then parts[#parts + 1] = '"tramPlatform":' .. profile.tramPlatform .. "," end
   if profile.merchantsFavor ~= nil then
     parts[#parts + 1] = '"merchantsFavor":' .. tostring(profile.merchantsFavor) .. ","
@@ -764,6 +851,11 @@ function QuestRelay:ProfileJSON()
   if profile.equippedGear then parts[#parts + 1] = '"equippedGear":[' .. table.concat(profile.equippedGear, ",") .. "]," end
   appendCounts("bagStackSizes", profile.bagStackSizes)
   if profile.bagFreeSlots then parts[#parts + 1] = '"bagFreeSlots":' .. profile.bagFreeSlots .. "," end
+  if profile.classTravel then
+    local mode = profile.classTravel
+    parts[#parts + 1] = string.format('"classTravel":{"build":%d,"spellId":%d,"level":%d,"active":%s,"canActivate":%s,"mana":%d,"manaCost":%d,"castMs":%d},',
+      mode.build, mode.spellId, mode.level, tostring(mode.active), tostring(mode.canActivate), mode.mana, mode.manaCost, mode.castMs)
+  end
   if profile.usableMountBuild then parts[#parts + 1] = '"usableMountBuild":' .. profile.usableMountBuild .. "," end
   if profile.usableMountSpells then parts[#parts + 1] = '"usableMountSpells":[' .. table.concat(profile.usableMountSpells, ",") .. "]," end
   if profile.knownSpells then parts[#parts + 1] = '"knownSpells":[' .. table.concat(profile.knownSpells, ",") .. "]," end

@@ -29,12 +29,13 @@ try {
     }
 
     eligibleYards(start, end) {
-      if (!this.index.canReach(start.tile.map, start.area, end.area) || this.straight(start, end)) return 0;
+      if (!this.index.canReach(start.tile.map, start.area, end.area) || this.straight(start, end)) return [0, 0];
       const walk = this.search.walk(start, end, true);
       const floors = walk && this.search.path(start, end, walk);
-      if (!floors) return 0;
+      if (!floors) return [0, 0];
       let run = 0;
       let longest = 0;
+      let prefix = 0, atStart = true;
       const dryGround = (floor) => (floor.flags & (SURFACE | SWIM | BLOCKED)) === SURFACE;
       for (let i = 1; i < floors.length; i++) {
         const from = floors[i - 1],
@@ -55,11 +56,13 @@ try {
         ) {
           run += dr && dc ? 14 : 10;
           longest = Math.max(longest, run);
+          if (atStart) prefix = run;
         } else {
+          atStart = false;
           run = 0;
         }
       }
-      return Math.min(65535, Math.floor((longest * CELL_YARDS) / 10));
+      return [longest, prefix].map(cost => Math.min(65535, Math.floor((cost * CELL_YARDS) / 10)));
     }
   }
   const terrain = new MountSampler(
@@ -139,16 +142,18 @@ try {
   const sections = [];
   let directed = 0;
   for (const [id, entries] of groups) {
-    const useful = [...entries].filter(([, v]) => Math.max(...v) > 63).sort((a, b) => a[0] - b[0]);
+    const useful = [...entries].filter(([, [out, back]]) => Math.max(out[0], back[0]) > 63).sort((a, b) => a[0] - b[0]);
     if (!useful.length) continue;
-    const block = Buffer.alloc(6 + 8 * useful.length);
+    const block = Buffer.alloc(6 + 12 * useful.length);
     block.writeUInt32LE(id, 0);
     block.writeUInt16LE(useful.length, 4);
     useful.forEach(([dest, [out, back]], i) => {
-      let at = 6 + 8 * i;
+      const at = 6 + 12 * i;
       block.writeUInt32LE(dest, at);
-      block.writeUInt16LE(out, at + 4);
-      block.writeUInt16LE(back, at + 6);
+      block.writeUInt16LE(out[0], at + 4);
+      block.writeUInt16LE(back[0], at + 6);
+      block.writeUInt16LE(out[1], at + 8);
+      block.writeUInt16LE(back[1], at + 10);
     });
     sections.push({ id, block });
     directed += useful.length * 2;
@@ -164,7 +169,7 @@ try {
     ]),
     { level: 9 },
   );
-  const output = Buffer.concat([Buffer.from("QRM4"), packed]);
+  const output = Buffer.concat([Buffer.from("QRM5"), packed]);
   await writeFile(resolve(directory, "ground-mounts.bin"), output);
   console.log(`${sections.length} floor groups, ${directed} directions, ${output.length} total packed bytes`);
 } finally {

@@ -43,6 +43,7 @@ import forever_quest_requirements as reviewed
 import reviewed_events
 import reviewed_contact_approaches
 import passenger_transit
+import reviewed_instance_doors
 import reviewed_regional_contacts
 import forever_regional_windows
 import forever_riding
@@ -743,6 +744,7 @@ def main() -> None:
     maps = load_maps(con, maps_dir)
     map_by_area = {m["area"]: m for m in maps if m["area"] and m["kind"] == 3}
     tram = passenger_transit.tram_points(con, map_by_area)
+    instance_doors = reviewed_instance_doors.exit_doors(con, map_by_area)
     continent_maps = {m["id"]: m for m in maps if m["kind"] == 2}
     world_map = next((m for m in maps if m["kind"] == 1), None)
 
@@ -2102,6 +2104,8 @@ def main() -> None:
             2557,  # Dire Maul: multiple portals 3190-3197
         }:
             dungeon["multipleExitPoints"] = True
+        if area in instance_doors:
+            dungeon["exitDoors"] = instance_doors[area]
         client_name = (r["client_name"] or "").strip()
         if r["instance_type"] is not None:
             dungeon["instanceType"] = r["instance_type"]
