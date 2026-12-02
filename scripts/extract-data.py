@@ -33,7 +33,9 @@ from pathlib import Path
 
 from reviewed_loot import TITAN_RELIC_DELIVERIES, TITAN_RELIC_STARTERS, apply_reviewed_loot
 from loot_reference_aliases import is_reference_alias
-from object_loot import variable_loot_objects, material_locations, salve_tool, apply_reference_yields
+import friendly_loot
+from object_loot import variable_loot_objects, salve_tool, apply_reference_yields
+import reviewed_local_loot
 
 import forever_quest_requirements as reviewed
 import reviewed_events
@@ -45,6 +47,7 @@ import reviewed_recipient_names
 import reviewed_spell_actions
 import reviewed_source_materials
 import reviewed_summoned_loot
+import reviewed_triggered_objects
 import reviewed_text_objectives
 import reviewed_paladin
 import reviewed_pickpockets
@@ -346,6 +349,10 @@ def load_spawns(con: sqlite3.Connection) -> tuple[dict, dict]:
         x, y = float(r["x"]), float(r["y"])
         if not (0 <= x <= 100 and 0 <= y <= 100):
             continue
+        if (r["entity_type"], r["entity_id"], z, r["sources"]) == ("npc", 12474, 1637, "wowhead"):
+            # Players report kiting Emeraldon Boughguard into Orgrimmar.
+            # All 21 reference spawns and all eight Questie spawns are at Bough Shadow.
+            continue
         if r["entity_type"] == "npc" and r["entity_id"] == 9046:
             if (z, x, y, r["sources"]) == (33, 54.6, 3.6, "wowhead"):
                 continue  # Players kited the Scarshield Quartermaster to Stranglethorn.
@@ -425,7 +432,9 @@ def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], 
           AND x BETWEEN 0 AND 100 AND y BETWEEN 0 AND 100
     """):
         zone = map_zone(area)
-        if zone:
+        # Raw percentages belong to the recorded map. A parent-zone lookup
+        # identifies the region, but cannot transform an interior's coordinates.
+        if zone and zone == area:
             slots[(zone, round(x, 2), round(y, 2))].add((npc, area, z))
     points, by_area, giant_slots = defaultdict(list), defaultdict(list), defaultdict(list)
     giant_forms = set(SHRUNKEN_GIANTS.values())
@@ -697,12 +706,15 @@ def main() -> None:
 
     spawns, zone_centers = load_spawns(con)
     instance_floor_ids = {r[0] for r in con.execute("SELECT area FROM dungeon")}
-    # Normalize every spawn location to the zone whose map we can draw.
+    # m_spawn supplies percentages in the recorded area. Only place them on
+    # that map (or keep a known instance frame for its dungeon). It takes a
+    # separate, verified world transform to map an interior onto an outdoor map.
     normalized_centers: dict[int, list[tuple[float, float]]] = defaultdict(list)
     for locs in spawns.values():
         for entry in locs:
             entry["area"] = entry["zone"]
-            entry["zone"] = map_zone(entry["area"]) or (entry["area"] if entry["area"] in instance_floor_ids else 0)
+            if entry["area"] not in map_by_area and entry["area"] not in instance_floor_ids:
+                entry["zone"] = 0
             if entry["zone"]:
                 normalized_centers[entry["zone"]].append((entry["x"], entry["y"]))
         # Coordinates on an unknown map cannot be plotted on the parent zone.
@@ -790,6 +802,9 @@ def main() -> None:
 
     npc_rows = rows(con, "SELECT id, name, subname, min_level, max_level, rank, zone_id, faction_id, friendly_to, npc_flags FROM m_npc")
     npcs = {r["id"]: dict(r) for r in npc_rows}
+    if (guard := npcs.get(12474)) and guard["zone_id"] == 1637:
+        if {p["zone"] for p in spawns.get(("npc", 12474), [])} == {331}:
+            guard["zone_id"] = 331
     npc_names = {r["id"]: r["name"] for r in npc_rows}
 
     object_rows = rows(con, "SELECT id, name, zone_id FROM m_object")
@@ -858,8 +873,12 @@ def main() -> None:
     with (HERE / "forever-skinning.csv").open(encoding="utf-8", newline="") as evidence:
         skin_yields = {(int(r["item"]), int(r["npc"]), r["sources"]):
                        float(r["mean_per_skin"]) if r["mean_per_skin"] else None for r in csv.DictReader(evidence)}
+    unconfirmed_drops, ambient_peace = friendly_loot.load_rules()
     item_sources_raw = [r for r in rows(con, "SELECT item_id, from_type, from_id, chance, sources FROM m_item_source")
-                        if not is_reference_alias(r)]
+                        if not is_reference_alias(r) and not friendly_loot.is_unconfirmed(r, unconfirmed_drops)
+                        and not reviewed_local_loot.false_alias(r)]
+    observed_npcs = {r["from_id"] for r in item_sources_raw if r["from_type"] == "npc" and
+                     friendly_loot.LIVE.intersection((r["sources"] or "").split(","))}
     variable_objects = variable_loot_objects(item_sources_raw, object_names, item_names)
     pocket_rates = json.loads(reviewed_pickpockets.DATA.read_text(encoding="utf-8"))
     item_sources: dict[int, list[dict]] = defaultdict(list)
@@ -868,6 +887,10 @@ def main() -> None:
         # Keep the trident from this mob and any future corroborated reed record.
         # https://www.wowhead.com/forever/item=4029/akiris-reed#comments
         if (r["item_id"], r["from_type"], r["from_id"], r["chance"], r["sources"]) == (4029, "npc", 262397, None, "questie"):
+            continue
+        # Windsor's two documents have the same name, but each bears its
+        # own boss's signature. Argelmach drops 11465, not Angerforge's 11464.
+        if (r["item_id"], r["from_type"], r["from_id"], r["sources"]) == (11464, "npc", 8983, "questie_drops"):
             continue
         # Gathering Fel Creep requires a Felwood herb. Mishellena is an
         # Alliance flight master with neither a corpse nor a skinning table.
@@ -909,6 +932,7 @@ def main() -> None:
     with (HERE / "forever-loot-observations.csv").open(encoding="utf-8", newline="") as evidence:
         for row in csv.DictReader(evidence):
             quest, item, npc = (int(row[key]) for key in ("quest", "item", "npc"))
+            observed_npcs.add(npc)
             if row["locations"] and not spawns.get(("npc", npc)):
                 # Validated outdoor loot positions identify a real camp even when
                 # the imported NPC has no spawn rows. They do not measure density.
@@ -1079,7 +1103,7 @@ def main() -> None:
                 locs = spawns.get(("npc", src["id"]), [])
             else:
                 continue
-            for entry in material_locations(item_id, locs):
+            for entry in reviewed_local_loot.loot_locations(item_id, src, locs):
                 point = {**entry, "source": kind, "sourceId": src["id"], "chance": src["chance"]}
                 for flag in ("observedLoot", "documentedLoot", "randomLoot", "skinningSkill"):
                     if src.get(flag):
@@ -1225,6 +1249,11 @@ def main() -> None:
             if kind == "npc" and eid == 16033 and 1583 in instance_entrances:
                 approach = {**instance_entrances[1583], "area": 25, "source": "approach"}
                 ref.update(approach, locations=[approach], instruction="Enter Blackrock Mountain and use the Extra-Dimensional Ghost Revealer on the balcony outside Blackrock Spire.")
+            if kind == "object" and eid == 180652:
+                # Questie 10089 is an island-local frame. VMaNGOS GUID 50475
+                # projects to 65.82, 129.70 on Tanaris, across fatigue water.
+                ref["instruction"] = ("Find the dirt on the southernmost island beyond Land's End Beach. "
+                                      "For the fatigue crossing, complete Love Song for Narain and return to Meridith the Mermaiden for her swim-speed song.")
             if kind == "npc" and ref["name"] == "Caretaker Alaric":
                 ref["instruction"] = "Enter the crypt in Stromgarde Keep."
             if not ref["locations"] and kind in ("npc", "object"):
@@ -1504,13 +1533,20 @@ def main() -> None:
                 cave = [p for p in spawns.get(("npc", 10738), []) if p["zone"] == 618]
                 objs[-1].update(itemAction="Summon and defeat Xandivious", instruction="Plant the Demon Summoning Torch at the mouth of High Chief Winterfall's cave. Defeat Xandivious and open the bag he leaves.",
                                 locations=[{**p, "source": "fight", "sourceId": 15623} for p in cave])
-            if qid == 8309 and o["target_id"] in (20454, 20455, 20456):
+            if (qid == 8309 and o["target_id"] in (20454, 20455, 20456)) or (qid == 8306 and o["target_id"] == 15215):
                 # Route to the tunnel entrance. Outdoor projections of underground
-                # crystals can lie on inaccessible terrain or even beyond the map.
-                hive, x, y = {20454: ("Hive'Zora", 27, 66), 20455: ("Hive'Ashi", 48, 25), 20456: ("Hive'Regal", 55, 87)}[o["target_id"]]
-                objs[-1].update(itemAction=f"Take the {hive} rubbing",
-                                instruction=f"Enter the {hive} tunnel and use the Geologist's Transcription Kit at the glyphed crystal.",
-                                locations=[{"zone": 1377, "area": 1377, "x": x, "y": y, "source": "search"}])
+                # crystals can lie beyond the map. Natalia (VMaNGOS GUID 43097)
+                # stands beside the Hive'Regal crystal (49430), both past 101% Y.
+                crystal = 20456 if qid == 8306 else o["target_id"]
+                hive, x, y = {20454: ("Hive'Zora", 27, 66), 20455: ("Hive'Ashi", 48, 25), 20456: ("Hive'Regal", 55, 87)}[crystal]
+                point = {"zone": 1377, "area": 1377, "x": x, "y": y}
+                if qid == 8306:
+                    objs[-1].update(instruction="Enter the southwestern Hive'Regal tunnel. Find Mistress Natalia Mar'alith beside the glyphed crystal in the final chamber.",
+                                    locations=[{**point, "source": "approach"}])
+                else:
+                    objs[-1].update(itemAction=f"Take the {hive} rubbing",
+                                    instruction=f"Enter the {hive} tunnel and use the Geologist's Transcription Kit at the glyphed crystal.",
+                                    locations=[{**point, "source": "search"}])
             if qid in reviewed.QUESTS:
                 reviewed.add_guidance(qid, objs[-1], spawns)
             # The log counts the finished doll. Collect three pieces and use the head to assemble them.
@@ -1643,10 +1679,12 @@ def main() -> None:
         reviewed_spell_actions.apply(q, r)
         reviewed_source_materials.apply(q, r, spawns)
         reviewed_summoned_loot.apply(q, r, spawns)
+        reviewed_triggered_objects.apply(q, r, spawns)
         reviewed_contact_approaches.apply_quest(q)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
         salve_tool(q)
+        reviewed_local_loot.apply_quest(q, r["source_item_id"])
         reviewed_focus_items.apply(q, r)
         for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
             quests.append(variant)
@@ -1660,7 +1698,8 @@ def main() -> None:
     reviewed_prerequisites.apply_item_exchanges(quest_by_id)
 
     # Build the zone list from the map index plus any zone that has quests.
-    used_zones = {q["zone"] for q in quests if q["zone"] in zones_raw}
+    used_zones = {z for z in map_by_area if z in zones_raw}
+    used_zones.update(q["zone"] for q in quests if q["zone"] in zones_raw)
     used_zones.update({z for z in zone_levels if z in zones_raw})
     zones = []
     for zid in sorted(used_zones):
@@ -1669,6 +1708,10 @@ def main() -> None:
         if levels:
             lo = levels[max(0, int(len(levels) * 0.08))]
             hi = levels[min(len(levels) - 1, int(len(levels) * 0.92))]
+        elif zid == 41:
+            # No quest is owned by Deadwind Pass and the client exploration
+            # level is zero. Wowhead's Forever world map lists the zone as 50–60.
+            lo, hi = 50, 60
         else:
             lo = hi = int(raw.get("ExplorationLevel") or 0)
         map_entry = map_by_area.get(zid)
@@ -2083,6 +2126,8 @@ def main() -> None:
         triggers = {int(row["npc"]): row["kind"] for row in csv.DictReader(source)}
     triggers.update(dict.fromkeys(reviewed_summoned_loot.SCRIPTED_NPCS, "summon"))
     event_respawns = {npc for npc, kind in triggers.items() if kind == "event"}
+    with (HERE / "forever-world-event-farms.csv").open(encoding="utf-8", newline="") as source:
+        event_respawns.update(int(row["npc"]) for row in csv.DictReader(source))
     for npc in event_respawns:
         respawns.pop(npc, None)
     pulls = cartel_farm_pulls(quest_by_id, loot_slots, giant_slots, respawns, out / "terrain.bin", zones)
@@ -2149,7 +2194,7 @@ def main() -> None:
             if not awards:
                 continue
             npc = npcs.get(creature_id, {})
-            outdoor = bool(record.get("outdoor_farming_candidate") and npc.get("rank") == 0
+            outdoor = bool(record.get("outdoor_farming_candidate") and creature_id not in event_respawns and npc.get("rank") == 0
                            and not npc.get("npc_flags") and not npc.get("friendly_to"))
             mob_reputation.append(
                 {
@@ -2254,6 +2299,9 @@ def main() -> None:
                 item_ids.add(o["exchangeInput"]["id"])
                 npc_ids.update(p["sourceId"] for p in o["exchangeInput"].get("locations", []) if p.get("source") == "interact")
             item_ids.update(o.get("actionItems", []))
+            if o.get("farmTool"):
+                item_ids.update(o["farmTool"]["items"])
+                npc_ids.update(provider[0] for provider in o["farmTool"].get("providers", []))
             item_ids.update(o.get("summonReagents", []))
             if o.get("toolPickup") and o.get("requiredTool"):
                 item_ids.add(o["requiredTool"])
@@ -2304,11 +2352,11 @@ def main() -> None:
             "friendly": n["friendly_to"],
             "locations": spawns.get(("npc", nid), []) if nid in loot_npc_ids else spawns.get(("npc", nid), [])[:8],
         }
+        if nid in event_respawns:
+            npc_out[str(nid)]["eventControlledRespawn"] = True
         if nid in loot_npc_ids:
             if nid in respawns:
                 npc_out[str(nid)]["respawnSeconds"] = respawns[nid]
-            if nid in event_respawns:
-                npc_out[str(nid)]["eventControlledRespawn"] = True
             if triggers.get(nid) == "summon":
                 npc_out[str(nid)]["requiresSummon"] = True
             else:
@@ -2324,6 +2372,9 @@ def main() -> None:
                         single = n["rank"] in (2, 3, 4) or nid == 3476
                         camp_groups.append({"origin": point, "slots": slots, "single": single})
         peace = peace_templates.get(n["faction_id"])
+        ambient = ambient_peace.get(nid)
+        if ambient and (n["faction_id"], n["friendly_to"]) == ambient[:2] and nid not in observed_npcs:
+            npc_out[str(nid)]["ambientPeace"] = ambient[2:]
         if peace and n["friendly_to"] == peace[0]:
             npc_out[str(nid)]["forcedPeace"] = peace[1]
         if n["faction_id"] in reputation_templates:
@@ -2366,6 +2417,8 @@ def main() -> None:
             "zone": o["zone_id"],
             "locations": spawns.get(("object", oid), [])[:8],
         }
+        if oid in reviewed_triggered_objects.OBJECTS:
+            object_out[str(oid)]["requiresActivation"] = True
         if oid in gathering_nodes:
             object_out[str(oid)]["gathering"] = gathering_nodes[oid]
         else:
@@ -2387,7 +2440,7 @@ def main() -> None:
             entry = {**source, "locations": fishing_points(source, spawns.get((spawn_type, source_id), []))}
             if kind in ("npc", "pickpocket") and source_id in loot_alternatives:
                 entry["locations"] = entry["locations"] + loot_alternatives[source_id]
-            entry["locations"] = material_locations(iid, entry["locations"])
+            entry["locations"] = reviewed_local_loot.loot_locations(iid, source, entry["locations"])
             if kind == "vendor" and (iid, source_id) in limited_stock:
                 entry["maxCount"] = limited_stock[(iid, source_id)]
             exported_sources.append(entry)
@@ -2397,6 +2450,7 @@ def main() -> None:
             "itemLevel": it["item_level"],
             "requiredLevel": it["required_level"],
             "crafted": str(it["name"]).strip().lower() in craft_names,
+            **({"objectLootScope": reviewed_local_loot.SOURCE_SCOPE[iid]} if iid in reviewed_local_loot.SOURCE_SCOPE else {}),
             **({"auctionRestricted": True} if iid in AUCTION_RESTRICTED_ITEMS or
                reviewed.ENTITIES.get(f"item/{iid}", {}).get("auctionRestricted") else {}),
             "sources": exported_sources,

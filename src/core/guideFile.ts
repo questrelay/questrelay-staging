@@ -18,6 +18,17 @@ function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
   let repaired: GuideStep[] | undefined;
   for (const [i, step] of steps.entries()) {
     if (!step.questId || (step.objectiveRefs?.length ?? 0) > 1) continue;
+    if (step.questId === 2478 && step.kind === "collect" && step.title === "Collect Silixiz's Tower Key" &&
+      step.detail === "Loot from Foreman Silixiz · Quest: Mission: Possible But Not Probable" &&
+      step.zone === 17 && step.x === 54.8 && step.y === 5.97 && (!step.npcId || step.npcId === 7287) &&
+      (!step.npcName || step.npcName === "Foreman Silixiz") && (step.objectiveIndex == null || step.objectiveIndex === 5) &&
+      (!step.objectiveRefs?.length || step.objectiveRefs.every(r => r.questId === 2478 && r.index === 5))) {
+      repaired ??= steps.slice();
+      repaired[i] = { ...repaired[i], title: "Pickpocket Silixiz's Tower Key",
+        detail: "Use Stealth and Pick Pocket on Foreman Silixiz · Quest: Mission: Possible But Not Probable",
+        npcId: 7287, npcName: "Foreman Silixiz", minCombatLevel: undefined, xp: undefined };
+      continue;
+    }
     const site = savedLootSites.get(step.questId);
     if (!site || step.kind !== (site.kind ?? "collect") || typeof step.detail !== "string") continue;
     if (site.kind === "accept") {

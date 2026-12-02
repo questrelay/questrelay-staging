@@ -46,7 +46,8 @@ it("waits once for Clara's second apple at the single tree while an already-held
 });
 
 it("keeps fishing pools and multi-open mining nodes outside one-use chest timing", () => {
-  for (const id of [180712, 1731, 175404]) {
+  expect(world.objects[2055]).toMatchObject({ name: "Copper Vein", gathering: [186, 1] });
+  for (const id of [180712, 2055, 175404]) {
     expect(world.objects[id].locations.some(p => p.chestRespawn)).toBe(false);
   }
 });

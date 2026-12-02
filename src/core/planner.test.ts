@@ -3743,6 +3743,34 @@ describe("quest batching", () => {
     expect(preview.summary.estimatedMinutes).toBeLessThan(greedy.summary.estimatedMinutes);
   });
 
+  it("skins only the needed corpses once when a batch also needs kills and ordinary loot", async () => {
+    const source = { zone: 12, x: 50, y: 50, source: "npc" as const, sourceId: 5001, chance: 1 };
+    const hunt = quest({ id: 300, name: "Hunt the wolves", zone: 12, level: 1, objectives: [
+      { i: 1, type: "creature", target: 5001, name: "Wolf", amount: 10, text: null, locations: [source] },
+      { i: 2, type: "item", target: 6100, name: "Fang", amount: 11, text: null, locations: [source] },
+    ] });
+    const skin = { ...source, chance: 0.5, skinningSkill: 1 };
+    const leather = quest({ id: 301, name: "Skin the wolves", zone: 12, level: 1, objectives: [
+      { i: 1, type: "item", target: 6101, name: "Hide", amount: 3, text: null, locations: [skin] },
+      { i: 2, type: "item", target: 6102, name: "Fur", amount: 2, text: null, locations: [skin] },
+    ] });
+    const quests = [hunt, leather];
+    const data: Dataset = { ...dataset(), quests, questById: new Map(quests.map(q => [q.id, q])), children: new Map(),
+      npcs: { 5001: { id: 5001, name: "Wolf", level: 1, rank: 0, subname: null, friendly: null, zone: 12,
+        respawnSeconds: 60, locations: [{ ...source, lootSpawns: 20 }] } } };
+    const guide = await planRoute(data, {
+      character: { ...character, zone: 12, x: 50, y: 50, questLog: quests.map(q => ({ questId: q.id, title: q.name })),
+        professions: [{ id: 393, name: "Skinning", skill: 1, max: 75 }] },
+      preferences: { ...preferences, targetLevel: 2 },
+    });
+    const step = guide.steps[0];
+    expect(step).toMatchObject({ kind: "kill", group: expect.stringContaining("batch:") });
+    expect(step.objectiveRefs).toHaveLength(4);
+    // Eleven fights for the fangs cover the kill quest. Six expected skins
+    // cover both the hides and the fur; five further corpses need no skinning.
+    expect(step.time! * 60).toBeCloseTo(11 * 8 + 6 * 2, 6);
+  });
+
   it("accepts overlapping quests first and merges their shared work", async () => {
     const base = dataset();
     const cleanup = quest({

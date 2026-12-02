@@ -14,6 +14,62 @@ beforeAll(async () => {
 });
 const skinning = (skill: number): ProfessionState[] => skill ? [{ id: 393, name: "Skinning", skill, max: 300 }] : [];
 
+it.each([[75, 2], [150, 2.5], [225, 3], [300, 3], [0, 3]])(
+  "prices Gathering Leather with the Skinning cast for trained maximum %i", async (max, cast) => {
+    const q = world.questById.get(768)!;
+    const data = { ...world, quests: [q], questById: new Map([[q.id, q]]), repeatables: [], dungeons: [], mobReputation: [] };
+    const character = { ...emptyCharacter(2, 1, 12), zone: 215, x: 49.46, y: 50.77, bagItems: { 2318: 11 },
+      questLog: [{ questId: q.id, title: q.name }], professions: [{ id: 393, name: "Skinning", skill: 60, max }] };
+    const guide = await planRoute(data, { character, preferences: { ...defaultPreferences(13), professions: [393] } });
+    const step = guide.steps[0];
+    expect(step).toMatchObject({ kind: "collect", detail: expect.stringContaining("Skin Prairie Stalker") });
+    // One leather outstanding, 39.7046% mean yield. A full 17-stalker camp
+    // has a small chance of missing on every skin, adding less than 0.1 second.
+    const activeSeconds = (8 + cast) / 0.397046;
+    expect(step.time! * 60).toBeGreaterThanOrEqual(activeSeconds);
+    expect(step.time! * 60).toBeLessThan(activeSeconds + 0.1);
+  },
+);
+
+it("counts all ten expected skins for a batched Salve via Skinning farm in Felwood", async () => {
+  const quests = [5890, 5155].map(id => world.questById.get(id)!);
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), repeatables: [], dungeons: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 1, 55), zone: 361, x: 38.83, y: 60.38, bagItems: { 11511: 1 },
+    questLog: quests.map(q => ({ questId: q.id, title: q.name })), professions: skinning(280) };
+  const guide = await planRoute(data, { character, preferences: { ...defaultPreferences(56), professions: [393] } });
+  const index = guide.steps.findIndex(s => s.questId === 5890 && s.kind === "collect");
+  const step = guide.steps[index];
+  expect(step).toMatchObject({ group: expect.stringContaining("batch:"), detail: expect.stringContaining("Skin Angerclaw Mauler") });
+  const seconds = (step.time! - guide.steps[index - 1].time! - (step.travelMinutes ?? 0)) * 60;
+  // Five patches at 50% mean yield. Travel was removed, and this camp has
+  // enough initially live maulers that the modeled respawn adds under a second.
+  expect(seconds).toBeGreaterThanOrEqual(110);
+  expect(seconds).toBeLessThan(111);
+});
+
+it("counts one respawn and shared kills when skinning the hounds for two Felwood quests", async () => {
+  const salve = world.questById.get(5890)!;
+  const forces = world.questById.get(5155)!;
+  // Isolate the real hound source to exercise the combined stop. With the
+  // full catalog the planner prefers a separate, more populated mauler camp.
+  const hound = 7125;
+  const quests = [forces, { ...salve, objectives: salve.objectives.map(o => ({ ...o, locations: o.locations.filter(p => p.sourceId === hound) })) }];
+  const patch = world.items[11512];
+  const data = { ...world, items: { ...world.items, 11512: { ...patch, sources: patch.sources.filter(s => s.id === hound) } },
+    quests, questById: new Map(quests.map(q => [q.id, q])), repeatables: [], dungeons: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 1, 55), zone: 361, x: 38.83, y: 60.38, bagItems: { 11511: 1 },
+    questLog: quests.map(q => ({ questId: q.id, title: q.name })), professions: skinning(280) };
+  const guide = await planRoute(data, { character, preferences: { ...defaultPreferences(56), professions: [393] } });
+  const step = guide.steps[0];
+  expect(step).toMatchObject({ kind: "kill", group: expect.stringContaining("batch:"), detail: expect.stringContaining("Skin Jaedenar Hound") });
+  expect(step.objectiveRefs).toHaveLength(5);
+  // Twenty Jaedenar quest kills (four hounds), six additional hounds, ten
+  // skins. Before the next five hounds spawn, the first cast and the other
+  // four fight/skin cycles overlap the measured 840-second timer.
+  const idle = 840 - 3 - 4 * (8 + 3);
+  expect(step.time! * 60).toBeCloseTo(26 * 8 + 10 * 3 + idle, 6);
+});
+
 it("requires Skinning at the creature's level for leather and scales", () => {
   const cases = [
     [2318, 2442, 1], // Cow

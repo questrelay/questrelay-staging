@@ -1,0 +1,39 @@
+npc,name,events,spawn_guids,inherited_pool_guids,controllers
+14454,The Windreaver,73,1,0,Elemental Invasion: The Windreaver (Silithus)
+14455,Whirling Invader,73,3,0,Elemental Invasion: The Windreaver (Silithus)
+14457,Princess Tempestria,75,1,0,Elemental Invasion: Princess Tempestria (Winterspring)
+14458,Watery Invader,75,4,0,Elemental Invasion: Princess Tempestria (Winterspring)
+14460,Blazing Invader,72,3,0,Elemental Invasion: Baron Charr (Un'goro Crater)
+14461,Baron Charr,72,1,0,Elemental Invasion: Baron Charr (Un'goro Crater)
+14462,Thundering Invader,74,3,0,Elemental Invasion: Avalanchion (Azshara)
+14464,Avalanchion,74,1,0,Elemental Invasion: Avalanchion (Azshara)
+15088,Booty Bay Elite,40,2,0,Stranglethorn Fishing Extravaganza: The Crew
+15685,Southsea Kidnapper,2,5,0,Feast of Winter Veil
+15692,Dark Iron Kidnapper,2,10,0,Feast of Winter Veil
+15704,Senior Sergeant Kai'jin,22,1,0,AQ War Effort (NPC & GO 'Initial')
+15743,Colossal Anubisath Warbringer,61|65,26,0,AQ War Final Battle (NPC) | AQ War - Spawn of Crystals
+15744,Imperial Qiraji Destroyer,61|65,9,0,AQ War Final Battle (NPC) | AQ War - Spawn of Crystals
+15747,Qiraji Captain,65,1,0,AQ War - Spawn of Crystals
+15748,Lesser Anubisath Warbringer,65,2,0,AQ War - Spawn of Crystals
+15750,Qiraji Major,65,1,0,AQ War - Spawn of Crystals
+15751,Anubisath Warbringer,65,2,0,AQ War - Spawn of Crystals
+15753,Qiraji Brigadier General,65,6,0,AQ War - Spawn of Crystals
+15754,Greater Anubisath Warbringer,65,12,0,AQ War - Spawn of Crystals
+15757,Qiraji Lieutenant General,65,2,0,AQ War - Spawn of Crystals
+15758,Supreme Anubisath Warbringer,65,4,0,AQ War - Spawn of Crystals
+15759,Supreme Silithid Flayer,65,24,0,AQ War - Spawn of Crystals
+15806,Qiraji Lieutenant,65,1,0,AQ War - Spawn of Crystals
+15807,Minor Anubisath Warbringer,65,2,0,AQ War - Spawn of Crystals
+15808,Minor Silithid Flayer,65,12,0,AQ War - Spawn of Crystals
+15810,Eroded Anubisath Warbringer,65,2,0,AQ War - Spawn of Crystals
+15812,Qiraji Officer,65,1,0,AQ War - Spawn of Crystals
+15813,Qiraji Officer Zod,65,1,0,AQ War - Spawn of Crystals
+15814,Qiraji Lieutenant Jo-rel,65,1,0,AQ War - Spawn of Crystals
+15815,Qiraji Captain Ka'ark,65,1,0,AQ War - Spawn of Crystals
+15816,Qiraji Major He'al-ie,65,1,0,AQ War - Spawn of Crystals
+15817,Qiraji Brigadier General Pax-lish,65,6,0,AQ War - Spawn of Crystals
+15818,Lieutenant General Nokhor,65,2,0,AQ War - Spawn of Crystals
+16422,Skeletal Soldier,17,33,0,Scourge Invasion
+16423,Spectral Apparition,17,33,0,Scourge Invasion
+16437,Spectral Spirit,17,62,0,Scourge Invasion
+16438,Skeletal Trooper,17,64,0,Scourge Invasion

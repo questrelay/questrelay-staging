@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.26"
+QuestRelay.VERSION = "0.0.27"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -199,6 +199,16 @@ local function repairLootWaypoints(guide)
   checkedLootGuides[guide] = true
   local steps = guide.steps or {}
   for i, step in ipairs(steps) do
+    if step.quest == 2478 and step.kind == "collect" and step.title == "Collect Silixiz's Tower Key"
+        and step.detail == "Loot from Foreman Silixiz · Quest: Mission: Possible But Not Probable"
+        and step.zone == 17 and step.x == 54.8 and step.y == 5.97
+        and (not step.npc or step.npc == 0 or step.npc == 7287)
+        and (not step.npcName or step.npcName == "" or step.npcName == "Foreman Silixiz")
+        and (not step.objectives or #step.objectives == 0
+          or (#step.objectives == 1 and step.objectives[1].quest == 2478 and step.objectives[1].index == 5)) then
+      step.title, step.detail = "Pickpocket Silixiz's Tower Key", "Use Stealth and Pick Pocket on Foreman Silixiz · Quest: Mission: Possible But Not Probable"
+      step.npc, step.npcName, step.xp, step.minCombatLevel = 7287, "Foreman Silixiz", nil, nil
+    end
     local site = QuestRelayLootWaypoints[step.quest]
     local detail = site and step.kind == (site.kind or "collect") and atOldLootPin(step, site) and correctedLootDetail(step, site)
     if detail
@@ -1186,12 +1196,44 @@ local function targetInTitle(title, objective)
   if first then return first, last end
 end
 
+local function identifiedObjectives(self, quest, objectives)
+  local identities = self.ObjectiveIdentities and self.ObjectiveIdentities[quest]
+  if not identities then return objectives end
+  local result, replaced = {}, {}
+  for index, identity in pairs(identities) do
+    local count = identity.item and self.BagItemCount and self:BagItemCount(identity.item)
+    if type(count) == "number" then
+      replaced[words(identity.name)] = true
+      local label = identity.source and (identity.name .. " (" .. identity.source .. ")") or identity.name
+      result[#result + 1] = { index = index, identity = identity, label = label, text = label,
+        have = math.min(count, identity.amount), need = identity.amount, done = count >= identity.amount }
+    end
+  end
+  if #result == 0 then return objectives end
+  table.sort(result, function(a, b) return a.index < b.index end)
+  for _, row in ipairs(objectives) do
+    if not replaced[targetName(row)] then result[#result + 1] = row end
+  end
+  return result
+end
+
 local function selectedObjectives(refs, questID, objectives)
   local selected = {}
   local useTitle = refs == nil
+  local identities = QuestRelay.ObjectiveIdentities and QuestRelay.ObjectiveIdentities[questID]
   for _, ref in ipairs(refs or {}) do
     if ref.quest == questID then
-      if ref.name and ref.name ~= "" then
+      local identity = identities and identities[ref.index]
+      if identity and (not ref.name or ref.name == "" or words(ref.name) == words(identity.name) or words(ref.name) == words(identity.text)) then
+        local found
+        for _, objective in ipairs(objectives) do
+          if objective.identity == identity or (identity.text and targetName(objective) == words(identity.text)) then
+            if found then found = nil break end
+            found = objective
+          end
+        end
+        if found then selected[found] = true end
+      elseif ref.name and ref.name ~= "" then
         -- Catalog order can differ from the live leaderboard. Only a unique
         -- target name identifies the right line in that case.
         local target, found = words(ref.name), nil
@@ -1201,10 +1243,10 @@ local function selectedObjectives(refs, questID, objectives)
             found = objective
           end
         end
-        if found then selected[found.index] = true end
+        if found then selected[found] = true end
       else
         useTitle = true
-        if #objectives == 1 and objectives[1].index == ref.index then selected[ref.index] = true end
+        if #objectives == 1 and objectives[1].index == ref.index then selected[objectives[1]] = true end
       end
     end
   end
@@ -1250,7 +1292,7 @@ function QuestRelay:StepObjectives(step)
   local title = " " .. words(step.title) .. " "
   for _, quest in ipairs(quests) do
     if quest.logIndex then
-      local objectives = self:QuestObjectives(quest.id, quest.logIndex)
+      local objectives = identifiedObjectives(self, quest.id, self:QuestObjectives(quest.id, quest.logIndex))
       local selected, useTitle
       if actionKinds[step.kind] then
         selected, useTitle = selectedObjectives(step.objectives, quest.id, objectives)
@@ -1258,7 +1300,7 @@ function QuestRelay:StepObjectives(step)
       for _, objective in ipairs(objectives) do
         local row = { quest = quest, objective = objective }
         rows[#rows + 1] = row
-        if selected and selected[objective.index] then
+        if selected and selected[objective] then
           row.focused = true
         elseif useTitle then
           row.first, row.last = targetInTitle(title, objective)

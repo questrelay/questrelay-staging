@@ -393,6 +393,8 @@ export interface NpcRecord {
   friendly: string | null;
   /** Same-team city faction and playable race mask with forced peace. */
   forcedPeace?: [faction: number, races: number];
+  /** Faction and playable races unable to attack this ordinary farm. Zero denotes a fixed reaction. */
+  ambientPeace?: [faction: number, races: number];
   /** Tracked reputation that determines this NPC's reaction. Neutral intermediaries may have none. */
   reputationFaction?: number;
   locations: Location[];
@@ -402,6 +404,8 @@ export interface ObjectRecord {
   id: number;
   name: string;
   zone: number | null;
+  /** This container is placed by a quest, an encounter, or a timed event. */
+  requiresActivation?: boolean;
   gathering?: [profession: number, requiredSkill: number];
   locations: Location[];
 }
@@ -430,6 +434,8 @@ export interface ItemRecord {
   crafted?: boolean;
   /** The Forever tooltip marks this potential recipe output as pickup- or quest-bound. */
   auctionRestricted?: boolean;
+  /** This item is restricted to specific object templates or individual chest placements. */
+  objectLootScope?: "source" | "spawn";
   sources: ItemSource[];
 }
 

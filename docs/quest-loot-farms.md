@@ -2,11 +2,11 @@
 
 ## December 2 audit
 
-Quest Relay screened all 4,769 shipped quests, including 3,565 item objectives and 202 item-started quests. Of these, 1,495 objectives or starters had an eligible outdoor creature source. For 1,053 vulnerable objectives or starters across 809 quests, the audit generated routes starting directly at a scarce source or at a camp where another creature in the same zone could supply more items.
+Quest Relay screened all 4,770 shipped quests, including 3,566 item objectives and 202 item-started quests. Of these, 1,452 objectives or starters had an eligible outdoor creature source. For 1,008 vulnerable objectives or starters across 776 quests, the audit generated routes starting directly at a scarce source or at a camp where another creature in the same zone could supply more items.
 
-Across 168,749 route replays (87,802 Alliance and 80,947 Horde), 117,964 routes selected another mob or camp. The checks found zero instances of a missing modeled respawn wait or of a demonstrably faster measured camp being overlooked. The two selected object pickups with unmeasured yields were Peacebloom and the Naxxramas Crystal Fragment in Tirisfal Glades. The quest text and players' reports confirm the fragments can be gathered from the ground. [Remnants of War](https://www.wowhead.com/forever/quest=96898/remnants-of-war)
+Across 162,279 route replays (84,782 Alliance and 77,497 Horde), 114,919 routes selected another mob or camp. The checks found zero instances of a missing modeled respawn wait or of a demonstrably faster measured camp being overlooked. The two selected object pickups with unmeasured yields were Peacebloom and the Naxxramas Crystal Fragment in Tirisfal Glades. The quest text and players' reports confirm the fragments can be gathered from the ground. [Remnants of War](https://www.wowhead.com/forever/quest=96898/remnants-of-war)
 
-For 156 quests, 467 combinations of faction, NPC and waypoint lacked a drop rate, local spawn count or timer. These rows can still represent real sources. Live Forever rates, temporary events and competition can change the best choice. [Remaining cases by quest and waypoint](quest-loot-review.csv)
+For 130 quests, 419 combinations of faction, NPC and waypoint lacked a drop rate, local spawn count or timer. These rows can still represent real sources. Live Forever rates, temporary events and competition can change the best choice. [Remaining cases by quest and waypoint](quest-loot-review.csv)
 
 ## Why some waypoints changed
 
@@ -15,6 +15,8 @@ A recorded drop tells us that a creature can supply the item. Farming ten copies
 | Quest | What changed for the player |
 | --- | --- |
 | Venture Company Mining | Farm Venture Co. Strip Miners near Crystalvein Mine at 41.55, 43.48. The original guide picked the rare Verifonix for ten crystals. |
+| The Theramore Docks | Swim under the eastern docks to the Captain's Footlocker at 71.53, 51.19. The separate low-rate Coral Shark drop remains in the item data. [Captain's Documents](https://www.wowhead.com/forever/item=5882/captains-documents) |
+| The Nightmare's Corruption | Look for the Ashenvale fragment near the Dream portal at Bough Shadow. Reports of players kiting an Emeraldon Boughguard into Orgrimmar explain why a city sighting appeared among the farms. [Emeraldon Boughguard](https://www.wowhead.com/forever/npc=12474/emeraldon-boughguard) |
 | The Hunter's Way | For four Flatland Prowler Claws in Mulgore, a Tauren starting at 48.56, 28.22 walks to the denser camp at 51.92, 31.26. At the estimated 40% drop rate, the ten local prowlers have a 38% chance to leave the player short. The larger camp has 25 prowlers. |
 | Arugal's Folly | For six Glutton Shackles in Silverpine Forest, a Horde character starting at 46.63, 28.36 moves to the 20 Moonrage Gluttons near 42.15, 29.40. The ten closer spawns have a 29% chance of falling short on the first pass. |
 | Look to the Stars | Both Boxes of Assorted Parts now use the reference chance of about 31% for a Bronze Tube. The planner compares opening boxes against buying the tube. |
@@ -31,7 +33,9 @@ For a fractional yield with unknown stack size, even receiving the first item ca
 
 Documented quest-triggered fights keep their own directions. Generic farming excludes mobs known to require a summon or an active world event. An older exported guide receives an in-place correction only when the quest, original coordinates and loot instructions match a known bad waypoint. Regenerating a guide compares all available camps against the character's current location, level, inventory and options.
 
-The data build added 238 alternative farming waypoints and reduced the estimated number of reachable spawns at 1,128 older pins. At 100 of those pins the data no longer supports an ordinary spawn count. For example, the old Bloodsail Sea Dog pin had no independently attributable slots nearby. The southern camp at 30.65, 89.57 has five. The current catalog flags 138 summoned loot sources and nine whose availability depends on a world event.
+The data build added 238 alternative farming waypoints and reduced the estimated number of reachable spawns at 1,128 older pins. At 100 of those pins the data no longer supports an ordinary spawn count. For example, the old Bloodsail Sea Dog pin had no independently attributable slots nearby. The southern camp at 30.65, 89.57 has five. The current catalog flags 138 summoned loot sources and 43 whose availability depends on a world event.
+
+For *Ineptitude + Chemicals = Fun*, the Qiraji Officer has a reported 48% Minor Mana Potion drop rate in Darkshore. Its sole reference spawn requires the opening of Ahn'Qiraj. The same check found 38 outdoor creatures across 40 quest items, with 346 spawn records controlled by the Ahn'Qiraj war, invasions, the fishing tournament or Winter Veil. Four had already been flagged. The planner has no live event calendar and uses permanent alternatives, including the regular Southsea pirates in Tanaris for reputation. The six *Investigate the Scourge* quests also require the invasion for their hand-in. [Event spawn records](../scripts/forever-world-event-farms.csv) · [VMaNGOS event and pool behavior](https://github.com/vmangos/core/blob/development/src/game/GameEventMgr.cpp)
 
 The original quest text identifies the Forgotten Coast elementals and the northern Feralas yeti cave. The scripted encounter table records the VMaNGOS controllers used to distinguish quest-triggered creatures from permanent camps. [Fuel for the Zapping](https://www.wowhead.com/forever/quest=7721/fuel-for-the-zapping) · [Improved Quality](https://www.wowhead.com/forever/quest=7734/improved-quality) · [Reviewed encounter records](../scripts/forever-triggered-loot.csv)
 
@@ -54,9 +58,11 @@ The audit identified 860 source links for ten materials across 29 quests where t
 ```sh
 npm run audit:loot -- --review-csv=docs/quest-loot-review.csv
 npm run audit:loot -- --ids=600,4449
+npm run audit:loot -- --specialist-farms
 python scripts/quest-loot-stack-sizes.py PATH_TO_VMANGOS_SQLITE
 python scripts/loot_reference_aliases.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
 python scripts/reviewed_pickpockets.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
+python scripts/world_event_spawns.py PATH_TO_VMANGOS_SQLITE
 python scripts/quest-skinning.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE --out VERIFIED_SKINS.csv
 python scripts/audit-quest-focus.py PATH_TO_FOREVER_SQLITE PATH_TO_VMANGOS_SQLITE
 npm run audit:routes -- --catalog

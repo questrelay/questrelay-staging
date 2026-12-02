@@ -39,6 +39,32 @@ do
   QuestRelay.GetGuide, log[3].questID = getGuide, 4449
 end
 local focused, other, entries = QuestRelay:CompassObjectives(caught)
+do
+  dofile("addon/QuestRelay_Guide/DungeonData.lua")
+  local name = "Marshal Windsor's Lost Information"
+  local windsor = { quest = 4282, questName = "A Shred of Hope", kind = "collect", title = "Collect " .. name,
+    objectives = {{ quest = 4282, index = 1, name = name }} }
+  log[4] = { title = windsor.questName, questID = windsor.quest }
+  objectives[4282] = {{ text = name .. ": 1/1", finished = true }}
+  assert(#QuestRelay:StepObjectives(windsor) == 0, "one generic log row cannot identify either document without its item ID")
+  local oldBag = QuestRelay.BagItemCount
+  QuestRelay.BagItemCount = function(_, id) return id == 11465 and 1 or 0 end
+  local rows, context = QuestRelay:StepObjectives(windsor)
+  assert(#rows == 1 and not rows[1].objective.done and #context == 1 and context[1].objective.done,
+    "the document from Argelmach cannot substitute for the missing copy from Angerforge")
+  assert(not QuestRelay:QuestCreditCoversStep(windsor, nil, {}, windsor))
+  windsor.objectives[1].index = 2
+  assert(QuestRelay:QuestCreditCoversStep(windsor, nil, {}, windsor))
+  QuestRelay.BagItemCount = oldBag
+  local rescue = { quest = 498, questName = "The Rescue", kind = "use", title = "Use Locked ball and chain",
+    objectives = {{ quest = 498, index = 2, name = "Locked ball and chain" }} }
+  log[4] = { title = rescue.questName, questID = 498 }
+  objectives[498] = {{ text = "Rescue Tog'thar: 1/1", finished = true }, { text = "Rescue Drull: 0/1" }}
+  assert(QuestRelay:QuestCreditCoversStep(rescue, nil, {}, rescue), "a shuffled row identifies the rescued prisoner by name")
+  rescue.objectives[1].index = 1
+  assert(not QuestRelay:QuestCreditCoversStep(rescue, nil, {}, rescue))
+  log[4] = nil
+end
 assert(#entries == 1 and entries[1].name == "Caught!" and #focused == 1 and #other == 1)
 assert(focused[1].objective.label == "Dark Iron Geologist slain" and focused[1].objective.have == 0 and focused[1].objective.need == 8)
 assert(other[1].objective.label == "Silk Cloth" and other[1].objective.have == 6 and other[1].objective.need == 15,

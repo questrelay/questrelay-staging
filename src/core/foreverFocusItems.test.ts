@@ -30,6 +30,34 @@ it("shows the supplied phial and its moonwell in the exported night elf route", 
   expect(steps.at(-1)?.kind).toBe("turnin");
 });
 
+it("places four Sentinel Owls with the supplied pendant and resumes only the unfinished locations", async () => {
+  const id = 98067;
+  const steps = await replay(id, 4, 11);
+  const placements = steps.filter(s => s.kind === "use");
+  expect(placements.map(s => s.title).sort()).toEqual([
+    "Place a Sentinel Owl at the Cenarion Hold depths entrance", "Place a Sentinel Owl at the City Gate",
+    "Place a Sentinel Owl at the Craftsman's Terrace Inn", "Place a Sentinel Owl at the Darnassus Bank",
+  ]);
+  expect(placements.every(s => s.zone === 1657 && !s.xp)).toBe(true);
+  const entry = { title: "Eyes of the Sentinels", questId: id, objectives: [
+    { text: "City Gate: 1/1", done: true }, { text: "Craftsman's Terrace Inn: 0/1", done: false },
+  ] };
+  const carried = await replay(id, 4, 11, { questLog: [entry], bagItems: { 279378: 1 } });
+  expect(carried.filter(s => s.kind === "use")).toHaveLength(3);
+  expect(carried.some(s => s.title.includes("City Gate"))).toBe(false);
+  expect((await replay(id, 4, 11, { questLog: [entry], bagItems: {} })).some(s => s.kind === "turnin")).toBe(false);
+});
+
+it("visits the secluded house before examining the dead turncoat without farming quest credit NPCs", async () => {
+  const steps = await replay(92643, 4, 14);
+  const actions = steps.filter(s => s.objectiveRefs?.length);
+  expect(actions.map(s => [s.kind, s.zone, s.x, s.y])).toEqual([
+    ["explore", 16593, 56.16, 60.59], ["use", 16593, 56.04, 58.77],
+  ]);
+  expect(actions.every(s => !s.xp && !s.title.includes("KILL CREDIT"))).toBe(true);
+  expect(steps.at(-1)?.kind).toBe("turnin");
+});
+
 it.each([[5801, 1], [5802, 2]])("prepares two Thorium Bars before using the mold for quest %i", async (id, race) => {
   const q = world.questById.get(id)!;
   const log = { questLog: [{ title: q.name, questId: id, readyForTurnIn: false }] };

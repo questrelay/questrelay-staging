@@ -3,6 +3,10 @@
 PRIEST_GARMENTS = {5621: 12429, 5624: 12423, 5625: 12427, 5648: 12430, 5650: 12428}
 CAPITAL_TOURS = {93739, 93963}
 GREAT_OUTDOORS = {95998, 96101, 96604, 96605, 96606, 96607, 96608}
+OWL_POSTS = {
+    270418: "Cenarion Hold depths entrance", 270419: "Darnassus Bank",
+    270420: "Craftsman's Terrace Inn", 270421: "City Gate",
+}
 
 
 def apply(quest, spawns):
@@ -16,6 +20,28 @@ def apply(quest, spawns):
         quest["rewardItems"][0]["choice"] = False
     for obj in quest["objectives"]:
         target, name = obj["target"], obj["name"]
+        if qid in (498, 1140) and obj["type"] == "object" and obj["text"]:
+            obj["actionTitle"] = obj["text"]
+        if qid == 3463 and name == "Sentry Brazier" and obj["text"]:
+            direction = obj["text"].split(" ")[0].lower()
+            obj["actionTitle"] = f"Light the {direction} tower brazier"
+        if qid == 95165 and name == "Cannon Ammunition" and obj["text"]:
+            ship = obj["text"].split(" ")[0].lower()
+            obj["actionTitle"] = f"Plant the charge on the {ship} ship"
+        if qid == 98067 and target in OWL_POSTS:
+            post = OWL_POSTS[target]
+            quest["itemOnAccept"] = 279378
+            obj.update(type="use", name=post, requiredTool=279378,
+                       actionTitle=f"Place a Sentinel Owl at the {post}",
+                       instruction="Use the Lunar Pendant at the marked location.")
+        if qid == 92643:
+            quest["orderedObjectives"] = True
+            if target == 255013:
+                obj.update(type="trigger", name="Find the secluded house in Shen'dar Highlands",
+                           text="Find the secluded house in Shen'dar Highlands")
+            elif target == 253372:
+                obj.update(type="use", name="Find the Al'Aketh Turncoat", actionTitle="Inspect the Dead Cultist inside the house",
+                           locations=[{**p, "source": "interact", "sourceId": target} for p in obj["locations"]])
         if (qid, target) in ((1783, 6177), (1786, 6172), (94438, 257663)):
             obj.update(type="use", actionTitle=f"Resurrect {name}",
                        instruction=f"Use the Symbol of Life on {name}, then speak with them promptly.",

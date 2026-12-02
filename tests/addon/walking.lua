@@ -293,3 +293,16 @@ custom = blackhand()
 custom.steps[1].title, custom.steps[3].detail = "Meet my friends", "Leave when ready"
 local kept = read(custom)
 assert(kept[2].zone == 46 and kept[1].zone == 33 and kept[3].detail == "Leave when ready")
+
+local function keyCard()
+  return {id="s5",kind="collect",quest=2478,zone=17,x=54.8,y=5.97,xp=130,minCombatLevel=20,walkPath=path,
+    title="Collect Silixiz's Tower Key",detail="Loot from Foreman Silixiz · Quest: Mission: Possible But Not Probable",
+    objectives={{quest=2478,index=5}}}
+end
+local oldKey, customKey, mergedKey = keyCard(), keyCard(), keyCard()
+customKey.detail = customKey.detail.." · ask a friend"
+mergedKey.objectives[2] = {quest=2478,index=4}
+local keySteps = read({name="Mining",steps={oldKey,customKey,mergedKey}})
+assert(keySteps[1].title == "Pickpocket Silixiz's Tower Key" and keySteps[1].npc == 7287)
+assert(keySteps[1].detail:find("Use Stealth",1,true) and not keySteps[1].xp and not keySteps[1].minCombatLevel)
+assert(keySteps[1].walkPath == path and customKey.title == "Collect Silixiz's Tower Key" and mergedKey.title == customKey.title)

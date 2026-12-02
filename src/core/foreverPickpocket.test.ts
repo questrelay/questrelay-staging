@@ -1,6 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { decodeGuide, encodeGuide } from "./addon";
+import { decodeGuide, encodeGuide, guideFromFile } from "./addon";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
@@ -38,6 +38,12 @@ it("only allows a rogue to pickpocket for unopened junkboxes", () => {
     expect(points.some(p => p.source === "pickpocket")).toBe(cls === 4);
     expect(points.some(p => p.source === "npc" && p.sourceId !== 10987)).toBe(false);
     if (race === 3) expect(points.some(p => world.npcs[p.sourceId ?? 0]?.name === "Theramore Guard")).toBe(false);
+  }
+  const rogue = emptyCharacter(2, 4, 59);
+  for (const trained of [false, true]) {
+    const character = { ...rogue, checkedSpells: [921], knownSpells: trained ? [921] : [] };
+    const index = new PlannerQuestIndex(world, { character, preferences: defaultPreferences(60) });
+    expect(index.workObjectives(quest, 59, "solo")?.[0].locations.some(p => p.source === "pickpocket") ?? false).toBe(trained);
   }
 });
 
@@ -84,4 +90,14 @@ it("exports stealth directions, kill-free XP and the original item count for Sil
   expect(step?.detail).toMatch(/stealth.+Foreman Silixiz/i);
   expect(step?.npcId).toBe(7287);
   expect(step?.xp ?? 0).toBe(0);
+  const originalCard = guide.steps.find(s => s.kind === "collect" && s.questId === 2478)!;
+  const old = { ...originalCard, title: "Collect Silixiz's Tower Key", detail: "Loot from Foreman Silixiz · Quest: Mission: Possible But Not Probable",
+    npcId: undefined, npcName: undefined, xp: 120, minCombatLevel: 20 };
+  const custom = [{ ...old, detail: old.detail + " · meet group" }, { ...old, x: 44 }, { ...old, questId: 1 },
+    { ...old, objectiveRefs: [{ questId: 2478, index: 5 }, { questId: 2478, index: 4 }] }];
+  const repaired = guideFromFile(JSON.stringify({ ...guide, steps: [old, ...custom] })).steps;
+  expect(repaired[0]).toMatchObject({ id: old.id, title: step?.title, detail: step?.detail, npcId: 7287 });
+  expect(repaired[0].xp).toBeUndefined();
+  expect(repaired[0].minCombatLevel).toBeUndefined();
+  expect(repaired.slice(1)).toEqual(custom);
 });

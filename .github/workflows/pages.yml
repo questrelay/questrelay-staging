@@ -27,6 +27,7 @@ jobs:
       - run: npm test
       - name: Test the in-game addon
         run: |
+          python3 scripts/package-addon.py --check
           sudo apt-get update -qq
           sudo apt-get install -y luajit
           npm run test:addon

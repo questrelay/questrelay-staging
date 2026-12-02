@@ -58,6 +58,19 @@ it.each([[7029, 2], [7041, 1]])("fills the vial in the outer cave before enterin
   expect(missing.some(s => s.questId === id && s.kind === "turnin")).toBe(false);
 });
 
+it("requires the two different documents for Windsor even when an older log shows one completed line", async () => {
+  const name = "Marshal Windsor's Lost Information";
+  const q = catalog.questById.get(4282)!;
+  expect(q.objectives.map(o => [...new Set(o.locations.map(p => p.sourceId))])).toEqual([[9033], [8983]]);
+  const log = { questId: q.id, title: q.name, readyForTurnIn: false, objectives: [{ text: name + ": 1/1", done: true }] };
+  const baseline = await route(q.id, 1584, 56, { race: 1, questLog: [log], bagItems: undefined });
+  expect(baseline.find(s => s.kind === "dungeon")?.detail).toMatch(/General Angerforge/);
+  expect(baseline.find(s => s.kind === "dungeon")?.detail).toMatch(/Golem Lord Argelmach/);
+  const partial = await route(q.id, 1584, 56, { race: 1, questLog: [log], bagItems: { 11465: 1 } });
+  expect(partial.find(s => s.kind === "dungeon")?.detail).toMatch(/General Angerforge/);
+  expect(partial.find(s => s.kind === "dungeon")?.detail).not.toMatch(/Golem Lord Argelmach/);
+});
+
 it.each([[8846, 142145, 182, 250], [2771, 1732, 186, 65]])(
   "uses gathering nodes for item %i only at the required profession rank", (item, object, skill, rank) => {
     const point = catalog.objects[object].locations[0];

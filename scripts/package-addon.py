@@ -1,29 +1,71 @@
 #!/usr/bin/env python3
-"""Package the addon folders into a zip for browser users."""
-from pathlib import Path
+"""Build or check the addon archive downloaded by browser users."""
+import argparse
 import json
-from zipfile import ZipFile, ZIP_DEFLATED
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
-ROOT = Path(__file__).resolve().parent.parent
-# Keep the in-game repair for old clipboard guides in sync with the planner.
-sites = json.loads((ROOT / "src/core/savedLootWaypoints.json").read_text(encoding="utf-8"))
-lines = ["-- Generated from src/core/savedLootWaypoints.json by scripts/package-addon.py.", "QuestRelayLootWaypoints = {"]
-for site in sites:
-    fields = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in site.items() if k != "quests")
-    lines.extend(f"  [{quest}] = {{{fields}}}," for quest in site["quests"])
-lines.append("}")
-waypoints = ROOT / "addon/QuestRelay_Guide/LootWaypoints.lua"
-content = ("\n".join(lines) + "\n").encode("utf-8")
-if not waypoints.exists() or waypoints.read_bytes() != content:
-    waypoints.write_bytes(content)
-OUT = ROOT / "public" / "addon" / "QuestRelay_Addon.zip"
-OUT.parent.mkdir(parents=True, exist_ok=True)
+ROOT = Path(__file__).resolve().parents[1]
+ADDONS = ROOT / "addon"
+ARCHIVE = ROOT / "public/addon/QuestRelay_Addon.zip"
+WAYPOINTS = ADDONS / "QuestRelay_Guide/LootWaypoints.lua"
 
-with ZipFile(OUT, "w", ZIP_DEFLATED) as z:
-    for folder in ("QuestRelay_Guide", "QuestRelay_Data"):
-        base = ROOT / "addon" / folder
-        for file in sorted(base.rglob("*")):
-            if file.is_file():
-                z.write(file, file.relative_to(ROOT / "addon"))
 
-print(f"Wrote {OUT} ({OUT.stat().st_size} bytes)")
+def waypoint_source():
+    sites = json.loads((ROOT / "src/core/savedLootWaypoints.json").read_bytes())
+    lines = ["-- Generated from src/core/savedLootWaypoints.json by scripts/package-addon.py.", "QuestRelayLootWaypoints = {"]
+    for site in sites:
+        fields = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in site.items() if k != "quests")
+        lines.extend(f"  [{quest}] = {{{fields}}}," for quest in site["quests"])
+    return ("\n".join([*lines, "}"]) + "\n").encode("utf-8")
+
+
+def contents(path):
+    data = path.read_bytes()
+    return data.replace(b"\r\n", b"\n") if path.suffix.lower() in (".lua", ".toc", ".txt") else data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Verify the shipped archive without modifying it.")
+    check = parser.parse_args().check
+    generated = waypoint_source()
+    if not WAYPOINTS.exists() or contents(WAYPOINTS) != generated:
+        if check:
+            raise SystemExit("LootWaypoints.lua is stale. Run npm run addon:zip.")
+        WAYPOINTS.write_bytes(generated)
+
+    files = {p.relative_to(ADDONS).as_posix(): p for name in ("QuestRelay_Data", "QuestRelay_Guide")
+             for p in sorted((ADDONS / name).rglob("*")) if p.is_file()}
+    if check:
+        try:
+            with ZipFile(ARCHIVE) as archive:
+                if sorted(archive.namelist()) != sorted(files):
+                    raise SystemExit("The addon ZIP has missing, extra or duplicate files. Run npm run addon:zip.")
+                for name, path in files.items():
+                    if archive.read(name) != contents(path):
+                        raise SystemExit(f"{name} differs from the addon ZIP. Run npm run addon:zip.")
+        except (OSError, BadZipFile) as error:
+            raise SystemExit(f"Cannot verify the addon ZIP: {error}") from error
+        print(f"Verified {len(files)} files in {ARCHIVE.name}.")
+        return
+
+    ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=ARCHIVE.parent, delete=False) as scratch:
+        temporary = Path(scratch.name)
+    try:
+        with ZipFile(temporary, "w") as archive:
+            for name, path in files.items():
+                entry = ZipInfo(name)  # The ZIP epoch keeps identical checkouts reproducible.
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                archive.writestr(entry, contents(path), compress_type=ZIP_DEFLATED)
+        temporary.replace(ARCHIVE)
+    finally:
+        temporary.unlink(missing_ok=True)
+    print(f"Wrote {ARCHIVE} ({ARCHIVE.stat().st_size} bytes).")
+
+
+if __name__ == "__main__":
+    main()

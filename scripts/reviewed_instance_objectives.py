@@ -11,6 +11,8 @@ STEPS = {
     (2904, 1): (721, "Escort Kernobee to the Clockwerk Run exit in Gnomeregan."),
     (2936, 1): (1176, "Read the Tablet of Theka in Zul'Farrak."),
     (3525, 1): (722, "Escort Belnistrasz to the idol and protect him through the ritual."),
+    (4282, 1): (1584, "Recover General Angerforge's copy of Marshal Windsor's Lost Information in Blackrock Depths."),
+    (4282, 2): (1584, "Recover Golem Lord Argelmach's copy of Marshal Windsor's Lost Information in Blackrock Depths."),
     (4729, 1): (1583, "Use the cage on a Bloodaxe Worg Pup inside Blackrock Spire."),
     (4771, 2): (2057, "Place Dawn's Gambit in the Viewing Room in Scholomance."),
     (5282, 1): (2017, "Use Egan's Blaster on spectral citizens, then on each freed soul in Stratholme."),

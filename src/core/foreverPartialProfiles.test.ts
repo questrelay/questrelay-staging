@@ -79,6 +79,22 @@ it("requires the client's explicit completion flag for missing or restricted que
   }
 });
 
+it("syncs same-name documents by item ID and same-name shackles by the named prisoner's credit", async () => {
+  const player = emptyCharacter(2, 1, 22);
+  const guide = await route([498], player);
+  const ids = [4282, 498];
+  guide.steps = ids.flatMap(id => world.questById.get(id)!.objectives.map(o => ({
+    id: id + "-" + o.i, questId: id, kind: id === 498 ? "use" as const : "collect" as const,
+    title: o.name!, zone: 0, zoneName: "", objectiveRefs: [{ questId: id, index: o.i, name: o.name! }],
+  })));
+  const questLog = ids.map(id => ({ questId: id, title: world.questById.get(id)!.name, readyForTurnIn: false,
+    objectives: [{ text: id === 498 ? "Rescue Tog'thar: 1/1" : "Marshal Windsor's Lost Information: 1/1", done: true }] }));
+  const sync = (bagItems?: Record<number, number>) => applyProfile(world, guide, createProgress(guide),
+    { ...player, questLog, bagItems }).completed;
+  expect(sync()).toEqual(["498-2"]);
+  expect(sync({ 11464: 1 })).toEqual(["4282-1", "498-2"]);
+});
+
 it("syncs the current run of Chen's Empty Keg without checking off its next batch", async () => {
   const q = world.questById.get(822)!;
   const player = emptyCharacter(2, 1, 30);

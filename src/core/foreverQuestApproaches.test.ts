@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
+import { decodeGuide, encodeGuide } from "./addon";
+import { eligibleCombatLocations, eligibleItemLocations } from "./combat";
 import { planRoute } from "./planner";
 import type { Dataset } from "./types";
 
@@ -74,4 +76,62 @@ it("places the Scarshield Quartermaster outside the Spire portal in Blackrock Mo
   expect(quest.start?.locations).toEqual([expect.objectContaining({ zone: 46, x: 34.94, y: 27.86, sourceId: 9046 })]);
   expect(quest.start?.instruction).toMatch(/hallway.*Blackrock Spire/i);
   expect(data.npcs[9046].locations.map(p => p.zone)).toEqual([46]);
+});
+
+it("maps Natalia's underground chamber to its approach and retains the level-62 outdoor elite limit", () => {
+  const fight = data.questById.get(8306)!.objectives[0];
+  const rubbing = data.questById.get(8309)!.objectives.find(o => o.target === 20456)!;
+  expect(fight).toMatchObject({ type: "creature", target: 15215, instruction: expect.stringMatching(/tunnel.*glyphed crystal/i),
+    locations: [{ zone: 1377, area: 1377, x: rubbing.locations[0].x, y: rubbing.locations[0].y, source: "approach" }] });
+  expect(eligibleCombatLocations(data, fight, 60, "group", 60)).toBeNull();
+});
+
+it("starts in Deadwind Pass and collects a missing Buzzard Wing there", async () => {
+  const q = data.questById.get(703)!;
+  const world = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(2, 3, 57), zone: 41, x: 43.24, y: 44.91, bagItems: { 3404: 3 },
+    questLog: [{ questId: q.id, title: q.name }] };
+  const guide = await planRoute(world, { character, preferences: { ...defaultPreferences(58),
+    reputationGoals: [{ factionId: 21, target: "friendly" }] } });
+  expect(guide.steps[0]).toMatchObject({ kind: "collect", zone: 41, zoneName: "Deadwind Pass", x: 43.24, y: 44.91,
+    detail: expect.stringContaining("Loot from Sky Shadow") });
+  expect(data.zoneById.get(41)).toMatchObject({ levelMin: 50, levelMax: 60, quests: 0, map: { file: "1430.webp" } });
+  expect(guide.steps.some(s => s.questId === q.id && s.kind === "turnin")).toBe(true);
+});
+
+it("keeps the offshore South Seas island coordinates off the Tanaris map", () => {
+  const handin = data.questById.get(8597)!.end!;
+  expect(handin).toMatchObject({ id: 180652, zone: null, x: null, y: null, locations: [],
+    instruction: expect.stringMatching(/southernmost island.*fatigue crossing.*Meridith/i) });
+  expect(data.questById.get(8598)!.start).toEqual(handin);
+});
+
+it("farms the Ashenvale Nightmare fragment at Bough Shadow when the rogue starts at the old Orgrimmar sighting", async () => {
+  const q = data.questById.get(8735)!;
+  const obj = q.objectives.find(o => o.target === 21147)!;
+  expect(eligibleItemLocations(data, obj, 60, "group", q.level, 2, []).map(p => p.zone)).toEqual(
+    expect.not.arrayContaining([1637]));
+  expect(data.npcs[12474].zone).toBe(331);
+  const world = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], mobReputation: [], repeatables: [] };
+  const character = { ...emptyCharacter(2, 4, 60), zone: 1637, x: 51, y: 70.2, questLog: [{ title: q.name, questId: q.id }],
+    questsDone: [8734], reputations: [{ id: 910, name: "Brood of Nozdormu", standing: 4, value: 0, min: 0, max: 3000 }],
+    bagItems: { 21146: 1, 21148: 1, 21149: 1 } };
+  const guide = await planRoute(world, { character, preferences: { ...defaultPreferences(60), allowGroupQuests: true,
+    reputationGoals: [{ factionId: 609, target: "friendly" }] } });
+  const steps = decodeGuide(encodeGuide(guide)).steps;
+  const farm = steps.find(s => s.objectiveRefs?.some(ref => ref.questId === q.id && ref.index === obj.i));
+  expect(farm, JSON.stringify(steps.map(s => s.title))).toMatchObject({ zone: 331 });
+  expect(steps.some(s => s.questId === q.id && s.kind === "turnin")).toBe(true);
+});
+
+it("directs a level 38 Horde character to the submerged footlocker at Theramore", async () => {
+  const q = data.questById.get(1202)!;
+  const world = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(6, 1, 38), zone: 15, x: 71.5, y: 51.2,
+    questLog: [{ title: q.name, questId: q.id }] };
+  const guide = await planRoute(world, { character, preferences: defaultPreferences(39) });
+  expect(decodeGuide(encodeGuide(guide)).steps.find(s => s.kind === "collect")).toMatchObject({
+    zone: 15, x: 71.53, y: 51.19, detail: expect.stringMatching(/underwater.*dock/i),
+  });
+  expect(data.items[5882].sources.some(s => s.type === "npc" && s.id === 5434 && s.chance > 0)).toBe(true);
 });

@@ -19,7 +19,7 @@ import type {
 import { dungeonForArea, questXpFactor, xpForLevel } from "./data";
 import { normalizeFlightKnowledge } from "./flightRoutes";
 import { normalizeProfessions } from "./professions";
-import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady } from "./questInventory";
+import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady, questObjectiveProgress } from "./questInventory";
 
 export const STANDINGS: { key: Standing; label: string; points: number }[] = [
   { key: "friendly", label: "Friendly", points: 3000 },
@@ -257,9 +257,22 @@ export function applyProfile(
   const summonParents = summonQuestParents(dataset.quests);
   const repeatableIds = new Set(dataset.repeatables.filter(record => record.schedule !== "once").map(record => record.id));
   const repeatSteps = new Set<string>();
-  const objectiveDone = (ref: NonNullable<GuideStep["objectiveRefs"]>[number]) =>
-    (!repeatableIds.has(ref.questId) && doneIds.has(ref.questId)) || readyIds.has(ref.questId) ||
-    matchedLogObjective(logById.get(ref.questId)?.objectives, ref.name)?.done;
+  const objectiveDone = (ref: NonNullable<GuideStep["objectiveRefs"]>[number]) => {
+    if ((!repeatableIds.has(ref.questId) && doneIds.has(ref.questId)) || readyIds.has(ref.questId)) return true;
+    const log = logById.get(ref.questId);
+    if (!log) return false;
+    const quest = dataset.questById.get(ref.questId);
+    const objective = quest?.objectives.find(o => o.i === ref.index && (!ref.name || ref.name === o.name || ref.name === o.text));
+    if (quest && objective) {
+      if (objective.type === "item" && objective.target != null &&
+          quest.objectives.some(o => o.i !== objective.i && o.name === objective.name)) {
+        return (profile.bagItems?.[objective.target] ?? 0) >= objective.amount;
+      }
+      return !!questObjectiveProgress(log.objectives, quest, objective)?.done;
+    }
+    if (quest && ref.name && quest.objectives.filter(o => o.name === ref.name).length > 1) return false;
+    return !!matchedLogObjective(log.objectives, ref.name)?.done;
+  };
   for (const step of guide.steps) {
     if (!step.questId) continue;
     const parent = summonParents.get(step.questId);

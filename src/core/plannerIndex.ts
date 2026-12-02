@@ -2,7 +2,7 @@ import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
 import { canDoUnmappedInstanceObjective, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
 import { canShopForQuestItem } from "./foreverData";
 import { buildReputationCamps, type ReputationCamp } from "./reputationCamps";
-import { carriedQuestId, completedQuestHistory, isNamedEvent, matchedLogObjective, missingQuestItems, questMaterialCosts, questsNamed, summonReagentCosts } from "./questInventory";
+import { carriedQuestId, completedQuestHistory, isNamedEvent, missingQuestItems, questMaterialCosts, questObjectiveProgress, questsNamed, summonReagentCosts } from "./questInventory";
 import type { Dataset, Dungeon, MobReputation, PlanRequest, Quest, QuestObjective } from "./types";
 
 export type PlannedObjective = QuestObjective & {
@@ -120,7 +120,7 @@ export class PlannerQuestIndex {
       let locations;
       if (objective.type === "item") {
         locations = eligibleItemLocations(this.dataset, objective, level, mode, quest.level,
-          this.request.character.race, this.request.preferences.excludedZones, scope, this.request.character.reputations, this.request.character.professions, this.request.character.class);
+          this.request.character.race, this.request.preferences.excludedZones, scope, this.request.character.reputations, this.request.character.professions, this.request.character);
         const containers = objective.componentObjects;
         if (containers?.length) locations = locations.filter(p => p.source === "object" && p.sourceId != null && containers.includes(p.sourceId));
         if (!this.request.preferences.professions.includes(356) && locations.some(p => p.source === "fishing")) {
@@ -129,7 +129,7 @@ export class PlannerQuestIndex {
         if (!locations.length && (objective.itemAction || (itemHasKnownSources(this.dataset, objective) &&
           !(objective.target != null && canShopForQuestItem(this.dataset, objective.target, false)))) &&
           !(dungeon && canDoUnmappedInstanceObjective(this.dataset, dungeon, objective, level, quest.level, this.request.character.race,
-            this.request.character.reputations, this.request.character.professions, this.request.character.class))) {
+            this.request.character.reputations, this.request.character.professions, this.request.character))) {
           result = null;
           break;
         }
@@ -217,7 +217,7 @@ export class PlannerQuestIndex {
       this.logObjectives.set(quest.id, quest.objectives.flatMap((objective): PlannedObjective[] => {
         // Item counters share a consumable bag ledger across all carried quests.
         if (objective.type === "item") return [objective];
-        const progress = matchedLogObjective(entry.objectives, objective.name) ??
+        const progress = questObjectiveProgress(entry.objectives, quest, objective) ??
           (!isNamedEvent(objective) && quest.objectives.length === 1 && entry.objectives?.length === 1 ? entry.objectives[0] : undefined);
         if (progress?.done) return [];
         const count = progress?.text.match(/\b(\d+)\s*\/\s*(\d+)\b/);

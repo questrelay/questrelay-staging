@@ -233,7 +233,7 @@ try {
         let solo;
         for (const group of [false, true]) {
           const options = eligibleItemLocations(catalog, objective, level, group ? "group" : "solo", quest.level, scenario.race, [], undefined,
-            profile.reputations, profile.professions, scenario.cls);
+            profile.reputations, profile.professions, { ...profile, class: scenario.cls });
           // A group changes the combat level threshold, never removes a permitted
           // outdoor source. Reuse the solo probe when it has identical alternatives.
           if (group && solo === options.length) continue;

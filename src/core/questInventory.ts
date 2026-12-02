@@ -87,13 +87,30 @@ export function summonReagentCosts(remaining: readonly QuestObjective[]): Map<nu
 }
 
 /** Client rows may omit an objective or list kills and items in a different order. */
+function objectiveLabel(text: string): string {
+  return text.toLowerCase().replace(/\b\d+\s*\/\s*\d+\b/g, "")
+    .replace(/^[\s:.]+|[\s:.]+$/g, "").replace(/ (?:slain|killed)$/, "").replace(/\s+/g, " ");
+}
+
 export function matchedLogObjective(rows: QuestLogEntry["objectives"], name?: string | null) {
   if (!rows || !name) return;
-  const label = (text: string) => text.toLowerCase().replace(/\b\d+\s*\/\s*\d+\b/g, "")
-    .replace(/^[\s:.]+|[\s:.]+$/g, "").replace(/ (?:slain|killed)$/, "").replace(/\s+/g, " ");
-  const wanted = label(name);
-  const matches = rows.filter(row => label(row.text) === wanted);
+  const wanted = objectiveLabel(name);
+  const matches = rows.filter(row => objectiveLabel(row.text) === wanted);
   if (wanted && matches.length === 1) return matches[0];
+}
+
+/** A visible row with a shared name cannot distinguish missing rows for a
+ * different target. Some clients give each interaction its own progress text. */
+export function questObjectiveProgress(rows: QuestLogEntry["objectives"], quest: Quest, objective: QuestObjective) {
+  if (!rows?.length) return;
+  for (const label of [objective.text, objective.name]) {
+    if (!label) continue;
+    const wanted = objectiveLabel(label);
+    if (quest.objectives.some(other => other.i !== objective.i &&
+      [other.text, other.name].some(value => value && objectiveLabel(value) === wanted))) continue;
+    const row = matchedLogObjective(rows, label);
+    if (row) return row;
+  }
 }
 
 export function questLogReady(entry: QuestLogEntry, quest?: Quest): boolean {
@@ -107,8 +124,8 @@ export function questLogReady(entry: QuestLogEntry, quest?: Quest): boolean {
     (quest?.objectives ?? []).filter(isNamedEvent).every(event => matchedLogObjective(entry.objectives, event.name)?.done);
 }
 
-function logCount(progress: QuestLogEntry["objectives"], objective: QuestObjective): number {
-  const entry = matchedLogObjective(progress, objective.name);
+function logCount(progress: QuestLogEntry["objectives"], quest: Quest, objective: QuestObjective): number {
+  const entry = questObjectiveProgress(progress, quest, objective);
   if (entry?.done) return objective.amount;
   const match = entry?.text.match(/\b(\d+)\s*\/\s*(\d+)\b/);
   return match && Number(match[2]) === objective.amount && Number(match[1]) <= objective.amount ? Number(match[1]) : 0;
@@ -147,7 +164,7 @@ export function openingBagItems(character: CharacterProfile, dataset: Dataset): 
       continue;
     }
     for (const objective of quest.objectives) {
-      if (objective.type === "item" && objective.target != null) observe(objective.target, logCount(entry.objectives, objective));
+      if (objective.type === "item" && objective.target != null) observe(objective.target, logCount(entry.objectives, quest, objective));
     }
     const writ = quest.requiredWrit;
     if (writ && entry.objectives?.some(o => o.done && o.text.toLowerCase().includes(quest.name.toLowerCase()))) {

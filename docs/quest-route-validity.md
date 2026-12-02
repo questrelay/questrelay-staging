@@ -2,22 +2,22 @@
 
 The route audit covers every quest shipped with Quest Relay. It distinguishes a quest the planner can complete from pickup, a quest it can finish using the character's inventory or log, and a quest it withheld in the tested conditions.
 
-## November 30 snapshot
+## December 2 route replay
 
-The per-quest run exercised 60,781 scenarios and replayed 82,123 emitted steps across 4,769 quest IDs and 6,286 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 60,820 scenarios and replayed 81,502 emitted steps across 4,770 quest IDs and 6,288 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,729 |
-| Starting with the needed materials | 602 |
+| Starting at pickup with the required character eligibility | 3,721 |
+| Starting with the needed materials | 617 |
 | Starting with the quest already active | 19 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 209 |
+| Starting with an explicit client-ready hand-in | 203 |
 | No hand-in in the tested scenarios | 207 |
 
-Of the 207 IDs without a hand-in, 148 have a live offer or collector condition, 40 fall outside the simulated endgame goals, six lack a mapped collector, six are parent/helper exchanges, three have unresolved work, three are restricted or disabled, and one fell outside the sampled dungeon/level window. The coverage table records the reason for each affected faction.
+The 207 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 53,626 steps covering 1,634 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 48,134 steps covering 1,483 distinct quests. It found zero violations of the checked rules.
 
 ## December 2 contact and fishing checks
 
@@ -35,6 +35,14 @@ The local terrain scan also found 206 positions without an unambiguous sampled f
 
 Fishing stops now require the learned skill. *The Family and the Fishing Pole* awards its named pole at turn-in. A player without Fishing can bring or buy the tradeable Darkshore Grouper. Wizbang's two quests require Fishing 30. Nat Pagle's four catches retain their own named waters. For the Stonescale Eel writ, the guide checks the mapped ordinary fishing pools against the minimum Fishing rank for the water. The seasonal School of Tastyfish is omitted from normal routes. [Darkshore Grouper](https://www.wowhead.com/forever/item=12238/darkshore-grouper) · [Nat Pagle quest](https://www.wowhead.com/forever/quest=6607/nat-pagle-angler-extreme) · [Stonescale Eel](https://www.wowhead.com/forever/item=13422/stonescale-eel)
 
+## December 2 spawn map checks
+
+Of 196,630 Forever spawn records, 178,673 name a zone with its own map. None of the remaining records has a mapped parent in the client's area hierarchy. The extractor preserves known instance coordinates on their original map. An outdoor waypoint from a separate interior map needs a verified coordinate transform or an identified entrance.
+
+Deadwind Pass has a Forever map and outdoor spawns, even though no route quest lists it as its home zone. The planner can now start in the pass and compare its camps for quests from other zones. A character carrying three Buzzard Wings can finish *Barbecued Buzzard Wings* at the Sky Shadow camp near 43.2, 44.9. [Forever map and zone level ranges](https://www.wowhead.com/forever/classicplus-world-map-outro)
+
+Two off-map destinations illustrate the limit of a zone pin. VMaNGOS places Mistress Natalia next to the Hive'Regal crystal beyond the southern edge of the Silithus map. *Into the Maw of Madness* marks the southwest tunnel at 55, 87 and identifies the final chamber. The outdoor combat limit still applies to the level-62 elite. The dirt for *Draconic for Dummies* and *rAnS0m* lies on the southernmost island across fatigue water. The collector remains unpinned because the island is outside the Tanaris map. Meridith offers her swim-speed song after *Love Song for Narain*. [Into the Maw of Madness](https://www.wowhead.com/classic/quest=8306/into-the-maw-of-madness) · [Freshly Dug Dirt](https://www.wowhead.com/classic/object=180652/freshly-dug-dirt) · [Scepter quest guide](https://www.wowhead.com/classic/guide/scepter-of-the-shifting-sands-scarab-lord-legendary-mount)
+
 ## Check a particular quest
 
 - Search its ID in the [route replay results](quest-route-coverage.csv). Each eligible faction has a row. Read the assessment, the individual scenarios and any reason the candidate was withheld.
@@ -51,6 +59,8 @@ Fishing stops now require the learned skill. *The Family and the Fishing Pole* a
 *Locating the Lost City* had the same NPC at both ends. Its new objective sends the player to the Vile Reef cavern before returning. *Philmor's Favor* directs the player upstairs to place the shipment and then downstairs to Elaine. [Locating the Lost City](https://www.wowhead.com/forever/quest=95770/locating-the-lost-city) · [Philmor's Favor](https://www.wowhead.com/forever/quest=97220/philmors-favor)
 
 The planner checks supplied items, trainer tools, hand-in fees, mutually exclusive chains, timers, and the outdoor work attached to dungeon quests. Taming, curing and resurrection now have distinct instructions. For quests with unverified work, the addon must report the quest ready before the planner can assume the work is complete. A known, accessible collector is still required.
+
+In *A Shred of Hope*, General Angerforge and Golem Lord Argelmach each drop a signed document. Both items display the same name. A synced bag distinguishes the two copies and the route retains the boss whose document is missing. The same ID check covers the two Bindings of the Windseeker and the four Nightmare fragments. For rescues, towers and ships that share an object name, the tracker follows the individual quest-log instruction. [Angerforge’s document](https://www.wowhead.com/forever/item=11464/marshal-windsors-lost-information) · [Argelmach’s document](https://www.wowhead.com/forever/item=11465/marshal-windsors-lost-information)
 
 ## Running the checks
 

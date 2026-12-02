@@ -36,7 +36,13 @@ def apply_contact(ref):
                locations=[point], instruction=instruction)
 
 def apply_quest(q):
-    if q["id"] == 5202:
+    if q["id"] == 1202:
+        for objective in q["objectives"]:
+            if objective["target"] == 5882:
+                for point in objective["locations"]:
+                    if point.get("source") == "object" and point.get("sourceId") == 20925:
+                        point["instruction"] = "Swim underwater beneath Theramore's eastern docks to find the footlocker."
+    elif q["id"] == 5202:
         # The representative inner-room medoids could all be reached only by
         # dropping through a cave ceiling. This recorded Darkweaver spawn is on
         # Arko'narin's outer tunnel and still drops the same key.
