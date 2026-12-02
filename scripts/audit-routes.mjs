@@ -2,11 +2,11 @@
 // and addon serialization. Run with npm run audit:routes.
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
-import { createServer } from "vite";
+import { loadOfflinePlanner } from "./offline-planner.mjs";
 import { catalogCases } from "./catalog-route-cases.mjs";
 import starterLevels from "../src/core/questStarterLevels.json" with { type: "json" };
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
+const server = await loadOfflinePlanner();
 const originalFetch = globalThis.fetch;
 try {
   globalThis.fetch = async url => new Response(await readFile(new URL("../public/data/forever/" + String(url).split("/").at(-1), import.meta.url)));

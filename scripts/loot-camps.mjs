@@ -1,15 +1,13 @@
 // Calculate local quest-loot supply on the same directed terrain as the planner.
 // Called by extract-data.py. Input slots are distinct, attributable Questie spawns.
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import { loadOfflinePlanner } from "./offline-planner.mjs";
 
 const input = [];
 for await (const chunk of process.stdin) input.push(chunk);
 const { zones, groups } = JSON.parse(Buffer.concat(input));
 const zoneById = new Map(zones.map(zone => [zone.id, zone]));
-const server = await createServer({ configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
-  server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "silent", optimizeDeps: { noDiscovery: true } });
+const server = await loadOfflinePlanner();
 try {
   const { TerrainRouter } = await server.ssrLoadModule("/src/core/terrain.ts");
   const { zoneDistance } = await server.ssrLoadModule("/src/core/data.ts");

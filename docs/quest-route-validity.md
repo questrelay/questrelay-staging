@@ -6,12 +6,12 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 61,291 scenarios and replayed 84,730 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,291 scenarios and replayed 84,814 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,805 |
-| Starting with the needed materials | 564 |
+| Starting at pickup with the required character eligibility | 3,807 |
+| Starting with the needed materials | 562 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
 | Starting with an explicit client-ready hand-in | 184 |
@@ -19,7 +19,7 @@ The per-quest run exercised 61,291 scenarios and replayed 84,730 emitted steps a
 
 The 208 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,075 steps covering 1,544 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,098 steps covering 1,545 distinct quests. It found zero violations of the checked rules.
 
 ## Hammerfall and The Hammer May Fall
 
@@ -86,6 +86,8 @@ Deadwind Pass has a Forever map and outdoor spawns, even though no route quest l
 Two off-map destinations illustrate the limit of a zone pin. VMaNGOS places Mistress Natalia next to the Hive'Regal crystal beyond the southern edge of the Silithus map. *Into the Maw of Madness* marks the southwest tunnel at 55, 87 and identifies the final chamber. The outdoor combat limit still applies to the level-62 elite. The dirt for *Draconic for Dummies* and *rAnS0m* lies on the southernmost island across fatigue water. The collector remains unpinned because the island is outside the Tanaris map. Meridith offers her swim-speed song after *Love Song for Narain*. [Into the Maw of Madness](https://www.wowhead.com/classic/quest=8306/into-the-maw-of-madness) · [Freshly Dug Dirt](https://www.wowhead.com/classic/object=180652/freshly-dug-dirt) · [Scepter quest guide](https://www.wowhead.com/classic/guide/scepter-of-the-shifting-sands-scarab-lord-legendary-mount)
 
 ## Dungeon loot that requires an encounter
+
+Warlocks can collect the three small fragments for *The Orb of Soran'ruk* from Twilight Acolytes in Blackfathom Deeps and the large fragment from a Shadowfang Darksoul in Shadowfang Keep. The guide counts fragments already in the character's bags and schedules the hand-in with Doan Karhan in the Barrens once both quantities are ready. For *Collection of Goods*, Alliance paladins need five Stratholme Holy Water, the other materials and 150 gold to pay Grimand Elmore. [The Orb of Soran'ruk](https://www.wowhead.com/forever/quest=1740/the-orb-of-soranruk) · [Collection of Goods](https://www.wowhead.com/forever/quest=7642/collection-of-goods)
 
 For the Horde shaman quest *Elemental Aid*, completing one version of *Call of Air* unlocks the run to Razorfen Kraul. Orgrimmar, Thunder Bluff, and the Windshaper Skyborne trainer each offer a version. Both factions collect Charlga Razorflank’s Tattered Note during the run and return it to their outdoor quest giver. A shaman who already has the note can hand it in without another run. Windshaper Skyborne shamans can continue to *Storm, Earth, and Fire* after *Eyes on the Sky*. [Horde quest and trainer alternatives](https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/zones/kalimdor/thousand%20needles.lua#L162-L175) · [Forever shaman races](https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/.config/constants/races.lua#L15-L23) · [Alliance quest](https://www.wowhead.com/forever/quest=96264/elemental-aid)
 

@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createServer } from "vite";
+import { loadOfflinePlanner } from "./offline-planner.mjs";
 
 // Run with --sqlite=path/to/forever.sqlite to include reactions on override-only NPCs.
 const option = name => process.argv.find(arg => arg.startsWith("--" + name + "="))?.slice(name.length + 3);
 const data = resolve(option("data") ?? "public/data/forever");
 const database = option("sqlite") ? new DatabaseSync(option("sqlite"), { readOnly: true }) : null;
 const reaction = database?.prepare("SELECT friendly_to FROM m_npc WHERE id = ?");
-const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom", logLevel: "error" });
+const server = await loadOfflinePlanner();
 try {
   globalThis.fetch = async url => new Response(await readFile(resolve(data, String(url).split("/").at(-1))));
   const { loadDataset, hasRace, hasClass } = await server.ssrLoadModule("/src/core/data.ts");

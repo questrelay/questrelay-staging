@@ -4348,14 +4348,14 @@ function buildCandidates(state: PlannerState): Candidate[] {
   return available.length ? available : distantReady;
 }
 
-function dungeonCandidates(state: PlannerState, canEarnXpElsewhere: boolean): Candidate[] {
+function dungeonCandidates(state: PlannerState, canEarnXpElsewhere: boolean, ordinaryRun?: Dungeon): Candidate[] {
   const candidates: Candidate[] = [];
   const waiting: Candidate[] = [];
   const level = state.level;
   const currentZone = state.position.zone;
   const currentContinent = currentZone ? state.dataset.zoneById.get(currentZone)?.continent : undefined;
   // Dungeon runs are evaluated as one card rather than as dozens of quests inside.
-  for (const dungeon of state.index.dungeons) {
+  for (const dungeon of ordinaryRun ? [ordinaryRun] : state.index.dungeons) {
     const mandatory = (state.prefs.mandatoryDungeons ?? []).includes(dungeon.id);
     if (state.dungeonRunsDone.has(dungeon.id)) continue;
     if (level < dungeon.levelMin - 1) continue;
@@ -4368,7 +4368,8 @@ function dungeonCandidates(state: PlannerState, canEarnXpElsewhere: boolean): Ca
       if (!quest || !canPlanBundledDungeonQuest(state, dungeon, quest)) continue;
       if (canWorkQuest(state, quest, level, "dungeon", dungeon)) {
         acceptable.push(quest);
-      } else if (quest.objectives.some(o => o.supplierQuest) && (mandatory || state.inLog.has(id) || dungeonQuestRequired(state, quest))) {
+      } else if (!ordinaryRun && (quest.objectives.some(o => o.supplierQuest) || otherDungeonObjective(quest, dungeon)) &&
+        (mandatory || state.inLog.has(id) || dungeonQuestRequired(state, quest))) {
         const prepared = planSuppliedQuest(state, quest, dungeon);
         if (!prepared) continue;
         const minutes = prepared.minutes - state.minutes;
@@ -5104,10 +5105,55 @@ function pickupFields(state: PlannerState, quest: Quest, location: QuestStart, m
   return { title: `Accept: ${quest.name}`, detail: ref?.name ? contactDirections("From", ref) : "Pick up the quest", ...npcFields(ref) };
 }
 
+function otherDungeonObjective(quest: Quest, dungeon: Dungeon): QuestObjective | undefined {
+  if (!quest.objectives.some(o => dungeonContainsArea(dungeon, o.instanceArea))) return;
+  return quest.objectives.find(o => o.type === "item" && o.instanceArea != null && !dungeonContainsArea(dungeon, o.instanceArea));
+}
+
+/** Some outdoor quests need bound drops from two separate instances. Collect
+ * the other piece on an actual selected run before pricing the final hand-in. */
+function planOtherDungeonItem(state: PlannerState, quest: Quest, finalDungeon: Dungeon, companions?: Quest[], exactStops = false): PlannerState | undefined {
+  if (state.ready.has(quest.id) || quest.timeLimit) return;
+  const needed = missingQuestItems(state.index.objectivesFor(quest), state.bagItems).filter(o =>
+    o.instanceArea != null && !dungeonContainsArea(finalDungeon, o.instanceArea));
+  if (needed.length !== 1) return;
+  const objective = needed[0];
+  const item = objective.target;
+  const other = state.index.dungeons.find(d => dungeonContainsArea(d, objective.instanceArea));
+  if (objective.type !== "item" || !item || !other || !canVisitForReputation(state, other, quest) ||
+    !canPlanDungeonQuest(state, other, quest) || !dungeonRunEntrance(state, other, [quest])) return;
+  const scope = { dungeon: other, outdoor: outdoorCombat(state) };
+  const pointsAtLevel = (level: number) => eligibleItemLocations(state.dataset, objective, level, "dungeon", quest.level,
+    state.character.race, state.prefs.excludedZones, scope, state.character.reputations, state.character.professions, state.character, state.reputation);
+  if (!pointsAtLevel(state.level).length) return;
+  const trial = forkPlannerState(state);
+  if (!trial.inLog.has(quest.id)) {
+    if (slotsForPickup(trial, quest) > freeQuestSlots(trial)) return;
+    addPickup(trial, quest, other);
+    if (!trial.inLog.has(quest.id)) return;
+  }
+  // Preserve the other eligible quests on this run, including their actual
+  // pickup and delivery times. The partial quest earns its reward on the later run.
+  if (companions && eligibleDungeonDeliveries(trial, other, companions).length !== companions.length) return;
+  const grouped = companions ?? dungeonCandidates(trial, false, other).find(candidate => candidate.kind === "dungeon")?.dungeonQuests ?? [];
+  let minimum = Math.max(1, other.levelMin - 1);
+  while (minimum < state.level && !pointsAtLevel(minimum).length) minimum++;
+  const target = (trial.bagItems.get(item) ?? 0) + objective.amount;
+  runDungeon(trial, other, grouped, exactStops, undefined, {
+    quest, item, target, minimum, index: objective.i, name: objective.name ?? undefined, instruction: objective.instruction ?? `Collect ${objective.name} inside ${other.name}.`,
+  });
+  if (grouped.some(q => q.timeLimit && !completedQuestInTime(trial, q)) ||
+    (trial.bagItems.get(item) ?? 0) < target || !canWorkQuest(trial, quest, trial.level, "dungeon", finalDungeon)) return;
+  return trial;
+}
+
 /** Replay the supplier quests while their parent is in the log. Their actual
  * reward turn-ins fund the parent; reject the whole trip if an input, contact,
  * deadline or remaining parent objective cannot be satisfied. */
 function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon): PlannerState | undefined {
+  if (dungeon && otherDungeonObjective(quest, dungeon)) {
+    return planOtherDungeonItem(state, quest, dungeon);
+  }
   if (quest.turnInHelpers?.length) {
     const trial = forkPlannerState(state);
     if (!trial.inLog.has(quest.id)) {
@@ -5527,6 +5573,18 @@ function replayDungeonRewards(state: PlannerState, dungeon: Dungeon, candidates:
 /** Price completing an outdoor prerequisite on the way to an already selected
  * run. Preserve its original quests and the standings they would have earned. */
 function runLevelingDungeon(state: PlannerState, dungeon: Dungeon, selected: Quest[], exactStops: boolean): void {
+  // Arrange the pickup before an independently selected clear. Otherwise a
+  // second visit would be needed for the same mobs after the other run starts.
+  for (const id of dungeon.quests) {
+    const q = state.dataset.questById.get(id);
+    if (!q) continue;
+    const remaining = otherDungeonObjective(q, dungeon);
+    if (!remaining || !canPlanDungeonQuest(state, dungeon, q)) continue;
+    const finalDungeon = state.index.dungeons.find(d => dungeonContainsArea(d, remaining.instanceArea));
+    if (!finalDungeon || !canVisitForReputation(state, finalDungeon, q) || !canPlanDungeonQuest(state, finalDungeon, q)) continue;
+    const trip = planOtherDungeonItem(state, q, finalDungeon, selected, exactStops);
+    if (trip) { Object.assign(state, trip); return; }
+  }
   const canDetour = state.repTargets.size && ![...state.inLog].some(id => state.dataset.questById.get(id)?.timeLimit);
   const locked = canDetour ? dungeon.quests.map(id => state.dataset.questById.get(id)).filter((q): q is Quest =>
     !!q && !state.done.has(q.id) && q.minLevel <= state.level && !state.repSources.has(q.id) &&
@@ -6058,11 +6116,12 @@ function flushPendingTurnIns(state: PlannerState, deficits?: ReadonlyMap<number,
 }
 
 function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exactStops: boolean,
-  preparedPickups?: ReturnType<typeof dungeonPickups>): void {
+  preparedPickups?: ReturnType<typeof dungeonPickups>,
+  partial?: { quest: Quest; item: number; target: number; minimum: number; index: number; name?: string; instruction: string }): void {
   const lead = dungeonIntroduction(state, dungeon, quests);
   if (lead) {
     deliverDungeonIntroduction(state, dungeon, lead);
-    runDungeon(state, dungeon, quests.filter(q => q.id !== lead.id), exactStops);
+    runDungeon(state, dungeon, quests.filter(q => q.id !== lead.id), exactStops, undefined, partial);
     return;
   }
   const entrance = dungeonRunEntrance(state, dungeon, quests);
@@ -6108,7 +6167,7 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     if (end && located(state.position) && withinBatchRadius(state.dataset, state.position, end) &&
       !isInsideDungeon(dungeon, end, quest.end)) addTurnIn(state, quest);
   }
-  const clear = activeRunQuests.length || afterEncounter.length ||
+  const clear = partial || activeRunQuests.length || afterEncounter.length ||
     (runQuests.length && state.prefs.mandatoryDungeons.includes(dungeon.id));
 
   const turnIns = dungeonTurnInStops(state, dungeon, quests);
@@ -6163,9 +6222,11 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       if (runQuests.every(quest => canWorkQuest(state, quest, middle, "dungeon", dungeon))) upper = middle;
       else minimum = middle + 1;
     }
+    if (partial) instructions.push(partial.instruction);
+    const objectiveRefs = partial ? [{ questId: partial.quest.id, index: partial.index, name: partial.name }] : undefined;
     addStep(state, {
       kind: "dungeon",
-      minCombatLevel: minimum,
+      minCombatLevel: Math.max(minimum, partial?.minimum ?? 0),
       dungeonId: dungeon.id,
       title: `Run ${dungeon.name}`,
       detail: [...questSummary, ...instructions, ...afterEncounter.map(stop => stop.quest.start!.afterDungeonEncounter!)].join(" · ") || "Complete the selected dungeon run.",
@@ -6174,7 +6235,18 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       y: entrance?.y ?? 50,
       xp: xp || undefined,
       questRewards,
+      ...(partial ? { objectiveRefs, questId: partial.quest.id, questName: partial.quest.name } : {}),
+      ...(partial && !questRewards.length ? { shoppingItem: { id: partial.item, bagTarget: partial.target } } : {}),
     });
+    if (partial) {
+      if (questRewards.length) {
+        addStep(state, { kind: "collect", objectiveRefs, questId: partial.quest.id, questName: partial.quest.name, dungeonId: dungeon.id,
+          title: `Collect ${state.dataset.items[partial.item]?.name ?? partial.quest.name} inside ${dungeon.name}`,
+          detail: partial.instruction, shoppingItem: { id: partial.item, bagTarget: partial.target },
+          zone: entrance?.zone ?? dungeon.entrance.zone ?? 0, x: entrance?.x, y: entrance?.y });
+      }
+      state.bagItems.set(partial.item, partial.target);
+    }
     addXp(state, xp, "dungeons");
     state.dungeonRuns += 1;
   }

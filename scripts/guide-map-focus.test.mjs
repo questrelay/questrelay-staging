@@ -60,6 +60,43 @@ test("quest search finds shared objectives and the dungeon run that earns the qu
   await rows.getByRole("button", {name:"Run Razorfen Kraul",exact:true}).click();
 });
 
+for (const width of [1440, 760]) {
+  test(`opening Steps resumes a long guide and Current step returns keyboard focus at ${width}px`, async t => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    t.after(() => page.close());
+    const steps = Array.from({ length: 240 }, (_, i) => ({
+      ...guide.steps[i % 3], id: String(i), title: `Route objective ${i + 1}`,
+    }));
+    const route = { ...guide, steps, summary: { ...guide.summary, stepCount: steps.length } };
+    const progress = { guideId: route.id, currentStepId: "179", completed: steps.slice(0, 179).map(s => s.id),
+      level: 46, xp: 0, source: "addon", updatedAt: route.createdAt };
+    await page.addInitScript(({ route, progress }) => {
+      localStorage.setItem("questrelay.v1.guides", JSON.stringify([route]));
+      localStorage.setItem("questrelay.v1.progress", JSON.stringify({ [route.id]: progress }));
+    }, { route, progress });
+    await page.goto(server.resolvedUrls.local[0] + "#/guide/" + route.id);
+    const tab = page.getByRole("tab", { name: /^Steps/ });
+    await tab.click();
+    const rows = page.getByRole("region", { name: "Route steps" });
+    const current = rows.getByRole("button", { name: "Route objective 180", exact: true });
+    const visibleInList = () => current.evaluate(button => {
+      const bounds = button.closest(".step-scroll").getBoundingClientRect();
+      const target = button.getBoundingClientRect();
+      return target.top >= bounds.top && target.bottom <= bounds.bottom;
+    });
+    assert.ok(await visibleInList(), "resuming should reveal the stored step inside its scroll pane");
+    assert.ok(await tab.evaluate(button => button === document.activeElement), "opening the tab keeps keyboard focus");
+    await rows.evaluate(list => { list.scrollTop = 0; });
+    assert.equal(await visibleInList(), false);
+    const banner = page.getByRole("button", { name: /Current step.*Route objective 180/ });
+    await banner.focus();
+    await banner.press("Enter");
+    assert.ok(await visibleInList());
+    assert.ok(await current.evaluate(button => button === document.activeElement));
+    assert.deepEqual(await page.evaluate(id => JSON.parse(localStorage.getItem("questrelay.v1.progress"))[id], route.id), progress);
+  });
+}
+
 test("neutral goals and legacy negative starting standings use the actual route gain", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

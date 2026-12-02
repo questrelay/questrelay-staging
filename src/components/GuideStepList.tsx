@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { currentStep } from "../core/guide";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
 import { FarmStanding } from "./FarmStanding";
@@ -42,6 +42,16 @@ const KIND_META: Record<StepKind, { icon: React.ReactNode; label: string; tone: 
 
 type Filter = "all" | "quests" | "travel" | "extras";
 
+function revealStep(entry: HTMLDivElement | null) {
+  const list = entry?.parentElement;
+  if (!entry || !list) return;
+  const row = entry.getBoundingClientRect();
+  const pane = list.getBoundingClientRect();
+  if (row.top < pane.top || row.bottom > pane.bottom) {
+    list.scrollTop += row.top - pane.top - Math.max(0, (list.clientHeight - row.height) / 2);
+  }
+}
+
 export function GuideStepList({
   guide,
   questById,
@@ -63,6 +73,16 @@ export function GuideStepList({
   const [filter, setFilter] = useState<Filter>("all");
   const done = useMemo(() => new Set(progress.completed), [progress.completed]);
   const current = currentStep(guide, progress);
+  const currentEntry = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const entry = currentEntry.current;
+    revealStep(entry);
+    // Rendering the newly visible rows replaces their estimated offscreen heights.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => revealStep(entry));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [guide.id, guide.createdAt]);
 
   const entries = useMemo(() => guide.steps.map(step => {
     const ids = new Set<number>();
@@ -112,7 +132,11 @@ export function GuideStepList({
       {current && filter === "all" && !query && (
         <button
           className="current-step-banner"
-          onClick={() => onSelect?.(current)}
+          onClick={() => {
+            onSelect?.(current);
+            currentEntry.current?.querySelector<HTMLButtonElement>(".step-title-button")?.focus({ preventScroll: true });
+            revealStep(currentEntry.current);
+          }}
           type="button"
         >
           <span className="current-pulse" />
@@ -132,7 +156,7 @@ export function GuideStepList({
           const showZone = step.zone !== lastZone && step.zoneName;
           lastZone = step.zone;
           return (
-            <div key={step.id}>
+            <div key={step.id} ref={isCurrent ? currentEntry : undefined} className="step-entry">
               {showZone && (
                 <div className="zone-divider">
                   <span>{step.zoneName}</span>

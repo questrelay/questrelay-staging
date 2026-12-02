@@ -3,8 +3,7 @@
 // node scripts/audit-loot-farms.mjs [--ids=600,151] [--report=path.json] [--review-csv=path.csv]
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import { loadOfflinePlanner } from "./offline-planner.mjs";
 import { catalogCases } from "./catalog-route-cases.mjs";
 
 const arg = name => process.argv.find(value => value.startsWith("--" + name + "="))?.split("=").slice(1).join("=");
@@ -57,8 +56,7 @@ function waitBand(amount, yieldPerKill, slots, single) {
   waitBands.set(key, band);
   return band;
 }
-const server = await createServer({ configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
-  server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", optimizeDeps: { noDiscovery: true } });
+const server = await loadOfflinePlanner();
 const originalFetch = globalThis.fetch;
 try {
   globalThis.fetch = async url => new Response(await readFile(new URL("../public/data/forever/" + String(url).split("/").at(-1), import.meta.url)));

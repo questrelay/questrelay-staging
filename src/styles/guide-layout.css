@@ -5,6 +5,7 @@
 .guide-card-actions { position: relative; z-index: 1; align-self: flex-start; }
 .guide-title-row h3, .guide-identity > div, .guide-title-link, .guide-page h1 { min-width: 0; overflow-wrap: anywhere; }
 .step-title-button { border: 0; padding: 0; background: transparent; font: inherit; color: inherit; text-align: start; overflow-wrap: anywhere; }
+.step-entry { flex-shrink: 0; content-visibility: auto; contain-intrinsic-block-size: auto 60px; }
 .dashboard-insights { display: grid; gap: 12px; }
 
 /* Each desktop page uses the space below its own header and toolbar. */

@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.49"
+QuestRelay.VERSION = "0.0.50"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -975,7 +975,8 @@ end
 function QuestRelay:QuestCreditCoversStep(step, questId, state, current)
   -- Quest counters can credit multiple deliveries against the same stack.
   -- Shopping is checked separately against physical bags when it is current.
-  if step.shoppingItem or step.kind == "reputation" then return false end
+  -- One tracked fragment cannot complete a run shared by other quests.
+  if step.shoppingItem or step.kind == "reputation" or (step.kind == "dungeon" and step.rewards and #step.rewards > 0) then return false end
   local repeats = self.RepeatableQuests or {}
   if (repeats[step.quest] or repeats[questId]) and step ~= current then return false end
   if not step.objectives then return questId ~= nil and step.quest == questId end

@@ -110,6 +110,7 @@ export function GuidePage({ id }: { id: string }) {
   };
   const focus = (step: GuideStep) => {
     setSelectedStep(step.id);
+    if (current?.id === step.id) return;
     updateProgress(guide.id, (p) => ({ ...p, currentStepId: step.id, updatedAt: new Date().toISOString(), source: "manual" }));
   };
   const showStepOnMap = (step: GuideStep) => {

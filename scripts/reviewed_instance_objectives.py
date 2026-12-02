@@ -15,12 +15,14 @@ DALARAN_RESIDENTS = {246016, 246017, 246020, 246600, 246664, 247001, 247003, 247
 # IDs have matching Forever quest/item tooltips and the Classic quest text or
 # encounter source. A marketable material alone does not establish membership.
 OUTDOOR_DUNGEON_QUESTS = {
+    719: {1740},  # Small Soran'ruk fragments in Blackfathom Deeps.
+    209: {1740},  # Large fragment in Shadowfang Keep.
     491: {1701, 1838, 79360, 96264},  # Roogug's vial and Charlga's note.
     796: {1951},  # Rituals of Power, in the Monastery library.
     1337: {1956},  # Obsidian Sentinel's power source.
     1477: {4143, 4146, 8232, 8236, 8253, 8257, 8413, 8418, 8422, 8425, 9053},
     1583: {5306, 6821},  # Vosh'gajin and Pyroguard Emberseer.
-    2017: {5305, 5307},  # The Crimson Hammersmith and Black Guard Swordsmith.
+    2017: {5305, 5307, 7642},  # The two swordsmiths and Stratholme Holy Water.
     2057: {8258},  # Death Knight Darkreaver in the Great Ossuary.
     2557: {7581},  # Whole Dire Maul or the Warpwood Quarter selection.
     10027: {7581},
@@ -56,6 +58,8 @@ def correct_dalaran_spawns(npcs, spawns):
 
 STEPS = {
     # quest ID, objective index: instance area, directions
+    (1740, 1): (719, "Loot three Soran'ruk Fragments from Twilight Acolytes inside Blackfathom Deeps."),
+    (1740, 2): (209, "Loot a Large Soran'ruk Fragment from a Shadowfang Darksoul inside Shadowfang Keep."),
     (1144, 1): (491, "Escort Willix from his cage to the Razorfen Kraul exit."),
     (2240, 1): (1337, "Read Baelog's Journal and explore the hidden chamber in Uldaman."),
     (2904, 1): (721, "Escort Kernobee to the Clockwerk Run exit in Gnomeregan."),

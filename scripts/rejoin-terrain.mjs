@@ -2,11 +2,11 @@
 // Tiles decompress on demand in WoW; the guide string carries no terrain data.
 import { readFileSync, writeFileSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
-import { createServer } from "vite";
+import { loadOfflinePlanner } from "./offline-planner.mjs";
 
 const input = process.argv[2] || "public/data/forever/terrain.bin";
 const output = process.argv[3] || "addon/QuestRelay_Guide/RejoinTerrain.lua";
-const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
+const server = await loadOfflinePlanner();
 try {
   const { TerrainIndex, DR, DC, BLOCKED, SURFACE, SWIM } = await server.ssrLoadModule("/src/core/terrainGraph.ts");
   const { encodeForPrint } = await server.ssrLoadModule("/src/core/addon.ts");

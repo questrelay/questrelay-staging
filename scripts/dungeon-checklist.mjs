@@ -1,8 +1,8 @@
 // Build the addon's readiness catalog from the same faction-corrected data as the planner.
 import { readFile, writeFile } from "node:fs/promises";
-import { createServer } from "vite";
+import { loadOfflinePlanner } from "./offline-planner.mjs";
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
+const server = await loadOfflinePlanner();
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async url => new Response(await readFile(new URL("../public/data/forever/" + String(url).split("/").at(-1), import.meta.url)));
 
