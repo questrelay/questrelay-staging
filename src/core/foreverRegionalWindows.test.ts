@@ -2,7 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
 import { decodeGuide, encodeGuide, guideToLua } from "./addon";
-import { defaultPreferences, emptyCharacter } from "./guide";
+import { applyProfile, createProgress, defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
 import { applyPlanningOverrides } from "./planningOverrides";
 import type { CharacterProfile, Dataset } from "./types";
@@ -13,7 +13,7 @@ beforeAll(async () => {
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
-async function steps(id: number, changes: Partial<CharacterProfile> = {}) {
+async function regionalGuide(id: number, changes: Partial<CharacterProfile> = {}) {
   const quest = world.questById.get(id)!;
   const data = { ...world, quests: [quest], questById: new Map([[id, quest]]),
     children: new Map(), dungeons: [], repeatables: [], mobReputation: [] };
@@ -24,8 +24,33 @@ async function steps(id: number, changes: Partial<CharacterProfile> = {}) {
   if (id === 94888 && route.steps.some(step => step.shoppingItem?.id === 265821)) {
     expect(guideToLua([route], route.id)).toContain("perObjectiveCredit=1");
   }
+  return route;
+}
+
+async function steps(id: number, changes: Partial<CharacterProfile> = {}) {
+  const route = await regionalGuide(id, changes);
   return decodeGuide(encodeGuide(route)).steps.filter(step => step.questId === id);
 }
+
+it("syncs consumed scout keys from the active rescue in both current and older guides", async () => {
+  const id = 94888;
+  const character = { ...emptyCharacter(1, 1, 49), zone: 16591, x: 30.65, y: 49.02, questsDone: [94886] };
+  const guide = await regionalGuide(id, character);
+  const index = guide.steps.findIndex(s => s.shoppingItem?.id === 265821);
+  expect(index).toBeGreaterThanOrEqual(0);
+  const step = guide.steps[index];
+  const progress = { ...createProgress(guide), currentStepId: step.id, completed: guide.steps.slice(0, index).map(s => s.id) };
+  const synced = (text: string, done: boolean, keys: number) => applyProfile(world, guide, progress, { ...character,
+    source: "addon", bagItems: { 265821: keys }, questLog: [{ questId: id, title: "No Soldier Left Behind",
+      objectives: [{ text, done }] }] }).completed.includes(step.id);
+  for (const perObjectiveCredit of [1, undefined]) {
+    step.shoppingItem = { ...step.shoppingItem!, perObjectiveCredit };
+    expect(synced("3/5 Farholde Scouts rescued", false, 1)).toBe(false);
+    expect(synced("3/5 Farholde Scouts rescued", false, 2)).toBe(true);
+    expect(synced("5/5 Farholde Scouts rescued", true, 0)).toBe(true);
+    expect(synced("3/5 Unrelated objective", false, 2)).toBe(false);
+  }
+});
 
 it("reads and hands in the same field log with a level-eligible Alliance character", async () => {
   expect(world.questById.get(94885)?.start).toMatchObject({ type: "item", id: 266427 });

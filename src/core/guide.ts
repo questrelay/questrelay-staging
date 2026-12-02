@@ -17,9 +17,10 @@ import type {
   StepKind,
 } from "./types";
 import { profileMapPosition, questXpFactor, xpForLevel } from "./data";
+import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
 import { normalizeProfessions } from "./professions";
-import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady, questObjectiveProgress } from "./questInventory";
+import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady, questObjectiveCount, questObjectiveProgress } from "./questInventory";
 
 export const STANDINGS: { key: Standing; label: string; points: number }[] = [
   { key: "friendly", label: "Friendly", points: 3000 },
@@ -157,12 +158,13 @@ export function cloneGuide(guide: Guide): Guide {
 }
 
 export function createProgress(guide: Guide, profile?: CharacterProfile | null): GuideProgress {
+  const character = profile && sameCharacterIdentity(guide.character, profile) ? profile : guide.character;
   return {
     guideId: guide.id,
     completed: [],
     currentStepId: guide.steps[0]?.id ?? null,
-    level: profile?.level ?? guide.summary.startLevel,
-    xp: profile?.xp ?? 0,
+    level: character.level,
+    xp: character.xp,
     source: "manual",
     updatedAt: new Date().toISOString(),
   };
@@ -184,32 +186,46 @@ export function markStep(progress: GuideProgress, guide: Guide, stepId: string, 
 
 export function advanceStep(progress: GuideProgress, guide: Guide, direction: 1 | -1 = 1): GuideProgress {
   const completed = new Set(progress.completed);
-  const currentIndex = Math.max(0, guide.steps.findIndex((s) => s.id === progress.currentStepId));
+  const currentIndex = currentStepIndex(guide, progress, completed);
   if (direction > 0) {
     const step = guide.steps[currentIndex];
     if (step) completed.add(step.id);
     const next = guide.steps.find((s) => !completed.has(s.id));
     return { ...progress, completed: [...completed], currentStepId: next?.id ?? null, updatedAt: new Date().toISOString(), source: "manual" };
   }
-  const previous = guide.steps[Math.max(0, currentIndex - 1)];
+  const previous = guide.steps[Math.max(0, (currentIndex < 0 ? guide.steps.length : currentIndex) - 1)];
   if (previous) completed.delete(previous.id);
   return { ...progress, completed: [...completed], currentStepId: previous?.id ?? guide.steps[0]?.id ?? null, updatedAt: new Date().toISOString(), source: "manual" };
 }
 
 export function progressFraction(guide: Guide, progress: GuideProgress): number {
   if (!guide.steps.length) return 0;
-  const done = guide.steps.filter((s) => progress.completed.includes(s.id)).length;
+  const completed = new Set(progress.completed);
+  const done = guide.steps.reduce((count, step) => count + Number(completed.has(step.id)), 0);
   return done / guide.steps.length;
 }
 
+function currentStepIndex(guide: Guide, progress: GuideProgress, completed?: Set<string>): number {
+  const selected = guide.steps.findIndex(s => s.id === progress.currentStepId);
+  if (selected >= 0) return selected;
+  const done = completed ?? new Set(progress.completed);
+  return guide.steps.findIndex(s => !done.has(s.id));
+}
+
 export function currentStep(guide: Guide, progress: GuideProgress): GuideStep | null {
-  return guide.steps.find((s) => s.id === progress.currentStepId) ?? guide.steps.find((s) => !progress.completed.includes(s.id)) ?? null;
+  return guide.steps[currentStepIndex(guide, progress)] ?? null;
 }
 
 export function nextSteps(guide: Guide, progress: GuideProgress, count = 4): GuideStep[] {
   const done = new Set(progress.completed);
-  const currentIndex = progress.currentStepId ? guide.steps.findIndex((s) => s.id === progress.currentStepId) : 0;
-  return guide.steps.slice(Math.max(0, currentIndex + 1)).filter((s) => !done.has(s.id)).slice(0, count);
+  const currentIndex = currentStepIndex(guide, progress, done);
+  const result: GuideStep[] = [];
+  if (currentIndex >= 0) {
+    for (let i = currentIndex + 1; i < guide.steps.length && result.length < count; i++) {
+      if (!done.has(guide.steps[i].id)) result.push(guide.steps[i]);
+    }
+  }
+  return result;
 }
 
 export function completedCount(progress: GuideProgress): number {
@@ -309,9 +325,23 @@ export function applyProfile(
   for (const step of guide.steps) {
     if (completed.has(step.id)) continue;
     const item = step.shoppingItem;
-    if (item && (profile.bagItems?.[item.id] ?? 0) >= item.bagTarget) {
-      completed.add(step.id);
-      continue;
+    if (item) {
+      let required = item.bagTarget;
+      const ref = step.objectiveRefs?.length === 1 ? step.objectiveRefs[0] : undefined;
+      const quest = ref && dataset.questById.get(ref.questId);
+      const log = ref && logById.get(ref.questId);
+      if (ref && quest && log) {
+        const objective = quest.objectives.find(o => o.i === ref.index && (!ref.name || o.name === ref.name || o.text === ref.name));
+        if (objective?.type === "use" && objective.exchangeInput?.id === item.id) {
+          const perCredit = item.perObjectiveCredit ?? objective.exchangeInput.perItem;
+          const remaining = objective.amount - questObjectiveCount(log.objectives, quest, objective);
+          required = Math.min(required, remaining * perCredit);
+        }
+      }
+      if ((profile.bagItems?.[item.id] ?? 0) >= required) {
+        completed.add(step.id);
+        continue;
+      }
     }
     const target = step.kind === "reputation" ? step.reputationTarget : undefined;
     const points = target && standings.get(target.faction);

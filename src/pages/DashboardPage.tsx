@@ -4,7 +4,6 @@ import { GuideMapCard } from "../components/MapView";
 import { FarmStanding } from "../components/FarmStanding";
 import { SourceCodeLink } from "../components/SourceCodeLink";
 import {
-  advanceStep,
   currentStep,
   formatDuration,
   formatNumber,
@@ -68,9 +67,6 @@ export function DashboardPage() {
 
   const complete = (step: GuideStep, done: boolean) => {
     updateProgress(guide.id, (p) => markStep(p, guide, step.id, done));
-  };
-  const advance = () => {
-    updateProgress(guide.id, (p) => advanceStep(p, guide, 1));
   };
 
   return (
@@ -137,7 +133,7 @@ export function DashboardPage() {
           <div className="journey-actions">
             {current ? (
               <>
-                <Button variant="primary" onClick={advance} icon={<Check size={16} />}>Mark current step done</Button>
+                <Button variant="primary" onClick={() => complete(current, true)} icon={<Check size={16} />}>Mark current step done</Button>
                 <Button variant="secondary" onClick={() => navigate(`guide/${guide.id}`)} icon={<ArrowRight size={16} />}>Open guide</Button>
               </>
             ) : (

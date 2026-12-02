@@ -394,19 +394,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [settings.wowDir]);
 
-  const writeLibrary = useCallback((library: Guide[], active: string | null, progress: Record<string, GuideProgress>) =>
-    writeAddon(library, active, progress, settings.wowDir || undefined, dataset ? questItemRequirements(dataset) : undefined, dataset),
-  [dataset, settings.wowDir]);
+  const writeLibrary = useCallback(async (allowEmpty = false) => {
+    const current = await withLibraryLock(readLibrary);
+    if (!allowEmpty && !current.guides.length) return null;
+    return writeAddon(current.guides, current.active, current.progress, settings.wowDir || undefined,
+      dataset ? questItemRequirements(dataset) : undefined, dataset);
+  }, [dataset, settings.wowDir]);
 
   const syncAddon = useCallback(async () => {
     setAddonBusy(true);
     try {
-      const current = await withLibraryLock(() => readLibrary());
-      if (!current.guides.length) {
+      const result = await writeLibrary();
+      if (!result) {
         notify("Create a guide first.", "error");
         return;
       }
-      const result = await writeLibrary(current.guides, current.active, current.progress);
       if (result.installed) {
         setSettings({ ...settings, addonInstalled: true, addonVersion: GUIDE_ADDON_VERSION });
         notify("Guides written to the game's addon folder.", "success");
@@ -496,7 +498,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isDesktop() || !settings.addonInstalled || !dataset || !guides.length) return;
     const id = window.setTimeout(() => {
-      writeLibrary(guides, activeId, progressMap).catch((error) => console.warn("Could not sync addon", error));
+      writeLibrary().catch((error) => console.warn("Could not sync addon", error));
     }, 900);
     return () => window.clearTimeout(id);
   }, [activeId, dataset, guides, progressMap, settings.addonInstalled, writeLibrary]);
@@ -518,7 +520,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, "Could not save the guide library. Local storage may be full or unavailable.");
     if (!library) return null;
     if (isDesktop() && settings.addonInstalled)
-      writeLibrary(library.guides, library.active, library.progress).catch(() => undefined);
+      writeLibrary().catch(() => undefined);
     return library.guides[0];
   }, [profile, saveLibrary, settings.addonInstalled, writeLibrary]);
 
@@ -526,15 +528,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const removeGuide = useCallback(async (id: string) => {
     const shown = guides.find(g => g.id === id);
-    return Boolean(await saveLibrary(current => {
+    const library = await saveLibrary(current => {
       const stored = current.guides.find(g => g.id === id);
       if (!stored || !shown || stored.routeRevision !== shown.routeRevision) return null;
       const remaining = current.guides.filter(g => g.id !== id);
       const progress = { ...current.progress };
       delete progress[id];
       return { guides: remaining, active: current.active === id ? remaining[0]?.id ?? null : current.active, progress };
-    }, "Could not save the guide library. Local storage may be full or unavailable."));
-  }, [guides, saveLibrary]);
+    }, "Could not save the guide library. Local storage may be full or unavailable.");
+    if (library && !library.guides.length && isDesktop() && settings.addonInstalled) {
+      // An explicitly deleted last guide must also leave the generated data
+      // addon. Opening the app on an empty library alone should preserve it.
+      try { await writeLibrary(true); }
+      catch { notify("Guide deleted locally. Could not clear it from the game folder.", "error"); }
+    }
+    return Boolean(library);
+  }, [guides, notify, saveLibrary, settings.addonInstalled, writeLibrary]);
 
   const replaceGuide = useCallback(async (original: Guide, next: Guide, character: CharacterProfile) => {
     const { id } = original;
@@ -547,7 +556,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, "Could not save the guide library. Local storage may be full or unavailable.");
     if (!library) return null;
     if (isDesktop() && settings.addonInstalled)
-      writeLibrary(library.guides, library.active, library.progress).catch(() => undefined);
+      writeLibrary().catch(() => undefined);
     return library.guides.find(g => g.id === id) ?? null;
   }, [saveLibrary, settings.addonInstalled, writeLibrary]);
 

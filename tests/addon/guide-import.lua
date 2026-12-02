@@ -5,9 +5,9 @@ dofile("addon/QuestRelay_Guide/Libs/LibStub/LibStub.lua")
 dofile("addon/QuestRelay_Guide/Libs/LibDeflate/LibDeflate.lua")
 dofile("addon/QuestRelay_Guide/Core.lua")
 dofile("addon/QuestRelay_Guide/Commands.lua")
-local player = "Arin"
+local player, realm = "Arin", "Test Realm"
 function UnitName() return player end
-function GetRealmName() return "Test Realm" end
+function GetRealmName() return realm end
 local lastMessage
 function QuestRelay:Print(text) lastMessage = text end
 function QuestRelay:RefreshAll() end
@@ -83,7 +83,7 @@ QuestRelayGuideAliases = { Shared={"@@route:a", "@route:b"} }
 arin.steps[1] = { id="s1", kind="travel", zone=267, x=31, y=42, title="Visit the inn", walkPath="267:0,0;100,100" }
 assert(QuestRelay:ImportGuideString(imported))
 local copy, copyProgress = QuestRelay:GetGuide(), QuestRelay:State()
-assert(copy == QuestRelayDB.imported.Shared and copyProgress ~= ownProgress)
+assert(labelFor(copy) and copy ~= arin and copyProgress ~= ownProgress)
 assert(copy.steps[1].walkPath == arin.steps[1].walkPath, "matching imports inherit geometry from the correct same-named desktop route")
 QuestRelay:UseGuide(labelFor(arin))
 assert(QuestRelay:GetGuide() == arin)
@@ -101,4 +101,63 @@ QuestRelayActive = "Shared"
 assert(QuestRelay:GetGuide() == revised and not QuestRelay:State().done.s1)
 player = "Borin"
 assert(QuestRelay:GetGuide() == borin)
+
+-- A personal clipboard import must retain each player's physical-item and kill
+-- progress even when the other character later imports a different itinerary.
+QuestRelayDB, QuestRelayGuides, QuestRelayActive = nil, {}, nil
+QuestRelay:InitDB()
+local herbs = "QR1~Gathering~10~20\ns1~collect~12~Elwynn Forest~40~50~0~~Collect Peacebloom~"
+local wolves = herbs:gsub("Collect Peacebloom", "Collect Wolf Meat")
+player = "Arin"
+assert(QuestRelay:ImportGuideString(herbs))
+local herbGuide, herbState = QuestRelay:GetGuide(), QuestRelay:State()
+QuestRelay:MarkDone("s1", true)
+player = "Borin"
+assert(QuestRelay:ImportGuideString(herbs))
+assert(not QuestRelay:IsDone("s1"), "a new character cannot inherit the first character's collection")
+assert(QuestRelay:ImportGuideString(wolves))
+local wolfGuide = QuestRelay:GetGuide()
+assert(wolfGuide.steps[1].title == "Collect Wolf Meat")
+player = "Arin"
+assert(QuestRelay:GetGuide() == herbGuide and QuestRelay:State() == herbState and QuestRelay:IsDone("s1"),
+  "another character replacing their own same-named import must preserve the first guide and progress")
+QuestRelay:UseGuide("Gathering")
+assert(QuestRelay:GetGuide() == herbGuide)
+player = "Borin"
+assert(QuestRelay:GetGuide() == wolfGuide)
+
+-- Prior versions saved one shared progress object. All characters who
+-- selected the legacy import keep their last known marks and grind counters.
+local saved = { done = { s1 = true }, current = "s1", browsing = true, kills = { s1 = 7 } }
+QuestRelayDB = { imported = { Gathering = herbGuide }, progress = { Gathering = saved }, activeByCharacter = {
+  ["Arin-Test Realm"] = "Gathering", ["Borin-Test Realm"] = { key = "Gathering", imported = true },
+} }
+QuestRelay:InitDB()
+player = "Arin"
+assert(QuestRelay:GetGuide() == herbGuide and QuestRelay:State().current == "s1")
+QuestRelay:State().kills.s1, QuestRelay:State().done.s1 = 8, nil
+player = "Borin"
+assert(QuestRelay:GetGuide() == herbGuide and QuestRelay:State().browsing)
+assert(QuestRelay:IsDone("s1") and QuestRelay:State().kills.s1 == 7)
+assert(QuestRelay:ImportGuideString(wolves))
+player = "Arin"
+QuestRelay:InitDB()
+assert(QuestRelay:GetGuide() == herbGuide and not QuestRelay:IsDone("s1") and QuestRelay:State().kills.s1 == 8)
+player = "Newcomer"
+assert(QuestRelay:ImportGuideString(herbs) and not QuestRelay:IsDone("s1"))
+
+-- A legacy title-only preference can also point to a named guide on another
+-- realm. Its owner retains the original position even if this player imports
+-- the exact same clipboard content.
+player, realm = "Arin", "Second Realm"
+herbGuide.character, herbGuide.progressAssigned = { name = "Arin", realm = "Test Realm" }, nil
+QuestRelayDB = { imported = { Gathering = herbGuide }, progress = { Gathering = saved },
+  activeByCharacter = { ["Arin-Second Realm"] = "Gathering" } }
+QuestRelay:InitDB()
+assert(not QuestRelay:GetGuide())
+assert(QuestRelay:ImportGuideString(herbs))
+assert(QuestRelay:GetGuide() and QuestRelay:GetGuide() ~= herbGuide and not QuestRelay:IsDone("s1"),
+  "an identical clipboard must still activate the importing character's own copy")
+realm = "Test Realm"
+assert(QuestRelay:GetGuide() == herbGuide and QuestRelay:IsDone("s1"), "preserve the named owner's legacy progress")
 print("Guide import, duplicate names, character selection and progress passed")

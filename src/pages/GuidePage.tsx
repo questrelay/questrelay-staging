@@ -7,7 +7,6 @@ import { QuestRewardCard } from "../components/QuestRewardCard";
 import { LevelCurveChart, XpBreakdown } from "../components/GuideCharts";
 import { RouteReplayer } from "../components/RouteReplayer";
 import {
-  advanceStep,
   cloneGuide,
   createProgress,
   currentStep,
@@ -115,7 +114,6 @@ export function GuidePage({ id }: { id: string }) {
     setSelectedStep(step.id);
     changeTab("map", hasMapPosition(step) && dataset.zoneById.get(step.zone)?.map ? "zone" : "atlas");
   };
-  const advance = () => updateProgress(guide.id, (p) => advanceStep(p, guide, 1));
   const reset = async () => {
     if (!await confirmAction("Reset every completed step in this guide?")) return;
     updateProgress(guide.id, (p) => ({ ...p, completed: [], currentStepId: guide.steps[0]?.id ?? null, updatedAt: new Date().toISOString(), source: "manual" }));
@@ -191,7 +189,7 @@ export function GuidePage({ id }: { id: string }) {
                     <p className="muted small">{progress.completed.length} of {guide.steps.length} steps done · level {progress.level}</p>
                   </div>
                   <div className="guide-progress-actions">
-                    <Button variant="primary" onClick={advance} disabled={!current} icon={<Check size={16} />}>Done & next</Button>
+                    <Button variant="primary" onClick={() => current && toggle(current.id, true)} disabled={!current} icon={<Check size={16} />}>Done & next</Button>
                     <Button variant="ghost" onClick={reset} icon={<RotateCcw size={15} />}>Reset</Button>
                   </div>
                 </div>

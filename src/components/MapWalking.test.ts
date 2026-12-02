@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AtlasMap, ZoneMap } from "./MapView";
 import { stepEnd } from "../core/mapWalks";
-import type { GuideStep, Location } from "../core/types";
+import type { CharacterProfile, Dataset, GuideStep, Location } from "../core/types";
+import { fetchForeverFixture } from "../../tests/foreverFixture";
+import { clearDatasetCache, loadDataset } from "../core/data";
 
 const bounds = { map: 0, minX: 0, maxX: 100, minY: 0, maxY: 100 };
 const zone = { id: 3, name: "West", map: { parent: 1415, width: 800, height: 600, file: "west.webp", bounds } };
@@ -13,7 +15,8 @@ const dataset = {
   zoneById: new Map([[3, zone], [4, east]]), zones: [zone, east], terrain: { path },
   meta: { continents: [{ id: 1415, width: 1000, height: 500, file: "continent.webp", bounds: { ...bounds, minY: -100 } }] },
 };
-vi.mock("../state", () => ({ useApp: () => ({ dataset }) }));
+let activeDataset: typeof dataset | Dataset = dataset;
+vi.mock("../state", () => ({ useApp: () => ({ dataset: activeDataset }) }));
 
 const point = (zone: number, x: number, y: number): Location => ({ zone, x, y });
 const step = (id: string, at: Location, fields?: Partial<GuideStep>): GuideStep =>
@@ -23,6 +26,44 @@ const draw = (steps: GuideStep[], id: string) =>
 
 describe("terrain on the guide maps", () => {
   beforeEach(() => { path.mockReset(); });
+
+  it("places the character at its saved coordinates on both the atlas and zone map", () => {
+    const profile: CharacterProfile = { ...point(4, 10, 60), name: "Traveler", race: 1, class: 1, level: 10,
+      xp: 0, questsDone: [], questLog: [], professions: [], source: "addon" };
+    const steps = [step("camp", point(4, 90, 20))];
+    const atlas = renderToStaticMarkup(createElement(AtlasMap, { steps, profile }));
+    expect(atlas).toMatch(/class="you-here" transform="translate\(550, 300\) scale\(1\)"><g><circle r=/);
+    const zone = renderToStaticMarkup(createElement(ZoneMap, { zoneId: 4, steps, profile }));
+    expect(zone).toMatch(/transform="translate\(80, 360\) scale\(1\)" class="you-here"/);
+
+    const unknown = renderToStaticMarkup(createElement(AtlasMap, { steps, profile: { ...profile, x: undefined } }));
+    expect(unknown).toContain("Last known zone · East");
+  });
+
+  it("draws a Skyborne guide on the real Zephras Isle map and carries its visit into the mainland itinerary", async () => {
+    vi.stubGlobal("fetch", fetchForeverFixture);
+    try {
+      activeDataset = await loadDataset();
+      const start = point(16593, 43.44, 24.79), camp = point(16593, 46.14, 27.03);
+      const kill = step("Infestation Investigation", camp, { kind: "kill", walkFrom: start });
+      const island = renderToStaticMarkup(createElement(AtlasMap, { steps: [kill] }));
+      expect(island).toContain("2521.webp");
+      expect(island).toContain("Start · Zephras Isle");
+      expect(island).toContain("Finish · Zephras Isle");
+      expect(island).toMatch(/<polyline [^>]*class="walking-path"/);
+      expect(island).not.toContain("Your route will be drawn here");
+
+      const boat = step("Mainland passage", camp, { kind: "transport", arrival: point(14, 51.1, 41.3) });
+      const mixed = renderToStaticMarkup(createElement(AtlasMap, { steps: [kill, boat], activeStepId: boat.id }));
+      expect(mixed).toContain("Start · Zephras Isle");
+      expect(mixed).toContain("Finish · Durotar");
+      expect(mixed).not.toContain("<line ");
+    } finally {
+      activeDataset = dataset;
+      clearDatasetCache();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("keeps a moving escort off the map between the pickup and the hand-in", () => {
     const escort: GuideStep = { id: "escort", kind: "explore", title: "Follow the prisoner", zone: 3, zoneName: "West" };

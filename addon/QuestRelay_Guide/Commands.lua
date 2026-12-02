@@ -345,7 +345,9 @@ function QuestRelay:ImportGuideString(text)
     self:Print("The guide string has no steps.")
     return false
   end
-  local previous = QuestRelayDB.imported[name]
+  local library = self:CharacterImports(true)
+  local guides = library and library.guides or QuestRelayDB.imported
+  local previous = guides[name] or QuestRelayDB.imported[name]
   -- Saved guides can gain walking geometry or corrected loot pins after import.
   -- Keep a fingerprint of the original clipboard text across those upgrades.
   local lib = getDeflate()
@@ -354,14 +356,15 @@ function QuestRelay:ImportGuideString(text)
     local payload = table.concat(lines, "\n")
     signature = #payload .. "/" .. lib:Adler32(payload)
   end
-  local same = previous and ((signature and signature == previous.importSignature) or
+  local same = previous and self:GuideMatchesPlayer(previous) and ((signature and signature == previous.importSignature) or
       self:EncodeGuideText(previous) == self:EncodeGuideText(guide))
   if same then
     previous.importSignature = signature
   else
     guide.importSignature = signature
-    QuestRelayDB.imported[name] = guide
-    QuestRelayDB.progress[guide.id or name] = { done = {}, current = nil, started = time() }
+    guides[name] = guide
+    local progress = library and library.progress or QuestRelayDB.progress
+    progress[guide.id or name] = { done = {}, current = nil, started = time() }
   end
   selectGuide(self, name, true)
   self:RefreshAll()

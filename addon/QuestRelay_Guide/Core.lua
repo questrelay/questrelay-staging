@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.33"
+QuestRelay.VERSION = "0.0.34"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -26,6 +26,7 @@ QuestRelay.DEFAULT_DB = {
   activeByCharacter = {},
   progress = {},
   imported = {},
+  importsByCharacter = {},
   settings = {
     point = { "CENTER", "UIParent", "CENTER", 260, 80 },
     scale = 1,
@@ -76,6 +77,36 @@ local function copyDefaults(target, defaults)
   end
 end
 
+local function importLibrary(characterKey, create)
+  local libraries = QuestRelayDB.importsByCharacter
+  if not characterKey or not libraries then return end
+  if create and not libraries[characterKey] then libraries[characterKey] = { guides = {}, progress = {} } end
+  return libraries[characterKey]
+end
+
+local function importedGuide(library, key)
+  return (library and library.guides[key]) or QuestRelayDB.imported[key]
+end
+
+local function guideMatchesCharacter(guide, characterKey)
+  local owner = guide and guide.character
+  if not owner or not owner.name or owner.name == "" then return true end
+  if not characterKey then return false end
+  local prefix = owner.name .. "-"
+  if not owner.realm or owner.realm == "" then return characterKey:sub(1, #prefix) == prefix end
+  return characterKey == prefix .. owner.realm
+end
+
+local function copyImportProgress(guide, library)
+  local key = guide.id or guide.name
+  local saved = QuestRelayDB.progress[key]
+  if saved and not library.progress[key] then
+    local progress = {}
+    copyDefaults(progress, saved)
+    library.progress[key] = progress
+  end
+end
+
 function QuestRelay:InitDB()
   QuestRelayDB = QuestRelayDB or {}
   local settings = QuestRelayDB.settings
@@ -83,9 +114,18 @@ function QuestRelay:InitDB()
     settings.compassFontSize = self:CompassFontSize()
   end
   copyDefaults(QuestRelayDB, self.DEFAULT_DB)
-  QuestRelayDB.imported = QuestRelayDB.imported or {}
-  QuestRelayDB.progress = QuestRelayDB.progress or {}
-  QuestRelayDB.activeByCharacter = QuestRelayDB.activeByCharacter or {}
+  -- Old versions stored one set of marks per imported title. Each character
+  -- that had selected it keeps its own copy of the last saved position.
+  local migrated = {}
+  for characterKey, selection in pairs(QuestRelayDB.activeByCharacter) do
+    local key = type(selection) == "string" and selection or (type(selection) == "table" and selection.imported and selection.key)
+    local guide = key and QuestRelayDB.imported[key]
+    if guide and not guide.progressAssigned and QuestRelayDB.progress[guide.id or key] and guideMatchesCharacter(guide, characterKey) then
+      copyImportProgress(guide, importLibrary(characterKey, true))
+      migrated[guide] = true
+    end
+  end
+  for guide in pairs(migrated) do guide.progressAssigned = true end
 end
 
 function QuestRelay:Settings()
@@ -106,11 +146,16 @@ function QuestRelay:CompassFontSize()
 end
 
 function QuestRelay:GuideKeys()
-  local keys = {}
-  for name in pairs(QuestRelayDB.imported or {}) do keys[#keys + 1] = name end
-  for name in pairs(QuestRelayGuides or {}) do
-    if not QuestRelayDB.imported[name] then keys[#keys + 1] = name end
+  local keys, seen = {}, {}
+  local function add(guides)
+    for name in pairs(guides or {}) do
+      if not seen[name] then keys[#keys + 1], seen[name] = name, true end
+    end
   end
+  local library = self:CharacterImports()
+  add(library and library.guides)
+  add(QuestRelayDB.imported)
+  add(QuestRelayGuides)
   table.sort(keys)
   return keys
 end
@@ -122,6 +167,10 @@ function QuestRelay:CharacterKey()
   return name .. "-" .. realm
 end
 
+function QuestRelay:CharacterImports(create)
+  return importLibrary(self:CharacterKey(), create)
+end
+
 function QuestRelay:GuideCharacterKey(guide)
   local character = guide and guide.character
   if not character or not character.name or character.name == "" then return nil end
@@ -129,20 +178,14 @@ function QuestRelay:GuideCharacterKey(guide)
 end
 
 function QuestRelay:GuideMatchesPlayer(guide)
-  local character = guide and guide.character
-  -- Guides without character information (older imports) stay usable everywhere.
-  if not character or not character.name or character.name == "" then return true end
-  local name = UnitName and UnitName("player")
-  if not name or name ~= character.name then return false end
-  local realm = GetRealmName and GetRealmName() or ""
-  local guideRealm = character.realm or ""
-  return guideRealm == "" or guideRealm == realm
+  return guideMatchesCharacter(guide, self:CharacterKey())
 end
 
 -- Commands show the display name. Add a qualifier only when another guide
 -- has the same name; reserve real names before assigning any such labels.
 function QuestRelay:GuideChoices()
   local choices, counts, reserved = {}, {}, {}
+  local library = self:CharacterImports()
   local function add(key, guide, imported)
     if not guide then return end
     local name = guide.name or key
@@ -151,7 +194,7 @@ function QuestRelay:GuideChoices()
     choices[#choices + 1] = {key=key, name=name, guide=guide, imported=imported}
   end
   for _, key in ipairs(self:GuideKeys()) do
-    add(key, QuestRelayDB.imported[key], true)
+    add(key, importedGuide(library, key), true)
     add(key, QuestRelayGuides and QuestRelayGuides[key], false)
   end
   for _, entry in ipairs(choices) do
@@ -286,14 +329,15 @@ end
 function QuestRelay:GetGuide()
   if not QuestRelayDB then return nil end
   local playerKey = self:CharacterKey()
+  local library = importLibrary(playerKey)
 
   local written = QuestRelayGuides or {}
   local function prepare(guide, imported)
-    if not guide or not self:GuideMatchesPlayer(guide) then return nil end
+    if not guide or not guideMatchesCharacter(guide, playerKey) then return nil end
     repairLootWaypoints(guide)
     if imported then
       local disk = written[guide.name]
-      if disk and disk.name == guide.name and self:GuideMatchesPlayer(disk) then
+      if disk and disk.name == guide.name and guideMatchesCharacter(disk, playerKey) then
         repairLootWaypoints(disk)
         inheritRouteData(guide, disk)
       else
@@ -301,7 +345,7 @@ function QuestRelay:GetGuide()
         if aliases then
           for _, alias in ipairs(aliases) do
             disk = written[alias]
-            if disk and self:GuideMatchesPlayer(disk) then
+            if disk and guideMatchesCharacter(disk, playerKey) then
               repairLootWaypoints(disk)
               if inheritRouteData(guide, disk) then break end
             end
@@ -312,7 +356,7 @@ function QuestRelay:GetGuide()
     return guide
   end
   local function legacy(key)
-    if key then return prepare(QuestRelayDB.imported[key], true) or prepare(written[key]) end
+    if key then return prepare(importedGuide(library, key), true) or prepare(written[key]) end
   end
 
   -- A manual /qr use choice wins for this character.
@@ -320,7 +364,7 @@ function QuestRelay:GetGuide()
   local guide
   if type(manual) == "table" then
     if manual.imported then
-      guide = prepare(QuestRelayDB.imported[manual.key], true)
+      guide = prepare(importedGuide(library, manual.key), true)
     else
       local disk = written[manual.key]
       if manual.libraryId and (not disk or disk.libraryId ~= manual.libraryId) then
@@ -333,7 +377,7 @@ function QuestRelay:GetGuide()
     end
   elseif manual then
     local oldWritten = written[manual]
-    guide = prepare(QuestRelayDB.imported[manual], true)
+    guide = prepare(importedGuide(library, manual), true)
       or (oldWritten and (not oldWritten.libraryId or oldWritten.name == manual) and prepare(oldWritten))
     if not guide then
       -- An older selection stored a title; a desktop write can turn that
@@ -361,7 +405,7 @@ function QuestRelay:GetGuide()
   -- Otherwise pick the guide written for this character.
   local keys = self:GuideKeys()
   for _, name in ipairs(keys) do
-    local imported, desktop = QuestRelayDB.imported[name], written[name]
+    local imported, desktop = importedGuide(library, name), written[name]
     if self:GuideCharacterKey(imported) and prepare(imported, true) then return imported end
     if self:GuideCharacterKey(desktop) and prepare(desktop) then return desktop end
   end
@@ -386,10 +430,23 @@ function QuestRelay:State()
   local guide = self:GetGuide()
   local key = self:GuideKey(guide)
   if not key then return nil end
-  local progress = QuestRelayDB.progress[key]
+  local records = QuestRelayDB.progress
+  local library = self:CharacterImports()
+  local legacy = QuestRelayDB.imported and QuestRelayDB.imported[guide.name] == guide
+  if legacy then library = library or self:CharacterImports(true) end
+  if library and (legacy or library.guides[guide.name] == guide) then
+    records = library.progress
+    -- Unselected legacy imports have no recorded owner. Preserve the
+    -- old position for the first character who actually follows one.
+    if legacy and not guide.progressAssigned then
+      copyImportProgress(guide, library)
+      guide.progressAssigned = true
+    end
+  end
+  local progress = records[key]
   if not progress then
     progress = { done = {}, current = nil, started = time() }
-    QuestRelayDB.progress[key] = progress
+    records[key] = progress
   end
   progress.done = progress.done or {}
   if guide.id and syncedDesktopProgress[guide] ~= progress then

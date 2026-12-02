@@ -120,6 +120,43 @@ test("a tab with delayed storage events cannot recreate progress for a deleted g
   assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress"))), {});
 });
 
+test("Done & next only completes the step the player saw in a delayed tab", async t => {
+  const [a, b] = await twoTabs(t);
+  for (const page of [a, b]) await page.getByRole("tab", { name: "Overview" }).click();
+  await b.evaluate(() => window.delayStorageEvents = true);
+  await a.getByRole("button", { name: "Done & next" }).click();
+  await a.getByRole("heading", { name: "Return to Booty Bay" }).waitFor();
+  await b.getByRole("heading", { name: "Visit Kargath" }).waitFor();
+  await b.getByRole("button", { name: "Done & next" }).click();
+  await b.waitForFunction(() => document.querySelector(".guide-progress-head h2")?.textContent !== "Visit Kargath");
+  assert.equal(await b.locator(".guide-progress-head h2").textContent(), "Return to Booty Bay");
+});
+
+test("deleting the final desktop guide also removes that route from the data addon", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(guide => {
+    localStorage.setItem("questrelay.v1.settings", JSON.stringify({ addonInstalled: true, onboardingDone: true }));
+    localStorage.setItem("questrelay.v1.guides", JSON.stringify([guide]));
+    window.addonWrites = [];
+    window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      if (command === "install_addon") {
+        window.addonWrites.push(args.lua);
+        return { installed: true, message: "Written" };
+      }
+      return null;
+    } };
+  }, guide);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  await page.waitForFunction(() => window.addonWrites.some(lua => lua.includes("Visit Kargath")));
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Delete guide" }).click();
+  await page.getByText("No guides yet", { exact: true }).waitFor();
+  await page.waitForFunction(() => window.addonWrites.at(-1)?.includes("QuestRelayActive = nil"), undefined, { timeout: 5000 });
+  assert.doesNotMatch(await page.evaluate(() => window.addonWrites.at(-1)), /Visit Kargath/);
+});
+
 test("restoring a backup protects its progress against pending edits to the same guide ID", async t => {
   const [a, b] = await twoTabs(t);
   await b.evaluate(() => window.delayStorageEvents = true);

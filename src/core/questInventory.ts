@@ -148,7 +148,7 @@ export function questLogReady(entry: QuestLogEntry, quest?: Quest): boolean {
     (quest?.objectives ?? []).filter(isNamedEvent).every(event => matchedLogObjective(entry.objectives, event.name)?.done);
 }
 
-function logCount(progress: QuestLogEntry["objectives"], quest: Quest, objective: QuestObjective): number {
+export function questObjectiveCount(progress: QuestLogEntry["objectives"], quest: Quest, objective: QuestObjective): number {
   const entry = questObjectiveProgress(progress, quest, objective);
   if (entry?.done) return objective.amount;
   const match = entry?.text.match(/\b(\d+)\s*\/\s*(\d+)\b/);
@@ -186,7 +186,7 @@ export function openingBagItems(character: CharacterProfile, dataset: Dataset): 
       if (parcel?.done || /\b1\s*\/\s*1\b/.test(parcel?.text ?? "")) observe(quest.requiredParcel, 1);
     }
     for (const objective of quest.objectives) {
-      if (objective.type === "item" && objective.target != null) observe(objective.target, logCount(entry.objectives, quest, objective));
+      if (objective.type === "item" && objective.target != null) observe(objective.target, questObjectiveCount(entry.objectives, quest, objective));
     }
     const writ = quest.requiredWrit;
     if (writ && entry.objectives?.some(o => o.done && o.text.toLowerCase().includes(quest.name.toLowerCase()))) {

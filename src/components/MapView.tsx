@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CharacterProfile, Dataset, GuideStep, Zone } from "../core/types";
-import { hasMapPosition, mapLegs, nearbyWalkingPaths, projectWalk, type MapOrigin } from "./mapWalks";
+import { hasMapPosition, mapLegs, nearbyWalkingPaths, projectPoint, projectWalk, type MapOrigin } from "./mapWalks";
 import { panMapViewport, zoomMapViewport, type MapViewport } from "../core/mapViewport";
 import { useApp } from "../state";
 import { Segmented } from "./ui";
@@ -335,17 +335,30 @@ export function AtlasMap({
 
   const panels = useMemo(() => {
     if (!dataset) return [];
-    const order = [1415, 1414];
+    const continents = [1415, 1414].map(id => dataset.meta.continents.find(c => c.id === id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    const visited = new Set([profile?.zone, origin?.zone]);
+    for (const step of steps) {
+      visited.add(step.zone);
+      visited.add(step.walkFrom?.zone);
+      visited.add(step.arrival?.zone);
+      visited.add(step.journeyDestination?.zone);
+    }
+    const visitedZones = dataset.zones.filter(zone => visited.has(zone.id));
+    // Zephras Isle has its own world coordinate system. Give a visited
+    // standalone zone its own map instead of projecting it onto a continent.
+    const standalone = visitedZones.flatMap(zone => zone.map &&
+      !continents.some(panel => panel.bounds.map === zone.map!.bounds.map)
+      ? [{ ...zone.map, name: zone.name }] : []);
+    const maps = standalone.length ? [...continents.filter(panel =>
+      visitedZones.some(zone => zone.map?.parent === panel.id)), ...standalone] : continents;
     let offset = 0;
-    return order
-      .map((id) => dataset.meta.continents.find((c) => c.id === id))
-      .filter((c): c is NonNullable<typeof c> => Boolean(c))
-      .map((continent) => {
-        const panel = { ...continent, offset };
-        offset += continent.width + 20;
-        return panel;
-      });
-  }, [dataset]);
+    return maps.map(map => {
+      const panel = { ...map, offset };
+      offset += map.width + 20;
+      return panel;
+    });
+  }, [dataset, steps, origin?.zone, profile?.zone]);
   const lastPanel = panels.at(-1);
   const atlasWidth = lastPanel ? lastPanel.offset + lastPanel.width : 1;
   const atlasHeight = Math.max(1, ...panels.map(panel => panel.height));
@@ -356,7 +369,7 @@ export function AtlasMap({
     if (!dataset) return out;
     for (const zone of dataset.zones) {
       if (!zone.map) continue;
-      const panelIndex = panels.findIndex((p) => p.id === zone.map?.parent);
+      const panelIndex = panels.findIndex(p => p.id === zone.map?.parent || p.id === zone.map?.id);
       if (panelIndex < 0) continue;
       const panel = panels[panelIndex];
       const c = centroid(zone.map.shape);
@@ -386,6 +399,9 @@ export function AtlasMap({
   const atlasX = (point: ZonePoint) => panels[point.panel].offset + point.x;
   const start = route.start != null ? zonePoints.get(route.start) : undefined;
   const end = route.finish != null ? zonePoints.get(route.finish) : undefined;
+  const playerZone = zonePoints.get(profile?.zone ?? 0) ?? zonePoints.get(regionOf(profile?.zone));
+  const playerPanel = playerZone && panels[playerZone.panel];
+  const playerPosition = playerPanel && hasMapPosition(profile) ? projectPoint(profile, dataset, playerPanel) : undefined;
   const pins = [...route.pins.keys()].filter(id => id !== currentRegion);
   if (route.pins.has(currentRegion)) pins.push(currentRegion);
   const markerScale = viewport.markerScale;
@@ -499,16 +515,16 @@ export function AtlasMap({
             <title>{`Finish · ${end.zone.name}`}</title>
           </g>
         )}
-        {profile?.zone && zonePoints.get(regionOf(profile.zone)) && (() => {
-          const p = zonePoints.get(regionOf(profile.zone))!;
-          return (
-            <g data-zone-id={p.zone.id} transform={`translate(${atlasX(p)}, ${p.y}) scale(${markerScale})`} className="you-here">
-              <circle cx={route.pins.has(p.zone.id) ? 13 : 0} cy={route.pins.has(p.zone.id) ? 10 : 0} r={6} />
-              <circle cx={route.pins.has(p.zone.id) ? 13 : 0} cy={route.pins.has(p.zone.id) ? 10 : 0} r={11} className="pulse" />
-              <title>You are here</title>
+        {playerZone && playerPanel && (
+          <g data-zone-id={profile?.zone} className="you-here"
+            transform={`translate(${playerPanel.offset + (playerPosition?.[0] ?? playerZone.x)}, ${playerPosition?.[1] ?? playerZone.y}) scale(${markerScale})`}>
+            <g transform={!playerPosition && route.pins.has(playerZone.zone.id) ? "translate(13, 10)" : undefined}>
+              <circle r={6} />
+              <circle r={11} className="pulse" />
+              <title>{playerPosition ? "Last known position" : `Last known zone · ${playerZone.zone.name}`}</title>
             </g>
-          );
-        })()}
+          </g>
+        )}
       </svg>
       <MapZoomControls
         percent={viewport.percent}
@@ -583,7 +599,7 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
   }, [followSelection, activeStepId, activeX, activeY, viewport.reveal]);
   if (!dataset) return null;
   if (!zone?.map) return <div className="empty small">No map is available for this zone.</div>;
-  const you = profile?.zone === zoneId && profile.x != null && profile.y != null
+  const you = hasMapPosition(profile) && profile.zone === zoneId
     ? [profile.x / 100 * width, profile.y / 100 * height]
     : null;
   const markerScale = viewport.markerScale;
@@ -650,7 +666,7 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
           <g transform={`translate(${you[0]}, ${you[1]}) scale(${markerScale})`} className="you-here">
             <circle r={9} />
             <circle r={16} className="pulse" />
-            <title>You are here</title>
+            <title>Last known position</title>
           </g>
         )}
         {activeIndex >= 0 && renderPin(activeIndex)}

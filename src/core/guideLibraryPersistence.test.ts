@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createProgress, defaultPreferences, defaultSettings, emptyCharacter } from "./guide";
+import { advanceStep, createProgress, currentStep, defaultPreferences, defaultSettings, emptyCharacter, nextSteps, progressFraction } from "./guide";
 import * as storage from "./storage";
 import { changeLibrary } from "./libraryTransactions";
 import type { Guide } from "./types";
@@ -15,6 +15,31 @@ function guide(id: string, count: number): Guide {
       professions: [], levelCurve: [], dungeons: 0, classQuests: 0, reputations: [] },
   };
 }
+
+it("initializes a guide with its character's level and XP when another character is synced", () => {
+  const saved = guide("mining", 3);
+  saved.character = { ...emptyCharacter(6, 1, 47), name: "Newby", realm: "Forever", xp: 8450 };
+  saved.summary.startLevel = 47;
+  const newer = { ...saved.character, level: 48, xp: 217 };
+  for (const other of [null, { ...newer, name: "Other" }, { ...newer, realm: "Classic" }]) {
+    expect(createProgress(saved, other)).toMatchObject({ level: 47, xp: 8450 });
+  }
+  expect(createProgress(saved, { ...newer, realm: "FOREVER" })).toMatchObject({ level: 48, xp: 217 });
+});
+
+it("resumes at the same unfinished step on the dashboard, in the preview and when advancing", () => {
+  const saved = guide("mining", 5);
+  const progress = { ...createProgress(saved), completed: ["step-0", "step-1", "obsolete", "step-1"] };
+  for (const currentStepId of ["removed-step", null]) {
+    const restored = { ...progress, currentStepId };
+    expect(currentStep(saved, restored)?.id).toBe("step-2");
+    expect(nextSteps(saved, restored, 1).map(s => s.id)).toEqual(["step-3"]);
+    expect(advanceStep(restored, saved).currentStepId).toBe("step-3");
+    expect(progressFraction(saved, restored)).toBe(2 / 5);
+  }
+  const complete = { ...progress, currentStepId: null, completed: saved.steps.map(s => s.id) };
+  expect(advanceStep(complete, saved, -1).currentStepId).toBe("step-4");
+});
 
 function browserStorage(limit = 60_000) {
   const entries = new Map<string, string>();
