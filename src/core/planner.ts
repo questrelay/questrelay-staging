@@ -131,7 +131,7 @@ interface PlannerState {
   pendingTurnIns: Set<number>;
   /** Outdoor quests carried until their remaining combat becomes feasible. */
   deferredQuests: Set<number>;
-  /** Quests whose XP is already counted in a dungeon run step. */
+  /** Previously rewarded quests repeated to supply a required item. */
   xpCounted: Set<number>;
   /** Dungeons already run: a selected dungeon is run once, not once per new quest. */
   dungeonRunsDone: Set<number>;
@@ -5312,6 +5312,31 @@ interface DungeonStop {
 }
 
 const DUNGEON_VISIT_MINUTES = 24;
+const DUNGEON_COMBAT_XP_SHARE = 0.12;
+
+function questTurnInXp(level: number, quest: Quest): number {
+  return level >= 60 ? 0 : Math.round(quest.xp * questXpFactor(level, quest.level));
+}
+
+function dungeonCombatXp(state: PlannerState, quests: Quest[]): number {
+  const listed = quests.reduce((sum, q) => sum + questTurnInXp(state.level, q), 0);
+  return Math.round(listed * DUNGEON_COMBAT_XP_SHARE);
+}
+
+/** A quick estimate or a shorter delivery order is safe if every reward keeps
+ * its full current value even after the maximum XP from this visit. */
+function dungeonRewardLevelsStable(state: PlannerState, quests: Quest[], combatXp = 0): boolean {
+  let level = state.level;
+  let xp = state.xp + combatXp + quests.reduce((sum, q) => sum + questTurnInXp(state.level, q), 0);
+  const cap = state.repFactions.size ? 60 : state.prefs.targetLevel;
+  while (level < cap) {
+    const threshold = xpForLevel(state.dataset.meta, level);
+    if (threshold <= 0 || xp < threshold) break;
+    xp -= threshold;
+    level++;
+  }
+  return level === state.level || quests.every(q => questTurnInXp(level, q) === questTurnInXp(state.level, q));
+}
 
 /** An instance can grant credit for its own encounters. Quest givers inside
  * also request things from other zones, including auction-house materials. */
@@ -5776,9 +5801,11 @@ function estimateDungeonRoute(
 
   const runQuests = quests.filter((quest) => !state.ready.has(quest.id) && !canLeaveWithDungeonQuest(state, dungeon, quest));
   const turnIns = dungeonTurnInStops(state, dungeon, quests);
+  const combatXp = dungeonCombatXp(state, runQuests);
   // The cheap entrance-and-givers estimate misses trips such as Alterac for
   // Vorrel's ring. Price mixed runs in the same order the player will follow.
-  if (runQuests.some(quest => quest.start?.afterDungeonEncounter || dungeonOutdoorWork(state, dungeon, quest).length)) {
+  if (!dungeonRewardLevelsStable(state, quests, combatXp) || accepts.some(stop => stop.quest.sourceItem && !isBagPickup(stop.location)) ||
+      runQuests.some(quest => quest.start?.afterDungeonEncounter || dungeonOutdoorWork(state, dungeon, quest).length)) {
     const trial = forkPlannerState(state);
     runDungeon(trial, dungeon, quests, false);
     return { xp: trial.xpTotal - state.xpTotal, minutes: trial.minutes - state.minutes,
@@ -5803,9 +5830,8 @@ function estimateDungeonRoute(
   }
   minutes += turnIns.filter((item) => item.inside).length * 0.25;
 
-  const xp = quests.reduce((sum, quest) => sum + quest.xp * questXpFactor(state.level, quest.level) *
-    (runQuests.includes(quest) ? 1.12 : 1), 0);
-  return { xp: Math.round(xp), minutes, start, end };
+  const xp = quests.reduce((sum, quest) => sum + questTurnInXp(state.level, quest), combatXp);
+  return { xp, minutes, start, end };
 }
 
 /** Accept work from a nearby giver without awarding its completion rewards. */
@@ -5872,8 +5898,8 @@ function finishDeferredQuests(state: PlannerState, deficits?: ReadonlyMap<number
   }
 }
 
-/** Turn in a completed quest, adding its XP only when a run has not counted it. */
-function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): void {
+/** Return the actual XP granted so the dungeon card can list its rewards. */
+function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): number | undefined {
   if (!reputationQuestAllowed(state, quest)) return;
   if (quest.pickupChoice) acceptOfferedPath(state, quest);
   const end = deliveryLocation(state, quest.end);
@@ -5892,7 +5918,7 @@ function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): void {
   if (run && inside && dungeon && run.id !== dungeon.id && !endedInsideDungeon(state, dungeon)) state.minutes += DUNGEON_VISIT_MINUTES;
   moveTo(state, location, `Travel to ${zoneName(state.dataset, location.zone)}`);
   state.minutes += 0.25;
-  const questXp = Math.round(quest.xp * questXpFactor(state.level, quest.level));
+  const questXp = questTurnInXp(state.level, quest);
   const alreadyCounted = state.xpCounted.has(quest.id);
   addStep(state, {
     kind: "turnin",
@@ -5916,6 +5942,7 @@ function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): void {
   state.questCount += 1;
   completeQuestRewards(state, quest);
   if (isClassQuest(quest)) state.classQuests += 1;
+  return alreadyCounted ? 0 : questXp;
 }
 
 /** Turn in anything still carried at the end of the route. */
@@ -6036,16 +6063,12 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
   for (const stop of beforeEncounter) acceptInside(stop);
 
   const outdoorWork = new Map(runQuests.map(quest => [quest.id, dungeonOutdoorWork(state, dungeon, quest)]));
+  const questRewards = activeRunQuests.map(quest => ({
+    id: quest.id, name: quest.name, xp: 0, money: quest.rewardMoney ?? 0,
+  }));
   if (clear) {
     state.minutes += DUNGEON_VISIT_MINUTES + (activeRunQuests.length + afterEncounter.length) * 4;
-    const questRewards = activeRunQuests.map((quest) => ({
-      id: quest.id,
-      name: quest.name,
-      xp: Math.round(quest.xp * questXpFactor(state.level, quest.level)),
-      money: quest.rewardMoney ?? 0,
-    }));
-    const xp = Math.round(questRewards.reduce((sum, reward) =>
-      sum + reward.xp * (outdoorWork.get(reward.id)?.length ? 0.12 : 1.12), 0));
+    const xp = dungeonCombatXp(state, activeRunQuests);
     const insideNames = beforeEncounter.map((stop) => stop.quest.name);
     const instructions = activeRunQuests.flatMap(quest => {
       const details = new Set(questWork(state, quest, state.level, "dungeon", dungeon)?.map(o => o.instruction).filter(Boolean));
@@ -6078,11 +6101,6 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
   }
   for (const stop of afterEncounter) acceptInside(stop);
 
-  // Outstanding outdoor work can still change the player's level before the reward.
-  for (const quest of activeRunQuests) {
-    if (!outdoorWork.get(quest.id)?.length || state.level >= 60) state.xpCounted.add(quest.id);
-  }
-
   function deliver(quest: Quest): void {
     if (state.done.has(quest.id)) return;
     const outside = outdoorWork.get(quest.id);
@@ -6090,7 +6108,9 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       if (!addOutdoorObjectives(state, quest, outside, true)) return;
       if (isInsideDungeon(dungeon, deliveryLocation(state, quest.end), quest.end)) state.minutes += DUNGEON_VISIT_MINUTES;
     }
-    addTurnIn(state, quest, dungeon);
+    const awarded = addTurnIn(state, quest, dungeon);
+    const reward = questRewards.find(r => r.id === quest.id);
+    if (reward && awarded !== undefined) reward.xp = awarded;
   }
   // A released prisoner can no longer accept other hand-ins for this run.
   function deliverInOrder(group: Quest[]): void {
@@ -6117,8 +6137,8 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     deliverInOrder(insideTurnIns.map(stop => stop.quest));
     const outside = nearestStops(state, turnIns.filter(item => !item.inside), state.position);
     const last = outside.at(-1);
-    // Ready quests can grant XP at individual turn-ins. Preserve that progression.
-    const deliveries = independent && last && outside.length >= 3 && outside.every(stop => state.xpCounted.has(stop.quest.id))
+    const deliveries = independent && last && outside.length >= 3 && outside.every(stop => !outdoorWork.get(stop.quest.id)?.length) &&
+      dungeonRewardLevelsStable(state, outside.map(stop => stop.quest))
       ? [...shortestDungeonStops(state, outside.slice(0, -1), last.location), last] : outside;
     for (const stop of deliveries) deliver(stop.quest);
   }

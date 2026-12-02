@@ -3183,6 +3183,28 @@ describe("dungeon level gating", () => {
     expect(guide.steps.flatMap(s => s.questRewards ?? []).some(q => q.id === missing.id)).toBe(false);
   });
 
+  it("pays each dungeon quest at its actual hand-in level, including a second quest in the same clear", async () => {
+    const { data, dungeon } = dungeonDataset(13);
+    data.meta.xpTable = Array(61).fill(1000);
+    const first = data.quests[0];
+    const second = { ...first, id: 201, name: "Second field report" };
+    data.quests.push(second);
+    data.questById.set(second.id, second);
+    dungeon.quests.push(second.id);
+    const request = { character: { ...character, level: 17, xp: 700, zone: 12 }, preferences: {
+      ...preferences, targetLevel: 19, dungeons: [dungeon.id], mandatoryDungeons: [dungeon.id] } };
+    const guide = await planRoute(data, request);
+    const run = guide.steps.find(s => s.kind === "dungeon")!;
+    const deliveries = guide.steps.filter(s => s.kind === "turnin");
+    expect(run.xp).toBe(240);
+    expect(deliveries.map(s => [s.level, s.xp])).toEqual([[17, 1000], [18, 800]]);
+    expect(run.questRewards?.map(r => [r.id, r.xp])).toEqual(deliveries.map(s => [s.questId, s.xp]));
+    expect(guide.summary.xpBreakdown).toMatchObject({ dungeons: 240, quests: 1800 });
+    expect(guide.summary.totalXp).toBe(2040);
+    const encoded = decodeGuide(encodeGuide(guide)).steps;
+    expect(encoded.find(s => s.kind === "dungeon")?.questRewards).toEqual(run.questRewards);
+  });
+
   it("counts only new dungeon pickups against the remaining quest-log slots", async () => {
     const { data, dungeon } = dungeonDataset();
     const original = data.quests[0];
@@ -3292,8 +3314,8 @@ describe("dungeon level gating", () => {
     });
     const run = guide.steps.find(step => step.kind === "dungeon")!;
     expect(run.questRewards).toHaveLength(1);
-    expect(run.xp).toBe(1120);
-    expect(guide.steps.filter(step => step.kind === "turnin")).toHaveLength(1);
+    expect(run.xp).toBe(120);
+    expect(guide.steps.filter(step => step.kind === "turnin").map(step => step.xp)).toEqual([1000]);
     expect(guide.summary.reputations[0].earned).toBe(3024);
   });
 

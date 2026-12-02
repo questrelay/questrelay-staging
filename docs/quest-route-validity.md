@@ -17,7 +17,7 @@ The per-quest run exercised 61,209 scenarios and replayed 83,565 emitted steps a
 
 The 209 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,044 steps covering 1,504 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,354 steps covering 1,559 distinct quests. It found zero violations of the checked rules.
 
 ## Outdoor combat levels in Forever
 
