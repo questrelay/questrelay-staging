@@ -23,7 +23,8 @@ export function suggestedWorkers(): number {
 type WorkerMessage =
   | { type: "ready" }
   | { type: "progress"; progress: PlanProgress }
-  | { type: "initial" | "route"; guide: Guide; score: RouteScore }
+  | { type: "initial"; guide: Guide; score: RouteScore }
+  | { type: "candidate"; score: RouteScore }
   | { type: "stats"; runs: number }
   | { type: "error"; message: string };
 
@@ -194,6 +195,7 @@ export async function optimizeRouteParallel(
       }
       workers.add(worker);
       let workerRuns = 0;
+      let candidate: RouteScore | undefined;
       const workerFailed = (reason: unknown) => {
         if (finished || !workers.delete(worker)) return;
         clearTimeout(starting.get(worker));
@@ -207,13 +209,24 @@ export async function optimizeRouteParallel(
         if (finished || !workers.has(worker)) return;
         clearTimeout(starting.get(worker));
         starting.delete(worker);
-        const message = event.data as WorkerMessage;
-        if (message.type === "route" && message.guide && message.score) {
-          if (betterRoute(message.score, bestScore)) {
-            best = message.guide;
-            bestScore = message.score;
-            options.onRoute?.(best, bestScore, runs);
+        // A worker posts its score and guide in FIFO order. Reading event.data
+        // materializes the guide on the UI thread, so compare before touching it.
+        if (candidate) {
+          const score = candidate;
+          candidate = undefined;
+          if (betterRoute(score, bestScore)) {
+            const guide = event.data as Guide | null;
+            if (guide) {
+              best = guide;
+              bestScore = score;
+              options.onRoute?.(best, bestScore, runs);
+            }
           }
+          return;
+        }
+        const message = event.data as WorkerMessage;
+        if (message.type === "candidate") {
+          candidate = message.score;
         } else if (message.type === "stats" && typeof message.runs === "number" && message.runs > workerRuns) {
           runs += message.runs - workerRuns;
           workerRuns = message.runs;

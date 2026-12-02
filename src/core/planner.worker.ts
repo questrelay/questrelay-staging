@@ -65,7 +65,14 @@ scope.onmessage = async (event: MessageEvent) => {
       const score = scoreRoute(guide, mandatory);
       const comparison = search.observe(score);
       if (comparison === null || comparison > 0) {
-        scope.postMessage({ type: "route", guide, score });
+        scope.postMessage({ type: "candidate", score });
+        try {
+          scope.postMessage(guide);
+        } catch (error) {
+          // Close the pending payload before reporting a serialization error.
+          scope.postMessage(null);
+          throw error;
+        }
       }
       scope.postMessage({ type: "stats", runs });
       // Let pause/resume messages run between CPU-bound variations.

@@ -12,7 +12,6 @@ vi.mock("./planner", async (importOriginal) => ({
   createRoutePlanner: createPlanner,
   optimizeRoute: optimize,
   scoreRoute: () => score,
-  betterRoute: () => false,
 }));
 
 const guide = { steps: [] } as unknown as Guide;
@@ -28,6 +27,11 @@ class SimulatedWorker {
   postMessage = vi.fn();
   constructor() { SimulatedWorker.pool.push(this); }
   send(data: unknown) { this.onmessage?.({ data }); }
+  sendPayload(guide: Guide) {
+    const read = vi.fn(() => guide);
+    this.onmessage?.({ get data() { return read(); } });
+    return read;
+  }
 }
 
 beforeEach(() => {
@@ -183,4 +187,44 @@ it("returns the completed guide if local recovery cannot initialize", async () =
   await Promise.resolve();
   expect(complete).toBe(true);
   expect((await run.result).guide).toBe(guide);
+});
+
+it("skips decoding a losing guide and compares delayed payloads to the latest result", async () => {
+  const run = search(2, false, 4);
+  const [lead] = SimulatedWorker.pool;
+  lead.send(initial);
+  await vi.advanceTimersByTimeAsync(0);
+  const second = SimulatedWorker.pool[1];
+  const winner = { ...guide, id: "winner" };
+  lead.send({ type: "candidate", score: { ...score, minutes: 8 } });
+  second.send({ type: "candidate", score: { ...score, minutes: 7 } });
+  expect(second.sendPayload(winner)).toHaveBeenCalledOnce();
+  expect(lead.sendPayload(guide)).not.toHaveBeenCalled();
+  lead.send({ type: "stats", runs: 1 });
+
+  second.send({ type: "candidate", score: { ...score, minutes: 20 } });
+  expect(second.sendPayload(guide)).not.toHaveBeenCalled();
+  second.send({ type: "stats", runs: 2 });
+  expect(run.routes).toEqual([guide, winner]);
+  expect(await run.result).toMatchObject({ guide: winner, score: { minutes: 7 }, runs: 4 });
+});
+
+it("keeps both selected faction goals when a lane offers a reputation trade", async () => {
+  const run = search(1);
+  const [lead] = SimulatedWorker.pool;
+  const baseline = { ...score, reputationDeficits: { 21: 100, 470: 100 } };
+  lead.send({ ...initial, score: baseline });
+  await vi.advanceTimersByTimeAsync(0);
+
+  lead.send({ type: "candidate", score: { ...baseline, minutes: 5, reputationDeficits: { 21: 0, 470: 200 } } });
+  expect(lead.sendPayload(guide)).not.toHaveBeenCalled();
+  const better = { ...baseline, minutes: 12, reputationDeficits: { 21: 0, 470: 100 } };
+  const winner = { ...guide, id: "both-goals" };
+  lead.send({ type: "candidate", score: better });
+  expect(lead.sendPayload(winner)).toHaveBeenCalledOnce();
+
+  lead.send({ type: "candidate", score: { ...better, minutes: 10 } });
+  run.finish();
+  expect(lead.sendPayload(guide)).not.toHaveBeenCalled();
+  expect(await run.result).toMatchObject({ guide: winner, score: better });
 });
