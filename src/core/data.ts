@@ -317,6 +317,18 @@ export interface TravelEstimate {
   terrainYards?: number;
 }
 
+/** A city-only snapshot can still rule out walking across a known terrain barrier. */
+export function terrainWalkDistance(dataset: Dataset, from: PartialPoint | null, to: PartialPoint | null) {
+  if (!dataset.terrain || !located(to)) return undefined;
+  if (located(from)) return dataset.terrain.distance(from, to);
+  if (from?.zone === 1657 && to.zone === 141) {
+    // Darnassus is on the tree. Rut'theran is below it, but both appear in
+    // the same planning region. The city center tests connectivity only.
+    if (dataset.terrain.distance({ zone: 1657, x: 50, y: 50 }, to) === Infinity) return Infinity;
+  }
+  return undefined;
+}
+
 /** Distance for two known positions in the same zone, including the fallback for missing terrain. */
 export function sameZoneWalk(dataset: Dataset, from: Location, to: Location): number {
   return dataset.terrain?.distance(from, to) ?? zoneDistance(dataset, to.zone, from, to);
@@ -347,7 +359,7 @@ export function travelEstimate(
 ): TravelEstimate {
   if (!to?.zone) return { minutes: 5, sameZone: false, zoneChanged: false };
   if (!from?.zone) return { minutes: 6, sameZone: false, zoneChanged: true };
-  const terrainYards = dataset.terrain && located(from) && located(to) ? dataset.terrain.distance(from, to) : undefined;
+  const terrainYards = terrainWalkDistance(dataset, from, to);
   if (terrainYards !== undefined) {
     const sameZone = from.zone === to.zone;
     return { minutes: terrainYards / 420 + 0.3, sameZone, zoneChanged: !sameZone, terrainYards };

@@ -48,6 +48,31 @@ it("uses passenger docks for both factions, including the one-way Southshore cal
 });
 
 it.each([
+  [730, "Trouble In Darkshore?", true],
+  [6344, "Nessa Shadowsong", false],
+] as const)("leaves Darnassus through its portal for %s when the city position is missing", async (id, title, needsBoat) => {
+  const quest = world.questById.get(id)!;
+  const data = { ...world, quests: [quest], questById: new Map([[id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const run = (start: { zone: number; x?: number; y?: number }) => planRoute(data, {
+    character: { ...emptyCharacter(4, 1, quest.level), ...start, bagItems: {},
+      questsDone: [...quest.preAll, ...quest.preAny], questLog: [{ questId: id, title, readyForTurnIn: true }],
+      flightPoints: { known: [], unavailable: world.flightPoints.filter(s => s.id > 0).map(s => s.id) } },
+    preferences: { ...defaultPreferences(quest.level + 1), dungeons: [], mandatoryDungeons: [] },
+  });
+  const portal = world.flightById.get(-527)!, landing = world.flightById.get(-542)!;
+  const route = await run({ zone: 1657 });
+  expect(route.steps[0]).toMatchObject({ kind: "transport", zone: portal.zone, x: portal.x, y: portal.y,
+    arrival: { zone: landing.zone, x: landing.x, y: landing.y } });
+  expect(route.steps[0].walkFrom).toBeUndefined();
+  expect(route.steps.some(s => s.title.includes("boat"))).toBe(needsBoat);
+  expect(route.steps.some(s => s.kind === "turnin" && s.questId === id)).toBe(true);
+  const fromPortal = await run(portal);
+  expect(route.steps.map(s => s.title)).toEqual(fromPortal.steps.map(s => s.title));
+  const fromVillage = await run(world.flightById.get(-1006517)!);
+  expect(fromVillage.steps.some(s => s.title.includes("portal"))).toBe(false);
+});
+
+it.each([
   [97894, 1, 17, 0, "boat", 1519, 148],
   [94946, 33, 13, 93089, "skycutter", 16593, 36],
   [95349, 34, 13, 93090, "skycutter", 16593, 215],

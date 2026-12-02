@@ -15,6 +15,7 @@ import {
   questXpFactor,
   raceInfo,
   raceMaskIncludes,
+  terrainWalkDistance,
   travelEstimate,
   located,
   sameZoneWalk,
@@ -1722,10 +1723,8 @@ function walkOrigin(point: Point): Location | undefined {
 
 /** Walking access is directional. A safe way down a ledge can be one-way. */
 function stationWalk(dataset: Dataset, point: Point, station: Location): number {
-  if (located(point)) {
-    const measured = dataset.terrain?.distance(point, station);
-    if (measured !== undefined) return Math.max(0.3, measured / 420);
-  }
+  const measured = terrainWalkDistance(dataset, point, station);
+  if (measured !== undefined) return Math.max(0.3, measured / 420);
   if (point.zone === station.zone && located(point)) {
     return Math.max(0.3, zoneDistance(dataset, station.zone, point, station) / 420);
   }
