@@ -157,6 +157,36 @@ test("deleting the final desktop guide also removes that route from the data add
   assert.doesNotMatch(await page.evaluate(() => window.addonWrites.at(-1)), /Visit Kargath/);
 });
 
+test("a clone queued before Reset everything finishes cannot repopulate the cleared library", async t => {
+  const [settings, library] = await twoTabs(t);
+  await settings.goto(server.resolvedUrls.local[0] + "#/settings");
+  await settings.getByRole("tab", { name: "Data & backups" }).click();
+  // Queue the two UI actions in a reproducible order, before either tab sees the reset.
+  await library.evaluate(() => new Promise(held => {
+    void navigator.locks.request("questrelay.v1.library", () => new Promise(release => {
+      window.releaseLibraryLock = release;
+      held();
+    }));
+  }));
+  settings.once("dialog", dialog => dialog.accept());
+  await settings.getByRole("button", { name: "Reset everything" }).click();
+  const waitForQueued = count => library.waitForFunction(async n =>
+    (await navigator.locks.query()).pending.filter(lock => lock.name === "questrelay.v1.library").length >= n, count);
+  await waitForQueued(1);
+  await library.getByRole("button", { name: "Clone", exact: true }).click();
+  await waitForQueued(2);
+  await library.evaluate(() => window.releaseLibraryLock());
+  await settings.waitForURL("**/#/dashboard");
+  await library.getByRole("heading", { name: "Guide not found" }).waitFor();
+  const fresh = await library.context().newPage();
+  await fresh.goto(server.resolvedUrls.local[0] + "#/guides");
+  await fresh.getByRole("heading", { name: "My guides", exact: true }).waitFor();
+  assert.equal(await fresh.locator("article.guide-card").count(), 0);
+  await selectJsonFile(fresh, fresh.getByRole("button", { name: "Import", exact: true }), "guide.json", JSON.stringify(guide));
+  await fresh.locator("article.guide-card").first().waitFor();
+  assert.equal(await fresh.locator("article.guide-card").count(), 1);
+});
+
 test("restoring a backup protects its progress against pending edits to the same guide ID", async t => {
   const [a, b] = await twoTabs(t);
   await b.evaluate(() => window.delayStorageEvents = true);

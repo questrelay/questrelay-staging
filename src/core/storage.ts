@@ -184,5 +184,6 @@ export function importBackup(text: string): Backup {
 
 export function resetAll(): void {
   clearPlannerValues(localStorage);
-  localStorage.removeItem(KEYS.libraryEpoch);
+  // Invalidate pending edits even when this library has never restored a backup.
+  localStorage.setItem(KEYS.libraryEpoch, JSON.stringify(makeId()));
 }
