@@ -51,7 +51,8 @@ it.each(["mapped street", "inn", "no terrain"] as const)(
       walkFrom: { zone: 33, x: start.x, y: start.y }, arrival: { zone: 33, x: landing.x, y: landing.y } });
     expect(result.pickup.npcId).toBe(2464);
     const ride = world.flightEdges.get(18)!.find(edge => edge.to === 20)!.rideMinutes!;
-    const walkToMaster = Math.max(0.3, (terrain?.distance(start, departure) ?? 0) / 420);
+    const profilePosition = { zone: start.zone, x: start.x, y: start.y };
+    const walkToMaster = Math.max(0.3, (terrain?.distance(profilePosition, departure) ?? 0) / 420);
     const walkFromMaster = Math.max(0.3, (terrain?.distance(landing, commander) ?? 0) / 420);
     expect(result.approach[0].time).toBeCloseTo(walkToMaster + 1 + ride + walkFromMaster);
     const walk = travelEstimate({ ...world, terrain }, start, commander);
@@ -71,5 +72,5 @@ it("walks from Booty Bay when Grom'gol is explicitly unavailable", async () => {
   const onFoot = await visitCommander(inn, false, world.terrain);
   expect(onFoot.approach.some(s => s.kind === "fly")).toBe(false);
   expect(onFoot.pickup.walkFrom).toMatchObject({ zone: 33, x: inn.x, y: inn.y });
-  expect(onFoot.pickup.travelMinutes).toBeCloseTo(travelEstimate(world, inn, commander).minutes);
+  expect(onFoot.pickup.travelMinutes).toBeCloseTo(travelEstimate(world, { zone: inn.zone, x: inn.x, y: inn.y }, commander).minutes);
 });

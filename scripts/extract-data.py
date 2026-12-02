@@ -261,6 +261,18 @@ BATTLEGROUND_AREAS = {2597, 3277, 3358}
 SKIP_FLAGS = 0
 
 
+# Forever 1.60.1.71139 SpellEffect SEND_TAXI, keyed by its TaxiPath ID.
+# The Nighthaven NPCs offer druid gossip (VMaNGOS menus 4041/4042). William
+# Kielar offers tower gossip (7379) only while his faction controls Plaguewood.
+# Path 10552 duplicates all 17 nodes of 494, with the same NPC and terminals.
+SCRIPTED_TAXI_PATHS = {
+    315: "druid", 316: "druid",  # spells 27998, 28001
+    494: "native", 495: "native", 496: "native", 10552: "native",  # 29931, 29934, 29994
+    472: "native", 9571: "native", 9574: "native", 9620: "native",
+    11512: "native", 11515: "native", 11517: "native",
+}
+
+
 def taxi_links(con: sqlite3.Connection, station_ids: set[int]) -> list[list]:
     """Pack fares and estimated ride minutes from the ordered 3-D taxi paths."""
     paths = con.execute("""
@@ -270,7 +282,7 @@ def taxi_links(con: sqlite3.Connection, station_ids: set[int]) -> list[list]:
         ORDER BY p.ID, n.NodeIndex
     """)
     links = []
-    for _, path in groupby(paths, key=lambda row: row[0]):
+    for path_id, path in groupby(paths, key=lambda row: row[0]):
         points = list(path)
         departure, arrival, fare = points[0][1:4]
         if departure not in station_ids or arrival not in station_ids:
@@ -284,6 +296,10 @@ def taxi_links(con: sqlite3.Connection, station_ids: set[int]) -> list[list]:
             seconds = yards / 30 + sum(row[8] or 0 for row in points)
             if seconds > 0:
                 link.append(round(seconds / 60, 3))
+        if access := SCRIPTED_TAXI_PATHS.get(path_id):
+            if len(link) < 4:
+                link.append(None)
+            link.append(access)
         links.append(link)
     return links
 
@@ -1833,6 +1849,8 @@ def main() -> None:
         reviewed_focus_items.apply(q, r)
         reviewed_vendor_offers.apply_quest(q)
         forever_direct_exchanges.apply(q, direct_exchanges)
+        if q.get("instantTurnIn") and (r["special_flags"] or 0) & 1:
+            q["repeatableExchange"] = True
         forever_quest_xp.apply(q, r["xp_observed"], questxp, recorded_xp)
         for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
             quests.append(variant)
@@ -1965,6 +1983,11 @@ def main() -> None:
         )
 
     flight_links = taxi_links(con, flight_ids)
+    ordinary_stops = {stop for link in flight_links if len(link) < 5 for stop in link[:2]}
+    scripted_stops = {stop for link in flight_links if len(link) == 5 for stop in link[:2]} - ordinary_stops
+    for point in flight_points:
+        if point["id"] in scripted_stops:
+            point["scriptedStop"] = True
 
     transports = []
 
@@ -2040,6 +2063,7 @@ def main() -> None:
                 "zone": entry["zone"],
                 "x": entry["x"],
                 "y": entry["y"],
+                **({"z": entry["z"]} if "z" in entry else {}),
             }
         )
 
@@ -2490,6 +2514,8 @@ def main() -> None:
             item_ids.update(o.get("summonReagents", []))
             if o.get("toolPickup") and o.get("requiredTool"):
                 item_ids.add(o["requiredTool"])
+        if kit := q.get("dungeonVendorKit"):
+            item_ids.update(kit["items"])
         if q.get("itemOnAccept"):
             item_ids.add(q["itemOnAccept"])
         if q["sourceItem"]:

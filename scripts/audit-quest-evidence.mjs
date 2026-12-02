@@ -121,6 +121,7 @@ try {
     if (q.requiredSpell || q.unavailableSpells?.length) flags.push("spell-gate");
     if (q.requiredWrit) flags.push("carried-writ");
     if (q.requiredContactItem) flags.push("contact-disguise-" + q.requiredContactItem);
+    if (q.dungeonVendorKit) flags.push("reusable-ritual-kit-vendor-" + q.dungeonVendorKit.vendor);
     if (q.requiredParcel) flags.push("supplied-courier-item-" + q.requiredParcel);
     if (q.minRepGate || q.maxRepGate || q.repObjectives?.length) flags.push("reputation-gate");
     if (q.timeLimit) flags.push("time-limit");

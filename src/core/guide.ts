@@ -135,10 +135,13 @@ export function groundTravelPace(dataset: Dataset, character: CharacterProfile):
 
 /** Keep route timing guidance out of the objective text used for quest matching. */
 export function stepTravelDetail(step: GuideStep): string {
+  const base = step.kind === "fly" && step.fareCopper != null
+    ? [step.detail, step.fareCopper === 0 ? "Free flight" : `Base fare ${formatMoney(step.fareCopper)}`].filter(Boolean).join(" · ")
+    : step.detail;
   const spell = step.travelSpell && CLASS_TRAVEL_SPELLS[step.travelSpell];
-  if (spell) return [step.detail, `Use ${spell.name} on the outdoor approach.`].filter(Boolean).join(" · ");
-  if (step.rideApproach !== true) return step.detail ?? "";
-  return [step.detail, "Ride the outdoor stretch on the way to this stop."].filter(Boolean).join(" · ");
+  if (spell) return [base, `Use ${spell.name} on the outdoor approach.`].filter(Boolean).join(" · ");
+  if (step.rideApproach !== true) return base ?? "";
+  return [base, "Ride the outdoor stretch on the way to this stop."].filter(Boolean).join(" · ");
 }
 
 export function emptyCharacter(race = 1, classId = 1, level = 1): CharacterProfile {
@@ -437,6 +440,7 @@ export function applyProfile(
 
   const summonParents = summonQuestParents(dataset.quests);
   const repeatableIds = new Set(dataset.repeatables.filter(record => record.schedule !== "once").map(record => record.id));
+  for (const q of dataset.quests) if (q.repeatableExchange) repeatableIds.add(q.id);
   const repeatSteps = new Set<string>();
   const objectiveDone = (ref: NonNullable<GuideStep["objectiveRefs"]>[number]) => {
     if ((!repeatableIds.has(ref.questId) && doneIds.has(ref.questId)) || readyIds.has(ref.questId)) return true;

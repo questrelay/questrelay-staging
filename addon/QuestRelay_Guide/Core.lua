@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.58"
+QuestRelay.VERSION = "0.0.59"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1031,9 +1031,12 @@ end
 
 -- A live offering consumes its own materials. Other quests may still need
 -- the same item, so their share of a combined shopping step stays open.
-local function offeringFulfilled(step, questId)
+local function offeringFulfilled(step, questId, currentOffering)
   local parent = QuestRelay.SummonParents and QuestRelay.SummonParents[step.quest]
   if not parent or (questId ~= step.quest and questId ~= parent) then return false end
+  if step.quest == questId and QuestRelay.RepeatableQuests and QuestRelay.RepeatableQuests[questId] and not currentOffering then
+    return false
+  end
   for _, ref in ipairs(step.objectives or {}) do
     if ref.quest ~= step.quest then return false end
   end
@@ -1071,9 +1074,22 @@ function QuestRelay:CompleteQuestSteps(questId)
   state.turnedIn = state.turnedIn or {}
   if not (self.RepeatableQuests and self.RepeatableQuests[questId]) then state.turnedIn[questId] = true end
   local current = self:CurrentStep()
+  local steps = self:Steps()
+  local first, last = 1, 0
+  if self.SummonParents and self.SummonParents[questId] and self.RepeatableQuests and self.RepeatableQuests[questId] then
+    -- A native receipt also proves the spent ingredients for this offering.
+    -- Use the first outstanding visit when the player hands it in off route.
+    for i, step in ipairs(steps) do
+      if step.quest == questId and step.kind == "turnin" then
+        if not state.done[step.id] then last = i; break end
+        first = i + 1
+      end
+    end
+  end
   local changed = creditExchangeShopping(self, questId, current, state)
-  for _, step in ipairs(self:Steps()) do
-    if not state.done[step.id] and (offeringFulfilled(step, questId) or self:QuestCreditCoversStep(step, questId, state, current)) then
+  for i, step in ipairs(steps) do
+    if not state.done[step.id] and (offeringFulfilled(step, questId, i >= first and i <= last)
+        or self:QuestCreditCoversStep(step, questId, state, current)) then
       state.done[step.id] = true
       changed = true
     end

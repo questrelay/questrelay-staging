@@ -503,15 +503,19 @@ function QuestRelay:FlightKnowledge()
   end
   table.sort(known, order)
   table.sort(unavailable, order)
-  local pairsFrom = {}
-  for from, stops in pairs(QuestRelayDB.flightConnectionsByCharacter and QuestRelayDB.flightConnectionsByCharacter[key] or {}) do
-    for to in pairs(stops) do pairsFrom[#pairsFrom + 1] = { from, to } end
+  local function pairsFrom(networks)
+    local result = {}
+    for from, stops in pairs(networks and networks[key] or {}) do
+      for to in pairs(stops) do result[#result + 1] = { from, to } end
+    end
+    table.sort(result, function(a, b)
+      if a[1] == b[1] then return order(a[2], b[2]) end
+      return order(a[1], b[1])
+    end)
+    return result
   end
-  table.sort(pairsFrom, function(a, b)
-    if a[1] == b[1] then return order(a[2], b[2]) end
-    return order(a[1], b[1])
-  end)
-  return { known = known, unavailable = unavailable, unavailableFrom = pairsFrom }
+  return { known = known, unavailable = unavailable, unavailableFrom = pairsFrom(QuestRelayDB.flightConnectionsByCharacter),
+    availableFrom = pairsFrom(QuestRelayDB.scriptedFlightsByCharacter) }
 end
 
 local function probeSpell(check, id)
@@ -830,10 +834,13 @@ function QuestRelay:ProfileJSON()
     end
     parts[#parts + 1] = '"flightPoints":{"known":' .. pointList(profile.flightPoints.known)
       .. ',"unavailable":' .. pointList(profile.flightPoints.unavailable)
-    if #profile.flightPoints.unavailableFrom > 0 then
-      local connections = {}
-      for i, pair in ipairs(profile.flightPoints.unavailableFrom) do connections[i] = pointList(pair) end
-      parts[#parts + 1] = ',"unavailableFrom":[' .. table.concat(connections, ",") .. ']'
+    for _, field in ipairs({ "unavailableFrom", "availableFrom" }) do
+      local pairsFrom = profile.flightPoints[field]
+      if pairsFrom and #pairsFrom > 0 then
+        local connections = {}
+        for i, pair in ipairs(pairsFrom) do connections[i] = pointList(pair) end
+        parts[#parts + 1] = ',"' .. field .. '":[' .. table.concat(connections, ",") .. ']'
+      end
     end
     parts[#parts + 1] = '},'
   end

@@ -79,6 +79,142 @@ it("preserves swimming, interior, lift and instance travel estimates", () => {
   expect(data.terrain?.distance(legs[2][0], legs[2][1])).toBe(Infinity);
 });
 
+it("keeps the Grom'gol pickup reachable when the character cannot afford the Booty Bay flight", async () => {
+  const q = data.questById.get(95773)!;
+  const scope = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const station = data.flightById.get(18)!;
+  const character = { ...emptyCharacter(6, 1, 48), zone: station.zone, x: station.x, y: station.y,
+    flightPoints: { known: [18, 20], unavailable: [] },
+    reputations: [{ id: 530, name: "Darkspear Trolls", value: 2990, standing: 4, min: 0, max: 3000 }] };
+  const preferences = { ...defaultPreferences(48), reputationGoals: [{ factionId: 530, target: "friendly" as const }] };
+  const route = (moneyCopper?: number) => planRoute(scope, { character: { ...character, moneyCopper }, preferences }, { background: true });
+  const normal = await route();
+  expect(normal.steps[0].title).toBe("Fly to Grom'gol");
+  const fare = normal.steps[0].fareCopper!;
+  expect(fare).toBe(630);
+  const paid = await route(fare), poor = await route(0);
+  expect(paid.steps[0]).toMatchObject({ flightTo: 20, fareCopper: 630 });
+  expect(decodeGuide(encodeGuide(paid)).steps[0].detail).toContain("Base fare");
+  expect(poor.steps[0]).toMatchObject({ kind: "accept", questId: q.id });
+  expect(poor.steps.some(s => s.kind === "turnin" && s.questId === q.id)).toBe(true);
+  expect(paid.steps[1].time).toBeLessThan(poor.steps[0].time!);
+});
+
+it("uses the free Plaguewood flight only if this character saw Eastwall offered on the native taxi menu", async () => {
+  const q = data.questById.get(5510)!;
+  const scope = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], mobReputation: [],
+    repeatables: data.repeatables.filter(r => r.id === q.id) };
+  const character = { ...imported(), level: 55, zone: 139, x: 30.74, y: 23.66,
+    questsDone: [5405], moneyCopper: 0, bagItems: { 12840: 20 } };
+  const preferences = { ...defaultPreferences(55), reputationGoals: [{ factionId: 529, target: "honored" as const }] };
+  for (const race of [1, 6]) {
+    const unconfirmed = await planRoute(scope, { character: { ...character, race,
+      flightPoints: { known: [84, 85, 86], unavailable: [], availableFrom: [[84, 85]] } }, preferences }, { background: true });
+    expect(unconfirmed.steps.some(s => s.kind === "fly" && s.flightTo === 86)).toBe(false);
+  }
+  const synced = parseProfile(JSON.stringify({ ...character,
+    flightPoints: { known: [84, 86], unavailable: [], availableFrom: [[84, 86], [84, 999999]] } }), data);
+  expect(synced.flightPoints?.availableFrom).toEqual([[84, 86]]);
+  const flights = new FlightRoutes(applyPlanningOverrides(data, synced), synced.flightPoints);
+  expect(flights.path(84, 85)).toBeNull(); // Both 17-node copies lead to the same gated Northpass service.
+  expect(flights.path(84, 87)).toBeNull();
+  expect(flights.path(86, 84)).toBeNull();
+  const guide = await planRoute(scope, { character: synced, preferences }, { background: true });
+  expect(guide.steps[0]).toMatchObject({ kind: "fly", title: "Fly to Eastwall Tower", fareCopper: 0 });
+  expect(decodeGuide(encodeGuide(guide)).steps[0].detail).toContain("Free flight");
+});
+
+it.each([[4, 62, 27, 6344, "Silva Fil'naveth"], [6, 63, 22, 6363, "Bunthen Plainswind"]] as const)(
+  "routes race %i through its Nighthaven druid's gossip and keeps ordinary flight masters available", async (race, from, to, id, npc) => {
+    const q = data.questById.get(id)!, station = data.flightById.get(from)!;
+    const scope = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+    for (const cls of [1, 11]) {
+      const character = { ...emptyCharacter(race, cls, 35), zone: station.zone, x: station.x, y: station.y,
+        moneyCopper: 0, questLog: [{ questId: id, title: q.name, readyForTurnIn: true }] };
+      const flights = new FlightRoutes(applyPlanningOverrides(data, character));
+      expect(flights.path(from, to)?.[0].kind).toBe(cls === 11 ? "druid flight" : undefined);
+      expect(flights.path(to, from)).toBeNull();
+      const ordinary = race === 4 ? [49, 26] : [69, 48];
+      expect(flights.path(ordinary[0], ordinary[1])?.[0].kind).toBe("taxi");
+      if (race === 4) expect(flights.path(26, 27)?.[0]).toMatchObject({ kind: "taxi", fareCopper: 0 });
+      const guide = await planRoute(scope, { character, preferences: defaultPreferences(36) }, { background: true });
+      const departure = guide.steps.find(step => step.x === station.x && step.y === station.y);
+      if (cls === 11) {
+        expect(departure).toMatchObject({ kind: "transport", arrival: { x: data.flightById.get(to)!.x } });
+        expect(departure!.title).toContain(npc);
+        expect(decodeGuide(encodeGuide(guide)).steps.find(s => s.kind === "transport")?.title).toContain(npc);
+      } else {
+        expect(departure).toBeUndefined();
+      }
+    }
+  },
+);
+
+it("keeps Nogg's 30 silver available when a flight precedes Return of the Ring", async () => {
+  const quests = [2949, 2950].map(id => data.questById.get(id)!);
+  const scope = { ...data, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const station = data.flightById.get(77)!;
+  const character = { ...imported(), level: 35, zone: station.zone, x: station.x, y: station.y,
+    bagItems: { 9362: 1, 2842: 1, 1206: 1 }, questsDone: [2945], questLog: [{ questId: 2949, title: quests[0].name }] };
+  const route = (moneyCopper: number) => planRoute(scope, { character: { ...character, moneyCopper },
+    preferences: defaultPreferences(36) }, { background: true });
+  const rich = await route(20000), exact = await route(3000);
+  for (const guide of [rich, exact]) {
+    expect(guide.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([2949, 2950]);
+  }
+  expect(rich.steps.some(s => (s.fareCopper ?? 0) > 0)).toBe(true);
+  expect(exact.steps.some(s => (s.fareCopper ?? 0) > 0)).toBe(false);
+  expect(exact.summary.estimatedMinutes).toBeGreaterThan(rich.summary.estimatedMinutes);
+});
+
+it("books the two cheaper flights separately for Ironband's Progress Report", async () => {
+  const q = data.questById.get(301)!;
+  const scope = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const start = data.flightById.get(7)!;
+  const character = { ...emptyCharacter(3, 1, 17), zone: start.zone, x: start.x, y: start.y,
+    bagItems: { 2637: 1 }, questLog: [{ questId: q.id, title: q.name, readyForTurnIn: true }] };
+  const route = async (moneyCopper: number) => (await planRoute(scope, { character: { ...character, moneyCopper },
+    preferences: defaultPreferences(18) })).steps.filter(s => s.kind === "fly").map(s => [s.flightTo, s.fareCopper]);
+  expect(await route(219)).toEqual([]);
+  expect(await route(220)).toEqual([[8, 110], [6, 110]]);
+  expect(await route(330)).toEqual([[6, 330]]);
+});
+
+it("replans the whole journey to Talvash when a quest fee leaves enough for the Stormwind flight and tram", async () => {
+  const q = data.questById.get(2948)!;
+  const scope = { ...data, quests: [q], questById: new Map([[q.id, q]]), children: new Map(), inns: [],
+    dungeons: [], repeatables: [], mobReputation: [] };
+  const start = data.flightById.get(5)!;
+  const character = { ...emptyCharacter(3, 1, 37), zone: start.zone, x: start.x, y: start.y,
+    bagItems: { 9362: 1, 2842: 1, 1206: 1 }, questsDone: q.preAny, moneyCopper: 3210,
+    questLog: [{ questId: q.id, title: q.name, readyForTurnIn: true }] };
+  const guide = await planRoute(scope, { character, preferences: defaultPreferences(38) });
+  expect(guide.steps.filter(s => s.kind === "fly").map(s => [s.flightTo, s.fareCopper])).toEqual([[2, 210]]);
+  expect(guide.steps.some(s => s.kind === "transport" && s.title.includes("tram"))).toBe(true);
+  expect(guide.steps.at(-1)).toMatchObject({ kind: "turnin", questId: 2948 });
+  expect(guide.summary.estimatedMinutes).toBeLessThan(10);
+  const unknownOrigin = { ...character, zone: 38, x: undefined, y: undefined, moneyCopper: 3000 };
+  const fromZone = await planRoute(scope, { character: unknownOrigin, preferences: defaultPreferences(38) });
+  expect(fromZone.steps[0].walkFrom).toBeUndefined();
+  const contact = q.end!.locations[0];
+  expect(fromZone.summary.estimatedMinutes).toBeCloseTo(travelEstimate(scope, unknownOrigin, contact).minutes + 0.25, 0);
+});
+
+it("requires both flights to fit the purse before promising a timed Meal Served Cold", async () => {
+  const q = data.questById.get(212)!;
+  const scope = { ...data, quests: [q], questById: new Map([[q.id, q]]), children: new Map(), inns: [],
+    dungeons: [], repeatables: [], mobReputation: [] };
+  const start = data.flightById.get(2)!;
+  const character = { ...emptyCharacter(3, 1, q.level + 2), zone: start.zone, x: start.x, y: start.y, bagItems: {},
+    updatedAt: new Date().toISOString(), questsDone: q.preAny, questLog: [{ questId: q.id, title: q.name,
+      timeLeftSeconds: 1300, timeLeftVerified: true }] };
+  const route = (moneyCopper: number) => planRoute(scope, { character: { ...character, moneyCopper }, preferences: defaultPreferences(q.level + 3) });
+  expect((await route(1259)).steps.some(s => s.questId === q.id)).toBe(false);
+  const guide = await route(1260);
+  expect(guide.steps.filter(s => s.kind === "fly").map(s => s.fareCopper)).toEqual([630, 630]);
+  expect(guide.steps.at(-1)).toMatchObject({ kind: "turnin", questId: q.id });
+});
+
 it("uses riding time on the overland connection from Gadgetzan to the Steamwheedle Port boat", () => {
   const rider = applyPlanningOverrides(data, imported([18990]));
   const foot = applyPlanningOverrides(data, imported([]));

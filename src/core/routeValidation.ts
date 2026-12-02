@@ -1,6 +1,6 @@
 import { hasClass, hasRace, sameQuestCamp } from "./data";
 import { importedQuestTimer } from "./questTimers";
-import { eligibleItemLocations } from "./combat";
+import { eligibleItemLocations, vendorPurchaseCopper } from "./combat";
 import { carriedQuestId, missingTurnInMaterials, openingBagItems, questLogReady, questStarterProblem } from "./questInventory";
 import type { PlannerQuestIndex } from "./plannerIndex";
 import type { CharacterProfile, Dataset, GuideStep, Quest } from "./types";
@@ -39,7 +39,8 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
   const done = new Set(index.completedAtStart);
   const held = new Set<number>();
   const importedReady = new Set<number>();
-  const bags = player.bagItems != null ? openingBagItems(player, world) : undefined;
+  const stock = openingBagItems(player, world);
+  const bags = player.bagItems != null ? stock : undefined;
   const equipped = new Set(player.equippedGear);
   const unknownCountdown = new Set<number>();
   const captured = Date.parse(player.updatedAt ?? "");
@@ -99,6 +100,13 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
     const problem = (reason: string) => `Step ${i + 1} (${s.title || s.kind}${q ? ", quest " + q.id : ""}): ${reason}.`;
     if (!s.id || stepIds.has(s.id)) return problem("duplicate or missing step ID");
     stepIds.add(s.id);
+    if (s.fareCopper != null) {
+      if (s.kind !== "fly" || !Number.isSafeInteger(s.fareCopper) || s.fareCopper < 0) return problem("invalid flight fare");
+      if (player.moneyCopper != null) {
+        if (s.fareCopper > copper) return problem("flight fare exceeds available money");
+        copper -= s.fareCopper;
+      }
+    }
     if (s.time == null || !Number.isFinite(s.time) || s.time + 1e-6 < clock) return problem("invalid elapsed time");
     clock = s.time;
     if (s.manualTransfer) for (const id of deadlines.keys()) unmappedTravel.add(id);
@@ -109,8 +117,18 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
     if (s.questId != null && !q) return problem("unknown quest ID");
     if (s.kind === "dungeon") {
       for (const r of s.questRewards ?? []) {
-        if (!held.has(r.id) && !world.questById.get(r.id)?.instantTurnIn) return problem(`dungeon quest ${r.id} missing from log`);
+        const quest = world.questById.get(r.id);
+        if (!held.has(r.id) && !quest?.instantTurnIn) return problem(`dungeon quest ${r.id} missing from log`);
+        if (quest?.dungeonVendorKit && !importedReady.has(r.id) && index.objectivesFor(quest).length &&
+            quest.dungeonVendorKit.items.some(id => !stock.has(id))) return problem("dungeon ritual tools are missing");
       }
+    }
+    if (s.vendorCopper != null) {
+      const purchase = s.shoppingItem;
+      if (!purchase?.quantity || s.vendorCopper !== vendorPurchaseCopper(world.items[purchase.id], purchase.quantity))
+        return problem("invalid vendor purchase price");
+      if (player.moneyCopper != null && s.vendorCopper > copper) return problem("vendor purchase exceeds available money");
+      copper = Math.max(0, copper - s.vendorCopper);
     }
     if (s.objectiveRefs?.length || s.objectiveIndex != null) {
       if (!q) return problem("quest objective lacks a known quest ID");
@@ -136,6 +154,12 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       if (misplaced) return problem(misplaced);
     }
     if (!q) continue;
+    if (q.dungeonVendorKit && s.kind === "collect" && s.shoppingItem && q.dungeonVendorKit.items.includes(s.shoppingItem.id)) {
+      if (!held.has(q.id) || s.npcId !== q.dungeonVendorKit.vendor || s.vendorCopper == null)
+        return problem("ritual vendor stock or price is unavailable");
+      if (stock.has(s.shoppingItem.id)) return problem("ritual tool was already acquired");
+      stock.set(s.shoppingItem.id, 1);
+    }
     const inline = s.kind === "reputation" && deliveries.has(q.id);
     if (q.liveTurnIn && (s.kind === "accept" || s.kind === "turnin" || inline))
       return problem("the hand-in contact requires live confirmation");

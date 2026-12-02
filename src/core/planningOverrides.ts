@@ -61,6 +61,8 @@ function correctQuestStarter(dataset: Dataset, quest: Quest, character: Characte
  */
 export function applyPlanningOverrides(dataset: Dataset, character: CharacterProfile, excludedZones: readonly number[] = []): Dataset {
   dataset = applyCommonQuestOverrides(dataset);
+  const druidFlights = character.class === 11 || undefined;
+  if (druidFlights !== dataset.druidFlights) dataset = { ...dataset, druidFlights };
   const groundMountBonus = characterMountBonus(dataset, character) || undefined;
   if (groundMountBonus !== dataset.groundMountBonus) dataset = { ...dataset, groundMountBonus };
   const faction = raceInfo(dataset, character.race)?.faction;

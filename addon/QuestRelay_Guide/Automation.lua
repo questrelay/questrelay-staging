@@ -280,6 +280,23 @@ function QuestRelay:ObserveFlightMap(nodes)
   for _, node in ipairs(nodes) do if node.state == "CURRENT" then current = node break end end
   local origin = current and (current.id or current.name)
   local blocked = origin and (connections[origin] or {})
+  -- An ordinary menu may override a scripted-only route on this server.
+  -- Require a matched native slot at this exact master; modern map snapshots
+  -- and learned stations alone do not establish a bookable connection.
+  local scripted = current and current.native and self.ScriptedFlights and self.ScriptedFlights[current.id]
+  if scripted then
+    QuestRelayDB.scriptedFlightsByCharacter = QuestRelayDB.scriptedFlightsByCharacter or {}
+    local routes = QuestRelayDB.scriptedFlightsByCharacter[key] or {}
+    local offered = {}
+    for _, node in ipairs(nodes) do
+      if node.native and node.id and scripted[node.id] and node.state == "REACHABLE" then offered[node.id] = true end
+    end
+    for destination in pairs(scripted) do
+      if (routes[origin] and routes[origin][destination]) ~= offered[destination] then changed = true end
+    end
+    routes[origin] = next(offered) and offered or nil
+    QuestRelayDB.scriptedFlightsByCharacter[key] = next(routes) and routes or nil
+  end
   for _, node in ipairs(nodes) do
     local id = node.id or node.name
     local known = node.state == "CURRENT" or node.state == "REACHABLE"
@@ -351,6 +368,16 @@ function QuestRelay:OnFlightMapOpened()
   self:AutoFly(nodes, current)
 end
 
+local function taxiCopper(getter, ...)
+  local value = taxiCall(getter, ...)
+  if not (issecretvalue and issecretvalue(value)) and type(value) == "number" and value >= 0
+    and value < math.huge and value == math.floor(value) then return value end
+end
+
+local function fareText(copper)
+  return taxiCall(GetMoneyString, copper) or (copper .. " copper")
+end
+
 function QuestRelay:AutoFly(nodes, current)
   if QuestRelayDB.settings.autoFly == false or self:IsBrowsing() then return end
   if IsShiftKeyDown and IsShiftKeyDown() then return end
@@ -358,6 +385,14 @@ function QuestRelay:AutoFly(nodes, current)
   if not step or step.kind ~= "fly" or not atFlightMaster(self, step, current) then return end
   local slot = self:FlightSlot(step, nodes)
   if not slot then return end
+  local fare = taxiCopper(TaxiNodeCost, slot)
+  if fare and fare > 0 then
+    local balance = taxiCopper(GetMoney)
+    if balance and balance < fare then
+      self:Print("This flight costs " .. fareText(fare) .. ". You need " .. fareText(fare - balance) .. " more.")
+      return
+    end
+  end
   -- The server can reject a booking after TakeTaxiNode returns successfully.
   pcall(TakeTaxiNode, slot)
 end

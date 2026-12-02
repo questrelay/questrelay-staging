@@ -206,4 +206,18 @@ offered=606
 fire("GOSSIP_SHOW")
 assert(selections==prevSelections+1,"the exchange exception cannot select a regular pickup")
 
+
+-- One native exchange receipt covers one visit, even if the guide returns.
+dofile("addon/QuestRelay_Guide/DungeonData.lua")
+for _, entry in ipairs({{16, "Give Gerard a Drink"}, {308, "Distracting Jarven"}, {403, "Guarded Thunderbrew Barrel"}}) do
+  local id, name = entry[1], entry[2]
+  local visit = "turnin~1~Dun Morogh~47.6~52.58~"..id.."~"..name.."~Turn in: "..name.."~Confirm exchange"
+  assert(QuestRelay:ImportGuideString("QR1~Two exchanges "..id.."~6~7\nfirst~"..visit.."\nsecond~"..visit))
+  fire("QUEST_TURNED_IN", id)
+  assert(QuestRelay:IsDone("first") and not QuestRelay:IsDone("second"), name.." credited a future exchange")
+  assert(not QuestRelay:State().turnedIn[id], name.." stored a permanent reward")
+  fire("QUEST_TURNED_IN", id)
+  assert(QuestRelay:IsDone("second"), name.." did not credit the second delivery")
+end
+
 print("Full logs leave NPC and item offers manual; real acceptance alone advances the route")

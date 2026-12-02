@@ -163,3 +163,40 @@ C_TaxiMap.GetAllTaxiNodes=function() return {
 assert(not QuestRelay:FlightSlot({flightTo=69,title="Fly to Moonglade"}, QuestRelay:TaxiNodes()),
   "one native name cannot resolve two different mapped destinations")
 print("Only the intended flight master can book the current menu's actual destination")
+
+assert(QuestRelay:ImportGuideString((route:gsub("Two Hammerfall flights","Flight price check"))))
+position=20
+native={{"Grom'gol, Stranglethorn","CURRENT"},{"Kargath, Badlands","REACHABLE"},{"Hammerfall, Arathi","REACHABLE"}}
+local fare, wallet, message = 540, 539, nil
+local before=#clicks
+function QuestRelay:Print(text) message=text end
+function TaxiNodeCost(slot)
+  assert(slot==3, "quote the same native slot that will be booked")
+  return fare
+end
+function GetMoney() return wallet end
+openMenu(20,17,21)
+assert(#clicks==before and not QuestRelay:IsDone("s92"), "an unaffordable fare must leave the flight pending")
+assert(message and message:find("540 copper",1,true) and message:find("1 copper",1,true),
+  "report the live fare and the exact shortfall")
+wallet=540
+openMenu(20,17,21)
+assert(#clicks==before+1 and clicks[#clicks]==3 and not QuestRelay:IsDone("s92"), "exact fare is affordable")
+local secret={}
+function issecretvalue(v) return v==secret end
+fare,wallet=0,secret
+openMenu(20,17,21)
+assert(#clicks==before+2, "a free ticket needs no readable wallet")
+fare,wallet=secret,0
+openMenu(20,17,21)
+fare,wallet=540,secret
+openMenu(20,17,21)
+TaxiNodeCost=function() error("taxi price unavailable") end
+openMenu(20,17,21)
+TaxiNodeCost,GetMoney=nil,nil
+openMenu(20,17,21)
+assert(#clicks==before+6 and not QuestRelay:IsDone("s92"), "unavailable quotes or funds retain native booking behavior")
+position=17
+tick()
+assert(QuestRelay:IsDone("s92"), "only the confirmed landing completes the flight")
+print("Native taxi fares prevent unaffordable bookings and allow free flights")

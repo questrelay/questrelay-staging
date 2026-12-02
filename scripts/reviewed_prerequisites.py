@@ -149,7 +149,7 @@ def apply(q, row):
         # The parent is already marked ready while the barrel is still guarded.
         # The two real Method=0 interactions must run before the swap, in this order.
         q["turnInHelpers"] = [403, 308]
-        q["end"]["instruction"] = "Switch the barrels in the basement while Jarven is away."
+        q["end"]["instruction"] = "Once Jarven leaves and the barrel becomes usable, switch the barrels in the basement while Jarven is away. Take Return to Marleth at the same barrel before he returns."
     if qid == 1190:
         # Keeping Pace is marked ready before Rizzle leaves his normally guarded plans.
         q["turnInHelpers"] = [1191]

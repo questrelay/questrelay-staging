@@ -41,7 +41,7 @@ function readErrand(dataset: Dataset, character: CharacterProfile, steps: GuideS
     } else if (!samePlace(accept, turnin)) return null;
   }
   if (purchases.some(p => p.kind !== "collect" || p.questId !== quest.id || p.level !== turnin.level ||
-    !p.shoppingItem?.quantity || dataset.items[p.shoppingItem.id]?.vendorRequirements || !samePlace(p, purchases[0]))) return null;
+    !p.shoppingItem?.quantity || dataset.items[p.shoppingItem.id]?.vendorRequirements || p.vendorCopper != null || !samePlace(p, purchases[0]))) return null;
   const requires = [...quest.preAll, ...quest.preAny, ...quest.inGroup, ...quest.exclusive, ...quest.breadcrumb,
     ...(record?.preAll ?? []), ...(record?.preAny ?? [])];
   if (quest.activeParent) requires.push(quest.activeParent);

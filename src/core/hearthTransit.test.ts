@@ -4,7 +4,9 @@ import { loadDataset } from "./data";
 import { defaultPreferences } from "./guide";
 import { planRoute } from "./planner";
 import type { CharacterProfile, Dataset, Quest } from "./types";
-import { parseProfile } from "./addon";
+import { decodeGuide, encodeGuide, guideToLua, parseProfile } from "./addon";
+import { prepareAddonGuides } from "./addonWalks";
+import { mapLegs } from "./mapWalks";
 
 let catalog: Dataset;
 let commanderQuest: Quest;
@@ -57,6 +59,26 @@ it("includes the faster onward flight when a long journey is replaced by a heart
   expect(steps[2].time).toBeCloseTo(0.5 + 0.3 + 1 + 1.693 + 0.3 + 0.2);
   expect(summary.estimatedMinutes).toBeCloseTo(steps.at(-1)!.time!);
   expect(new Set(steps.map(s => s.id)).size).toBe(steps.length);
+});
+
+it("walks from Skindle's recorded floor to the Akiris hand-in after hearthing to Booty Bay", async () => {
+  const quest = catalog.questById.get(617)!;
+  const guide = await runRegionalQuest(quest, 21, { zone: 1497, x: 67.5, y: 52.4, hearth: "Booty Bay",
+    bagItems: { 6948: 1, 4029: 10 } });
+  const [cast, turn] = guide.steps;
+  expect(cast).toMatchObject({ kind: "hearth", zone: 33, x: 27.04, y: 77.31, z: 15, time: 0.5 });
+  expect(turn).toMatchObject({ kind: "turnin", questId: 617, x: 26.76, y: 76.38, z: 5,
+    walkFrom: { zone: 33, x: cast.x, y: cast.y, z: 15 } });
+  expect(turn.travelMinutes).toBeCloseTo(93.02 / 420, 4);
+  expect(turn.time).toBeCloseTo(0.5 + turn.travelMinutes! + 0.25);
+  expect(guide.summary.estimatedMinutes).toBeCloseTo(turn.time!);
+  expect(mapLegs(guide.steps, guide.character)).toMatchObject([{ stepIndex: 0, followingStepIndex: 1, pathField: "arrivalPath" }]);
+  const [prepared] = await prepareAddonGuides([guide], catalog);
+  const saved = decodeGuide(encodeGuide(prepared));
+  const trail = saved.steps[0].arrivalPath;
+  expect(trail?.split(";")).toHaveLength(6);
+  expect(saved.steps[0].walkPath).toBeUndefined();
+  expect(guideToLua([prepared], guide.id)).toContain(`arrivalPath="${trail}"`);
 });
 
 it("does not use a landing until the later quest step that discovers it", async () => {

@@ -326,6 +326,8 @@ export interface Quest {
   routeRestriction?: string;
   /** An exchange offered and completed at the NPC without entering the quest log. */
   instantTurnIn?: boolean;
+  /** An observed exchange receipt cannot complete a later repeat. */
+  repeatableExchange?: boolean;
   /** A recorded material exchange with a request-items page at this NPC. */
   requestItemsNpc?: number;
   /** The recipient leaves this instance after the hand-in. */
@@ -382,6 +384,8 @@ export interface Quest {
   requiredParcel?: number;
   /** Guaranteed contents of a quest-given bundle needed by several hand-ins. */
   suppliedBundle?: { id: number; contents: { id: number; count: number }[] } | { id: number; item: number; count: number };
+  /** This vendor unlocks after acceptance. The reusable tools are bought before entering the dungeon. */
+  dungeonVendorKit?: { vendor: number; items: number[] };
   sourceItem: number | null;
   /** Consume the tool at this location to encounter the source of the quest starter. */
   starterEncounter?: {
@@ -487,6 +491,8 @@ export interface ItemRecord {
   auctionRestricted?: boolean;
   /** Units received for one vendor purchase, independent of bag stack size. */
   vendorPackSize?: number;
+  /** Standard price in copper for one whole purchase lot, before personal discounts. */
+  vendorLotCopper?: number;
   vendorRequirements?: { faction: number; points: number; merchantsFavor?: number };
   /** This item is restricted to specific object templates or individual chest placements. */
   objectLootScope?: "source" | "spawn";
@@ -534,6 +540,7 @@ export interface Inn {
   zone: number;
   x: number;
   y: number;
+  z?: number;
   /** Innkeeper friendliness from the NPC database: A, H, AH, or unknown. */
   friendly?: string | null;
 }
@@ -541,6 +548,8 @@ export interface Inn {
 export interface FlightPoint {
   id: number;
   name: string;
+  /** Exclusively spell/gossip departures or their landing sites. */
+  scriptedStop?: boolean;
   /** Client taxi flags: Alliance 1, Horde 2, shared 3. */
   factionMask?: number;
   /** Zone whose map the point stands on. */
@@ -550,7 +559,8 @@ export interface FlightPoint {
   z?: number;
 }
 
-export type FlightLink = [from: number, to: number, cost: number, rideMinutes?: number];
+export type FlightAccess = "native" | "druid";
+export type FlightLink = [from: number, to: number, cost: number, rideMinutes?: number | null, access?: FlightAccess];
 
 /** Only nodes actually observed at a flight master. Missing IDs are unobserved. */
 export interface FlightKnowledge {
@@ -558,6 +568,8 @@ export interface FlightKnowledge {
   unavailable: number[];
   /** Known destinations the client did not offer from a particular master. */
   unavailableFrom?: [number, number][];
+  /** Scripted routes actually offered on this character's native taxi menu. */
+  availableFrom?: [number, number][];
 }
 
 export type FlightTransport = {
@@ -598,7 +610,8 @@ export interface Dataset {
   dungeonById: Map<number, Dungeon>;
   flightById: Map<number, FlightPoint>;
   flightByZone: Map<number, FlightPoint[]>;
-  flightEdges: Map<number, { to: number; cost: number; rideMinutes?: number }[]>;
+  druidFlights?: boolean;
+  flightEdges: Map<number, { to: number; cost: number; rideMinutes?: number | null; access?: FlightAccess }[]>;
   flightTransports: Map<number, FlightTransport[]>;
   innByZone: Map<number, Inn[]>;
   children: Map<number, number[]>;
@@ -746,6 +759,15 @@ export type StepKind =
   | "reputation"
   | "note";
 
+export interface JourneyOrigin {
+  zone?: number | null;
+  x?: number | null;
+  y?: number | null;
+  z?: number;
+  estimated?: boolean;
+  departureSpell?: CharacterProfile["classTravel"];
+}
+
 export interface GuideStep {
   id: string;
   kind: StepKind;
@@ -794,6 +816,8 @@ export interface GuideStep {
   walkOnly?: boolean;
   /** Starting position of the walk to this action or boarding point. */
   walkFrom?: Location;
+  /** Original travel state when a map pin cannot capture the departure (e.g. zone only). */
+  journeyOrigin?: JourneyOrigin;
   /** Verified approach and onward walks packed in outdoor map coordinates for the addon. */
   walkPath?: string;
   arrivalPath?: string;
@@ -805,6 +829,8 @@ export interface GuideStep {
   landingWalkMinutes?: number;
   /** Neither the outdoor terrain nor the available transit network connects this leg. */
   manualTransfer?: boolean;
+  /** Total base fare for the booked taxi legs, before any in-game discounts. */
+  fareCopper?: number;
   /** Destination of a flight, or the master to visit on a discovery step. */
   flightTo?: number;
   /** Per-quest rewards for a dungeon run, so the addon can list them. */
@@ -819,6 +845,8 @@ export interface GuideStep {
   shoppingItem?: { id: number; bagTarget: number; quantity?: number; perObjectiveCredit?: number };
   /** Copper paid at the trainer for an Apprentice Riding objective. */
   ridingFee?: number;
+  /** Undiscounted copper reserved for this vendor purchase. */
+  vendorCopper?: number;
   optional?: boolean;
   done?: boolean;
 }

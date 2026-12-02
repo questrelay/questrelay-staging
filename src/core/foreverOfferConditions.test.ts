@@ -1,8 +1,10 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
-import { defaultPreferences, emptyCharacter } from "./guide";
+import { applyProfile, createProgress, defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
+import { PlannerQuestIndex } from "./plannerIndex";
+import { validateRoute } from "./routeValidation";
 import type { CharacterProfile, Dataset } from "./types";
 
 let world: Dataset;
@@ -87,4 +89,46 @@ it("waits for Bodley's actual component assignment and follows its matching dung
     expect(world.questById.get(assignment)?.liveOffer).toMatch(/Bodley assigns/);
     expect(world.questById.get(id)?.preAny).toEqual([assignment]);
   }
+});
+
+it("buys Jarven's one ale only when affordable and accepts a carried ale", async () => {
+  const quests = [310, 403, 308, 311].map(id => world.questById.get(id)!);
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [],
+    repeatables: [], mobReputation: [], children: new Map() };
+  async function from(moneyCopper: number | undefined, ale: number, race = 3) {
+    const character = { ...emptyCharacter(race, 1, 6), zone: 1, x: 47.6, y: 52.58, moneyCopper,
+      bagItems: { 2548: 1, 2686: ale }, questLog: [{ questId: 310, title: "Bitter Rivals", readyForTurnIn: true }] };
+    return (await planRoute(data, { character, preferences: defaultPreferences(7) })).steps;
+  }
+  expect(await from(0, 0)).toHaveLength(0);
+  expect(await from(49, 0)).toHaveLength(0);
+  const paid = await from(50, 0);
+  expect(paid.find(s => s.shoppingItem?.id === 2686)).toMatchObject({ vendorCopper: 50, shoppingItem: { quantity: 1 } });
+  expect(paid.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([403, 308, 310, 311]);
+  expect((await from(0, 1)).some(s => s.questId === 310 && s.kind === "turnin")).toBe(true);
+  expect((await from(undefined, 0)).find(s => s.shoppingItem)?.detail).toMatch(/50c/);
+  expect(await from(100, 1, 6)).toHaveLength(0);
+});
+
+it("buys a five-water lot for Gerard or uses another source when short of money", async () => {
+  const quest = world.questById.get(16)!;
+  const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [],
+    repeatables: [], mobReputation: [], children: new Map() };
+  async function from(moneyCopper: number, water: number) {
+    const character = { ...emptyCharacter(1, 1, 6), zone: 12, x: 43.1, y: 85.5, moneyCopper,
+      bagItems: { 159: water }, questLog: [{ questId: 16, title: quest.name, readyForTurnIn: true }] };
+    return planRoute(data, { character, preferences: defaultPreferences(7) });
+  }
+  const noCash = await from(0, 0);
+  expect(noCash.steps.some(s => s.title.startsWith("Buy "))).toBe(false);
+  expect(noCash.steps.at(-1)).toMatchObject({ kind: "turnin", questId: 16 });
+  const paid = await from(25, 0);
+  const shopping = paid.steps.find(s => s.shoppingItem?.id === 159)!;
+  expect(shopping).toMatchObject({ vendorCopper: 25, shoppingItem: { quantity: 5 } });
+  const index = new PlannerQuestIndex(data, { character: paid.character, preferences: defaultPreferences(7) });
+  expect(validateRoute(data, paid.character, index, [shopping, { ...shopping, id: "another-lot" }], new Map()))
+    .toContain("vendor purchase exceeds available money");
+  expect((await from(0, 1)).steps.map(s => s.kind)).toEqual(["turnin"]);
+  const previousTrade = { ...paid.character, questsDone: [16], questLog: [], bagItems: {} };
+  expect(applyProfile(data, paid, createProgress(paid), previousTrade).completed).toEqual([]);
 });

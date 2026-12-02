@@ -22,7 +22,14 @@ OFFERS = {
 }
 
 
+# Full standard lot price in copper. Forever ItemSparse 71139 (BuyPrice and
+# VendorStackCount) and VMaNGOS item_template agree for these items.
+VENDOR_LOT_COPPER = {159: 25, 2686: 50, 18629: 500000, 18663: 1500000, 18670: 500000}
+
+
 def apply_item(item):
+    if item["id"] in VENDOR_LOT_COPPER:
+        item["vendorLotCopper"] = VENDOR_LOT_COPPER[item["id"]]
     if item["id"] in VENDOR_PACKS:
         item["vendorPackSize"] = VENDOR_PACKS[item["id"]]
     offer = OFFERS.get(item["id"])

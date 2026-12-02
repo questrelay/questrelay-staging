@@ -1,6 +1,7 @@
 -- Exercise the same taxi map event used for discovery and automatic flights.
 dofile("tests/addon/frames.lua")
 dofile("addon/QuestRelay_Guide/Core.lua")
+dofile("addon/QuestRelay_Guide/DungeonData.lua")
 dofile("addon/QuestRelay_Guide/Profile.lua")
 dofile("addon/QuestRelay_Guide/Automation.lua")
 local player = "Hunter"
@@ -73,3 +74,26 @@ assert(QuestRelay:ProfileJSON():find('"known":[22,25]', 1, true))
 player = "Unobserved"
 assert(not QuestRelay:ProfileJSON():find('"flightPoints"', 1, true))
 print("flight observations and discovery passed")
+
+player = "Tower visitor"
+rows = {
+  { name = "Plaguewood Tower", state = 0, nodeID = 84, slotIndex = 1 },
+  { name = "Eastwall Tower", state = 1, nodeID = 86, slotIndex = 2 },
+  { name = "Northpass Tower", state = 1, nodeID = 85, slotIndex = 3 },
+}
+C_TaxiMap = { GetAllTaxiNodes = function() return rows end }
+QuestRelay:OnFlightMapOpened()
+assert(#QuestRelay:FlightKnowledge().availableFrom == 0, "a map snapshot does not prove a native offer")
+legacy = { { "Plaguewood Tower", "CURRENT" }, { "Eastwall Tower", "REACHABLE" } }
+QuestRelay:OnFlightMapOpened()
+local offered = QuestRelay:FlightKnowledge().availableFrom
+assert(#offered == 1 and offered[1][1] == 84 and offered[1][2] == 86, "only the offered native destination qualifies")
+assert(QuestRelay:ProfileJSON():find('"availableFrom":[[84,86]]', 1, true))
+player = "Other tower visitor"
+assert(not QuestRelay:FlightKnowledge(), "the other faction and other characters cannot inherit a native offer")
+player = "Tower visitor"
+legacy[2][2] = "DISTANT"
+QuestRelay:OnFlightMapOpened()
+assert(#QuestRelay:FlightKnowledge().availableFrom == 0, "a withdrawn flight fails closed")
+assert(not QuestRelay:ProfileJSON():find('"availableFrom"', 1, true))
+print("Scripted taxi overrides require an actual reachable slot at that same flight master")

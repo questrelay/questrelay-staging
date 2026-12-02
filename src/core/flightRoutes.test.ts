@@ -6,6 +6,22 @@ import { TerrainRouter } from "./terrain";
 import flightData from "../../public/data/forever/flight.json?raw";
 import zoneData from "../../public/data/forever/zones.json?raw";
 
+it("keeps a slower affordable connection to the same station and budgets the whole journey", () => {
+  const flightById = new Map([1, 2, 3, 4].map(id => [id, { id, name: String(id), zone: id, x: 50, y: 50 }]));
+  const network = { flightById,
+    flightEdges: new Map([[1, [{ to: 2, cost: 80, rideMinutes: 1 }, { to: 3, cost: 10, rideMinutes: 2 }]],
+      [3, [{ to: 2, cost: 20, rideMinutes: 1 }]], [2, [{ to: 4, cost: 40, rideMinutes: 1 }]]]),
+    flightTransports: new Map([[1, [{ from: 1, to: 4, kind: "boat" as const, minutes: 6 }]]]) };
+  const flights = new FlightRoutes(network);
+  expect(flights.path(1, 4)?.map(l => l.to.id)).toEqual([2, 4]);
+  expect(flights.path(1, 4, 120)?.map(l => l.to.id)).toEqual([2, 4]);
+  expect(flights.path(1, 4, 80)?.map(l => l.to.id)).toEqual([3, 2, 4]);
+  expect(flights.path(1, 4, 70)?.map(l => l.to.id)).toEqual([3, 2, 4]);
+  expect(flights.path(1, 4, 69)?.map(l => l.kind)).toEqual(["boat"]);
+  expect(flights.path(1, 4, 0)?.map(l => l.kind)).toEqual(["boat"]);
+  expect(flights.path(2, 4, 39)).toBeNull();
+});
+
 it("preserves unobserved stations and resolves legacy taxi names only within the character's faction", () => {
   const points = [
     { id: 11, name: "Crossroads, Barrens", factionMask: 2, zone: 1, x: 50, y: 50 },

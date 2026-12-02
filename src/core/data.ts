@@ -49,9 +49,9 @@ function flightZones(points: FlightPoint[]): Map<number, FlightPoint[]> {
 
 function flightEdges(links: FlightLink[]): Dataset["flightEdges"] {
   const edges: Dataset["flightEdges"] = new Map();
-  for (const [from, to, cost, rideMinutes] of links) {
+  for (const [from, to, cost, rideMinutes, access] of links) {
     const list = edges.get(from) ?? [];
-    list.push({ to, cost, rideMinutes });
+    list.push({ to, cost, rideMinutes, access });
     edges.set(from, list);
   }
   return edges;

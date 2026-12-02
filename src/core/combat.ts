@@ -11,6 +11,11 @@ export function vendorPurchaseUnits(item: ItemRecord | undefined, needed: number
   return Math.ceil(needed / pack) * pack;
 }
 
+export function vendorPurchaseCopper(item: ItemRecord | undefined, needed: number): number | undefined {
+  if (item?.vendorLotCopper == null) return undefined;
+  return Math.ceil(needed / (item.vendorPackSize ?? 1)) * item.vendorLotCopper;
+}
+
 export function canBuyQuestItem(item: ItemRecord | undefined, count: number, reputations?: readonly ReputationState[],
   standings?: ReadonlyMap<number, number>, merchantsFavor = 0): boolean {
   const offer = item?.vendorRequirements;
@@ -34,7 +39,8 @@ export interface DungeonCombatScope { dungeon: Dungeon; outdoor: CombatMode }
 export function dungeonContainsArea(dungeon: Dungeon, area?: number | null): boolean {
   if (area == null) return false;
   // Dire Maul can be selected as one dungeon or by its individual wings.
-  return dungeon.areas.includes(area) || (dungeon.id === 2557 && [10022, 10023, 10025, 10026, 10027].includes(area));
+  // Capital Gardens leads into Immol'thar's Prison through the west wing.
+  return dungeon.areas.includes(area) || (dungeon.id === 10023 && area === 10025) || (dungeon.id === 2557 && [10022, 10023, 10025, 10026, 10027].includes(area));
 }
 
 /** Only a documented encounter, source, or action can earn unpinned dungeon credit. */

@@ -25,7 +25,8 @@ OUTDOOR_DUNGEON_QUESTS = {
     1583: {5124, 5306, 6821},  # Unfired gauntlets, Vosh'gajin and Pyroguard Emberseer.
     2017: {5305, 5307, 7642},  # The two swordsmiths and Stratholme Holy Water.
     2057: {8258},  # Death Knight Darkreaver in the Great Ossuary.
-    2557: {7581},  # Whole Dire Maul or the Warpwood Quarter selection.
+    2557: {7581, 7631},  # Whole Dire Maul includes Warpwood Quarter and the Dreadsteed ritual.
+    10023: {7631},  # The west wing continues to Immol'thar's Prison (10025).
     10027: {7581},
     2717: {6822, 6824},  # Duke Hydraxis's kills and four boss hands.
 }
@@ -80,6 +81,9 @@ STEPS = {
     (7046, 1): (2100, "Assist Celebras the Redeemed through the ritual, then speak with him."),
     (7067, 1): (2100, "Read the Pariah's Instructions and obtain the Amulet of Union in Maraudon."),
     (7509, 1): (2159, "Temper the blade in Onyxia's breath, then drive it into her corpse."),
+    (7631, 1): (10025, "In Dire Maul West, clear the five pylons and defeat Immol'thar. Open J'eevee's Jar in his prison. "
+                "Use the Black Lodestone and Soul Shards to restore the ritual objects. When the circle is complete, "
+                "use the Xorothian Glyphs and defeat the Dreadsteed. A warlock in your party can supply the ritual tools."),
     (7647, 1): (2057, "Use the Divination Scryer in the Great Ossuary and defeat the spirits and Darkreaver to reclaim the charger's soul."),
     (8945, 1): (2017, "Rescue Ysida Harmon from Baron Rivendare in Stratholme."),
     (92401, 1): (16611, "Investigate Edward Heartweaver's disappearance inside the Ruins of Lordaeron."),
@@ -134,6 +138,16 @@ def apply(quest):
         }
     for objective in quest["objectives"]:
         key = (quest["id"], objective["i"])
+        if key == (7631, 1):
+            # The book supplied in the 71139 quest packet describes this reusable kit.
+            # A party can share it, but only personal purchases or actual kill credit can be confirmed.
+            # https://www.wowhead.com/forever/item=18818/morzuls-instructions
+            # Build 71139 ItemSparse.BuyPrice, one per purchase and no price hotfix.
+            # VMaNGOS npc_vendor.condition_id 7631 opens once quest 7631 is active or rewarded.
+            quest["dungeonVendorKit"] = {"vendor": 14437, "items": [18663, 18629, 18670]}
+            quest["itemOnAccept"] = 18818
+            if quest.get("end"):
+                quest["end"]["instruction"] = "Speak to the Dreadsteed Spirit at the ritual circle before it disappears. If it has gone, your group must summon the Dreadsteed again."
         if key in STEPS:
             area, directions = STEPS[key]
             objective["instanceArea"] = area

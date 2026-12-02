@@ -89,8 +89,9 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
       const goals = [...new Set([...quest.reputationRewards, ...(record?.rewards ?? [])].filter(r => r.amount > 0).map(r => r.faction))]
         .map(factionId => ({ factionId, target: "exalted" }));
       const knownSpells = quest.requiredSpell > 0 ? [quest.requiredSpell] : [];
+      const kitCost = quest.dungeonVendorKit?.items.reduce((sum, id) => sum + (data.items[id]?.vendorLotCopper ?? 0), 0) ?? 0;
       const profile = { zone: quest.start?.zone ?? quest.zone, x: quest.start?.x, y: quest.start?.y,
-        moneyCopper: Math.max(2_000_000, -quest.rewardMoney),
+        moneyCopper: Math.max(2_000_000, -quest.rewardMoney, kitCost),
         questsDone: [...done], questLog: parentLog, professions, reputations, knownSpells,
         checkedSpells: [...knownSpells, ...(quest.unavailableSpells ?? [])] };
       const price = data.items[quest.sourceItem]?.vendorRequirements?.merchantsFavor;
@@ -99,7 +100,7 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
       yield { ...context, probe: "fresh", profile };
       if (price) yield { ...context, probe: "below starter price", profile: { ...profile, merchantsFavor: price - 1 } };
       // Instant exchanges cannot be held in the log. Test them with their materials in hand.
-      const bagItems = {};
+      const bagItems = Object.fromEntries((quest.dungeonVendorKit?.items ?? []).map(id => [id, 1]));
       for (const o of quest.objectives) {
         if (o.type === "item" && o.target) bagItems[o.target] = (bagItems[o.target] ?? 0) + o.amount;
         const actionItem = o.actionItems?.[0];
@@ -158,8 +159,8 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
       if (closed) yield { ...context, probe: "closed choice", profile: { ...profile, questsDone: [...done, closed] } };
       if (quest.requiredSkill) yield { ...context, probe: "below skill",
         profile: { ...profile, professions: [{ ...professions[0], skill: Math.max(0, (quest.requiredSkillValue ?? 1) - 1) }] } };
-      if (quest.rewardMoney < 0) yield { ...context, probe: "below fee",
-        profile: { ...profile, moneyCopper: -quest.rewardMoney - 1 } };
+      if (quest.rewardMoney < 0 || kitCost) yield { ...context, probe: "below fee",
+        profile: { ...profile, moneyCopper: Math.max(kitCost, -quest.rewardMoney) - 1 } };
       if (quest.requiredSpell || quest.unavailableSpells?.length) yield { ...context, probe: "wrong spell",
         profile: { ...profile, knownSpells: quest.requiredSpell > 0 ? [] :
           [quest.requiredSpell < 0 ? -quest.requiredSpell : quest.unavailableSpells[0]] } };

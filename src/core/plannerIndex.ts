@@ -220,6 +220,7 @@ export class PlannerQuestIndex {
         for (const id of objective.farmTool?.items ?? []) required.add(id);
         for (const id of objective.actionItems ?? []) required.add(id);
       }
+      for (const id of quest.dungeonVendorKit?.items ?? []) required.add(id);
       if (quest.sourceItem) required.add(quest.sourceItem);
       for (const id of quest.alternateStarterItems ?? []) required.add(id);
       if (required.size) this.requiredItemsByQuest.set(quest.id, required);

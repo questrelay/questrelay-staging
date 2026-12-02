@@ -41,6 +41,7 @@ import type {
   GuideStep,
   GuideSummary,
   Inn,
+  JourneyOrigin as Point,
   Location,
   PlanPreferences,
   PlanProgress,
@@ -66,28 +67,18 @@ import { APPRENTICE_RIDING, apprenticeFee, openingSpells, ridingReward } from ".
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
 import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
-import { FlightRoutes } from "./flightRoutes";
+import { FlightRoutes, transitFare } from "./flightRoutes";
 import { sameMapPosition } from "./mapWalks";
 import { combineAuctionTrips } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
-import { canAcquireItem, canBuyQuestItem, vendorPurchaseUnits, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
+import { canAcquireItem, canBuyQuestItem, vendorPurchaseCopper, vendorPurchaseUnits, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
 import { prerequisiteOrders } from "./reputationPrerequisites";
 import { orderReputationQuests, type ReputationQuestStop } from "./reputationOrder";
 
 const MAX_STEPS = 6000;
 const ESTIMATED_DELIVERY_LIMIT = 50;
 const farmAlternatives = new Intl.ListFormat("en", { type: "disjunction" });
-
-interface Point {
-  departureSpell?: CharacterProfile["classTravel"];
-  zone?: number | null;
-  x?: number | null;
-  y?: number | null;
-  z?: number;
-  /** Approximate origin for pricing travel after an escort with no mapped finish. */
-  estimated?: boolean;
-}
 
 /** Using an owned quest starter is possible anywhere, even when the profile has no coordinates. */
 type BagPickup = Omit<Location, "x" | "y"> & { inBags: true; x?: number; y?: number };
@@ -134,6 +125,9 @@ interface PlannerState {
   initialHearthReadyMinutes: number;
   /** Starting purse plus modeled quest payouts, less hand-in fees. */
   moneyCopper: number;
+  /** Paid bookings on the candidate route. Keep quest funds separate until
+   * the final sequence can reserve all required purchases and hand-ins. */
+  spentOnFlights: number;
   merchantsFavor: number;
   bagItems: Map<number, number>;
   wornExchangeItems: ReadonlySet<number>;
@@ -738,6 +732,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     wornExchangeItems: new Set(character.equippedGear),
     merchantsFavor: character.merchantsFavor ?? 0,
     moneyCopper: character.moneyCopper ?? 0,
+    spentOnFlights: 0,
     unidentifiedLogEntries: Math.max(0, (character.questLog?.length ?? 0) - inLog.size),
     ready,
     pendingTurnIns: new Set(),
@@ -1318,6 +1313,10 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
     state.pendingWalkFrom = undefined;
     state.pendingWalkMinutes = 0;
   }
+  if (full.vendorCopper != null) {
+    state.moneyCopper = Math.max(0, state.moneyCopper - full.vendorCopper);
+    full.detail = [full.detail, `Budget ${formatMoney(full.vendorCopper)} before vendor discounts`].filter(Boolean).join(" · ");
+  }
   state.steps.push(full);
   if (step.objectiveIndex != null && step.questId) {
     for (const ref of step.objectiveRefs ?? [{ questId: step.questId, index: step.objectiveIndex }]) {
@@ -1447,11 +1446,81 @@ function finishTravel(state: PlannerState): string | undefined {
   }
   polishRoute(state);
   applyHearthstone(state);
-  const validate = () => validateRoute(state.dataset, state.character, state.index, state.steps, state.importedDeadlines);
+  const validate = () => {
+    budgetRouteFlights(state);
+    return validateRoute(state.dataset, state.character, state.index, state.steps, state.importedDeadlines);
+  };
   const failure = validate();
   if (!failure || original.steps === state.steps) return failure;
   Object.assign(state, original);
   return validate();
+}
+
+/** Reserve the minimum balance needed by later quest work, counting each
+ * reward only after its hand-in. Reprice a booking if the rest of the purse
+ * cannot cover it. This also accounts for journeys changed by the hearth pass. */
+function budgetRouteFlights(state: PlannerState): void {
+  let balance = state.character.moneyCopper;
+  if (balance == null || !state.steps.some(s => s.kind === "fly" && s.fareCopper)) return;
+  const steps = state.steps;
+  const net = steps.map(s => {
+    const handIn = s.questId != null && (s.kind === "turnin" || (s.kind === "reputation" && (s.deliveryCount != null || state.repSources.has(s.questId))));
+    const reward = handIn ? state.dataset.questById.get(s.questId!)?.rewardMoney ?? 0 : 0;
+    return reward * (s.deliveryCount ?? 1) - (s.ridingFee ?? 0) - (s.vendorCopper ?? 0);
+  });
+  let required = 0;
+  const reserve = new Array<number>(steps.length);
+  for (let i = steps.length - 1; i >= 0; i--) {
+    required = Math.max(0, required - net[i]);
+    reserve[i] = required;
+  }
+  let output: GuideStep[] | undefined;
+  let offset = 0;
+  let knowledge: FlightRoutes[] | undefined;
+  const scheduledTransit = (s: GuideStep) => s.kind === "fly" || s.kind === "transport" || s.kind === "travel";
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    let last = i, fare = step.fareCopper ?? 0;
+    if (scheduledTransit(step)) {
+      while (!steps[last].journeyDestination && last + 1 < steps.length && scheduledTransit(steps[last + 1])) {
+        fare += steps[++last].fareCopper ?? 0;
+      }
+    }
+    const budget = Math.max(0, balance - reserve[i]);
+    const end = steps[last];
+    const destination = end.journeyDestination ?? end.arrival;
+    if (fare <= budget || !destination) {
+      balance += net[i] - fare;
+      if (output) for (let j = i; j <= last; j++) output.push({ ...steps[j], time: steps[j].time! + offset });
+      i = last;
+      continue;
+    }
+    if (!output) {
+      output = steps.slice(0, i);
+      knowledge = flightKnowledgeAtSteps(state);
+    }
+    const prev = steps[i - 1];
+    const origin = step.journeyOrigin ?? step.walkFrom ?? prev?.journeyDestination ?? prev?.arrival ?? prev ??
+      { zone: state.character.zone, x: state.character.x, y: state.character.y };
+    const trip = materializeJourney({ ...state, moneyCopper: budget, spentOnFlights: 0 }, knowledge?.[i] ?? state.flights,
+      origin, destination, step.level!, state.stepId);
+    if (trip.pendingWalkMinutes) {
+      addStep(trip, { kind: "travel", title: `${trip.pendingRide ? "Ride" : "Walk"} to ${steps[last + 1]?.npcName ?? zoneName(state.dataset, destination.zone)}`,
+        zone: destination.zone, x: destination.x, y: destination.y, z: destination.z, journeyDestination: destination });
+    }
+    state.stepId = trip.stepId;
+    const before = steps[i - 1]?.time ?? 0;
+    for (const leg of trip.steps) {
+      output.push({ ...leg, time: before + offset + leg.time! });
+      balance -= leg.fareCopper ?? 0;
+    }
+    offset += trip.minutes - (end.time! - before);
+    i = last;
+  }
+  if (output) {
+    state.steps = output;
+    state.minutes = output.at(-1)?.time ?? 0;
+  }
 }
 
 /** Reorder only complete, independent same-level quests. Keep the first and last
@@ -1657,11 +1726,19 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
       zoneName: zoneName(state.dataset, inn.zone),
       x: inn.x,
       y: inn.y,
+      z: inn.z,
       level,
     };
   };
 
   const append = (step: GuideStep, minutes: number, walkAfter = 0) => {
+    const previous = scheduled.at(-1);
+    const destination = previous?.step.journeyDestination;
+    if (previous?.walkAfter && located(destination) && located(step) && sameMapPosition(destination, step) &&
+        !step.travelMinutes && !isTravelKind(step.kind)) {
+      // The hearth card ends at the inn. This action's clock includes the onward walk.
+      step = { ...step, walkFrom: walkOrigin(previous.step), travelMinutes: previous.walkAfter };
+    }
     scheduled.push({ step, minutes, walkAfter });
     clock += minutes + walkAfter;
   };
@@ -1779,7 +1856,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
 }
 
 /** Replay just the travel instructions and elapsed time between two existing stops. */
-function materializeJourney(state: PlannerState, flights: FlightRoutes, from: Location, to: Location, level: number, stepId: number): PlannerState {
+function materializeJourney(state: PlannerState, flights: FlightRoutes, from: Point, to: Location, level: number, stepId: number): PlannerState {
   const trip: PlannerState = { ...state, flights, position: from, level, stepId, steps: [], minutes: 0,
     pendingWalkMinutes: undefined, pendingWalkFrom: undefined, pendingRide: undefined, pendingTravelSpell: undefined };
   moveTo(trip, to);
@@ -1812,37 +1889,43 @@ function stationTravelMode(dataset: Dataset, from: Point, to: Location) {
 }
 
 type TransitLegs = NonNullable<ReturnType<FlightRoutes["path"]>>;
-type TransitState = Pick<PlannerState, "dataset" | "flights">;
+type TransitState = Pick<PlannerState, "dataset" | "flights" | "character" | "moneyCopper" | "spentOnFlights">;
 const LEARN_FLIGHT_MINUTES = 0.25;
 
 function boardingMinutes(legs: TransitLegs, i: number): number {
-  const staffed = (kind: string) => kind === "taxi" || kind === "boat" || kind === "zeppelin" || kind === "skycutter" || kind === "tram";
+  const staffed = (kind: string) => kind === "taxi" || kind === "druid flight" || kind === "boat" || kind === "zeppelin" || kind === "skycutter" || kind === "tram";
   return staffed(legs[i].kind) && (i === 0 || !staffed(legs[i - 1].kind)) ? 1 : 0;
 }
 
 // Each path is immutable and belongs to one flight-knowledge graph.
 const transitCosts = new WeakMap<TransitLegs, number>();
+const budgetedTransitCosts = new WeakMap<TransitLegs, number>();
 
-function transitMinutes(flights: FlightRoutes, legs: TransitLegs): number {
-  const cached = transitCosts.get(legs);
+function canContinueFlight(flights: FlightRoutes, legs: TransitLegs, first: number, next: number, budgeted: boolean): boolean {
+  return flights.canBook(legs[first].from.id, legs[next].to.id) && (!budgeted || flights.forcedItinerary(legs, first, next));
+}
+
+function transitMinutes(flights: FlightRoutes, legs: TransitLegs, budgeted: boolean): number {
+  const costs = budgeted ? budgetedTransitCosts : transitCosts;
+  const cached = costs.get(legs);
   if (cached !== undefined) return cached;
   let minutes = 0;
-  let boarding = legs[0].from.id;
+  let first = 0;
   for (const [i, leg] of legs.entries()) {
-    if (i && leg.kind === "taxi" && legs[i - 1].kind === "taxi" && !flights.canBook(boarding, leg.to.id)) {
-      boarding = leg.from.id;
+    if (i && leg.kind === "taxi" && legs[i - 1].kind === "taxi" && !canContinueFlight(flights, legs, first, i, budgeted)) {
+      first = i;
       minutes++;
-    } else if (!i || legs[i - 1].kind !== "taxi") boarding = leg.from.id;
-    if (leg.kind === "taxi" && boarding === leg.from.id && flights.unavailable.has(boarding)) minutes += LEARN_FLIGHT_MINUTES;
+    } else if (!i || legs[i - 1].kind !== "taxi") first = i;
+    if (leg.kind === "taxi" && first === i && flights.unavailable.has(leg.from.id)) minutes += LEARN_FLIGHT_MINUTES;
     minutes += leg.minutes + boardingMinutes(legs, i);
   }
   // Platform walks are transfers, not standalone public transport.
   if (legs.every(leg => leg.kind === "walk")) minutes = Infinity;
-  transitCosts.set(legs, minutes);
+  costs.set(legs, minutes);
   return minutes;
 }
 
-function bestStationPair(state: TransitState, position: Point, destination: Location, entries: FlightPoint[], arrivals: FlightPoint[]) {
+function bestStationPair(state: TransitState, position: Point, destination: Location, entries: FlightPoint[], arrivals: FlightPoint[], budget: number) {
   if (!entries.length || !arrivals.length) return null;
   const exits = arrivals.map(station => ({ station, walk: stationWalk(state.dataset, station, destination) }));
   let best: ReturnType<FlightRoutes["path"]> = null;
@@ -1852,20 +1935,20 @@ function bestStationPair(state: TransitState, position: Point, destination: Loca
     for (const exit of exits) {
       const walking = approach + exit.walk;
       if (walking >= bestMinutes) continue;
-      const legs = state.flights.path(entry.id, exit.station.id);
+      const legs = state.flights.path(entry.id, exit.station.id, budget);
       if (!legs) continue;
-      const minutes = walking + transitMinutes(state.flights, legs);
+      const minutes = walking + transitMinutes(state.flights, legs, state.character.moneyCopper != null);
       if (minutes < bestMinutes) { bestMinutes = minutes; best = legs; }
     }
   }
   return best;
 }
 
-function stationJourney(state: TransitState, position: Point, destination: Location) {
+function stationJourney(state: TransitState, position: Point, destination: Location, budget: number) {
   const { dataset } = state;
   const entries = localStations(dataset, position.zone);
   const arrivals = localStations(dataset, destination.zone);
-  const local = bestStationPair(state, position, destination, entries, arrivals);
+  const local = bestStationPair(state, position, destination, entries, arrivals, budget);
   if (local) return local;
   const originContinent = dataset.zoneById.get(position.zone ?? 0)?.continent;
   const targetContinent = dataset.zoneById.get(destination.zone)?.continent;
@@ -1879,7 +1962,7 @@ function stationJourney(state: TransitState, position: Point, destination: Locat
   const onLandmass = (continent: number, zone: number | null | undefined) =>
     dataset.flightPoints.filter(station => dataset.zoneById.get(station.zone)?.continent === continent
       && (regionOf(station.zone) === 141) === (regionOf(zone) === 141));
-  return bestStationPair(state, position, destination, onLandmass(originContinent, position.zone), onLandmass(targetContinent, destination.zone));
+  return bestStationPair(state, position, destination, onLandmass(originContinent, position.zone), onLandmass(targetContinent, destination.zone), budget);
 }
 
 interface FlightDiscovery {
@@ -1891,6 +1974,7 @@ interface Journey {
   minutes: number;
   walk: ReturnType<typeof travelEstimate>;
   legs?: TransitLegs;
+  fare?: number;
   discovery?: FlightDiscovery;
   tramStart?: { station: FlightPoint; minutes: number };
 }
@@ -1918,7 +2002,7 @@ function departureDiscovery(state: TransitState, from: Point) {
     if (cache.size >= 32000) cache.clear();
     cache.set(key, nearby);
   }
-  return nearby.find(stop => state.flights.unavailable.has(stop.station.id));
+  return nearby.find(stop => !stop.station.scriptedStop && state.flights.unavailable.has(stop.station.id));
 }
 
 function chooseJourney(state: TransitState, from: Point, to: Location): Journey {
@@ -1943,12 +2027,12 @@ function chooseJourney(state: TransitState, from: Point, to: Location): Journey 
   const discovery = departureDiscovery(state, from);
   if (!discovery) return onwardJourney(state, from, to);
   const flights = state.flights.discover(discovery.station.id);
-  const onward = onwardJourney({ dataset: state.dataset, flights }, discovery.station, to);
+  const onward = onwardJourney({ ...state, flights }, discovery.station, to);
   const remaining = atJourneyDestination(state.dataset, discovery.station, to, onward.walk) ? 0 : onward.minutes;
   return { ...onward, discovery, minutes: discovery.approach + LEARN_FLIGHT_MINUTES + remaining };
 }
 
-function onwardJourney(state: TransitState, from: Point, to: Location): Journey {
+function onwardJourney(state: TransitState, from: Point, to: Location, budget = Infinity): Journey {
   const { dataset } = state;
   const walk = travelEstimate(dataset, from, to);
   const direct = { minutes: walk.minutes, walk };
@@ -1961,10 +2045,13 @@ function onwardJourney(state: TransitState, from: Point, to: Location): Journey 
   if (!dataset.terrain && !dataset.flightById.size) return direct;
   let cache = journeyCaches.get(state.flights);
   if (!cache) journeyCaches.set(state.flights, cache = new Map());
-  const key = `${from.zone}/${from.x}/${from.y}/${from.z}>${to.zone}/${to.x}/${to.y}/${to.z}` + (from.departureSpell ? "/departure" : "");
+  const key = `${from.zone}/${from.x}/${from.y}/${from.z}>${to.zone}/${to.x}/${to.y}/${to.z}` + (from.departureSpell ? "/departure" : "") +
+    (Number.isFinite(budget) ? `/${budget}c` : "");
   const cached = cache.get(key);
-  if (cached) return cached;
-  const legs = stationJourney(state, from, to);
+  const available = state.character.moneyCopper == null ? Infinity : Math.max(0, state.moneyCopper - state.spentOnFlights);
+  if (cached) return budget === Infinity && (cached.fare ?? 0) > available
+    ? onwardJourney(state, from, to, available) : cached;
+  const legs = stationJourney(state, from, to, budget);
   const originContinent = dataset.zoneById.get(from.zone)?.continent;
   const destinationContinent = dataset.zoneById.get(to.zone)?.continent;
   const needsCrossing = originContinent != null && destinationContinent != null && (originContinent !== destinationContinent ||
@@ -1974,14 +2061,15 @@ function onwardJourney(state: TransitState, from: Point, to: Location): Journey 
     journey = { minutes: Infinity, walk: { ...walk, minutes: Infinity } };
   }
   if (legs) {
-    const minutes = stationWalk(dataset, from, legs[0].from) + transitMinutes(state.flights, legs) +
+    const minutes = stationWalk(dataset, from, legs[0].from) + transitMinutes(state.flights, legs, state.character.moneyCopper != null) +
       stationWalk(dataset, legs[legs.length - 1].to, to);
     if (Number.isFinite(minutes) && (minutes < walk.minutes || (needsCrossing && walk.terrainYards === undefined))) {
-      journey = { walk, minutes, legs };
+      journey = { walk, minutes, legs, fare: transitFare(legs) };
     }
   }
   if (cache.size >= 32000) cache.clear();
   cache.set(key, journey);
+  if (budget === Infinity && (journey.fare ?? 0) > available) return onwardJourney(state, from, to, available);
   return journey;
 }
 
@@ -2039,6 +2127,8 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
   if (!samePlace) {
     const legs = journey.legs;
     if (legs) {
+      const firstCard = state.steps.length;
+      const departure = state.position;
       const board = legs[0].from;
       const leave = legs[legs.length - 1].to;
       const landingWalkMinutes = stationWalk(state.dataset, leave, location);
@@ -2053,13 +2143,16 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
         state.minutes += boardingMinutes(legs, index);
         if (leg.kind === "taxi") {
           let last = index;
-          while (last + 1 < legs.length && legs[last + 1].kind === "taxi" && state.flights.canBook(leg.from.id, legs[last + 1].to.id)) last += 1;
+          while (last + 1 < legs.length && legs[last + 1].kind === "taxi" &&
+              canContinueFlight(state.flights, legs, index, last + 1, state.character.moneyCopper != null)) last += 1;
           const start = legs[index].from;
           const end = legs[last].to;
           if (state.flights.unavailable.has(start.id)) learnFlightPoint(state, start);
           if (index > 0 && legs[index - 1].kind === "taxi") state.minutes += 1;
           const via = legs.slice(index, last).map((item) => shortFlightName(item.to.name));
           const riding = legs.slice(index, last + 1).reduce((sum, item) => sum + item.minutes, 0);
+          const fare = transitFare(legs.slice(index, last + 1));
+          if (state.character.moneyCopper != null && Number.isFinite(fare)) state.spentOnFlights += fare;
           const rideLabel = riding < 1 ? `${Math.round(riding * 60)} sec` : `${Math.round(riding)} min`;
           const unobserved = legs.slice(index, last + 1).some(item => state.flights.unobserved(item.to.id));
           state.minutes += riding;
@@ -2075,6 +2168,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
             walkFrom: index === 0 ? origin : undefined,
             ...(index === 0 && boardingMode && { rideApproach: boardingMode.usesGroundMount, travelSpell: boardingMode.travelSpell }),
             flightTo: end.id,
+            ...(Number.isFinite(fare) && state.flights.forcedItinerary(legs, index, last) && { fareCopper: fare }),
             arrival: walkOrigin(end),
             journeyDestination: last === legs.length - 1 ? location : undefined,
           });
@@ -2093,7 +2187,9 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           const floorCheck = leg.kind === "lift" ? " · Select Done after stepping off at the destination platform" : "";
           addStep(state, {
             kind: "transport",
-            title: `Take the ${leg.kind} to ${shortFlightName(leg.to.name)}`,
+            title: leg.kind === "druid flight"
+              ? `Ask ${leg.from.id === 62 ? "Silva Fil'naveth" : "Bunthen Plainswind"} for a free flight to ${shortFlightName(leg.to.name)}`
+              : `Take the ${leg.kind} to ${shortFlightName(leg.to.name)}`,
             detail: `${index === 0 ? approach : ""}From ${shortFlightName(leg.from.name)} · about ${leg.minutes < 1 ? Math.round(leg.minutes * 60) + " sec" : leg.minutes + " min"}${floorCheck}${index === legs.length - 1 ? walkOn : ""}`,
             zone: leg.from.zone,
             x: leg.from.x,
@@ -2106,6 +2202,10 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           });
           index += 1;
         }
+      }
+      if (!origin || departure.departureSpell) {
+        const { zone, x, y, z, estimated, departureSpell } = departure;
+        state.steps[firstCard].journeyOrigin = { zone, x, y, z, estimated, departureSpell };
       }
       if (!sameMapPosition(leave, location)) state.steps[state.steps.length - 1].landingWalkMinutes = landingWalkMinutes;
       state.position = location;
@@ -2351,7 +2451,21 @@ function wornTurnInItems(state: PlannerState, quest: Quest): number[] {
   return wornQuestMaterials(quest, state.bagItems, state.wornExchangeItems);
 }
 
+function dungeonKitPurchase(state: PlannerState, quest: Quest) {
+  const kit = quest.dungeonVendorKit;
+  if (!kit || state.ready.has(quest.id) || !state.index.objectivesFor(quest).length) return;
+  const missing = kit.items.filter(id => !state.bagItems.has(id));
+  if (!missing.length) return;
+  const tools = missing.map(id => ({ id, copper: vendorPurchaseCopper(state.dataset.items[id], 1) ?? Infinity }));
+  const cost = tools.reduce((sum, tool) => sum + tool.copper, 0);
+  const vendor = state.dataset.npcs[kit.vendor];
+  const point = vendor?.locations.find(p => located(p) && !state.prefs.excludedZones.includes(p.zone));
+  if (cost > state.moneyCopper || !point || !canSpeakToNpc(state, kit.vendor)) return null;
+  return { tools, cost, vendor, point };
+}
+
 function questWork(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon) {
+  if (quest.dungeonVendorKit && dungeonKitPurchase(state, quest) === null) return null;
   if (quest.ridingTrainerFactions && state.knownSpells.has(APPRENTICE_RIDING)) return [];
   // Price a fresh pickup with the tool its giver will hand out. A player who
   // has already accepted and lost the tool must still reacquire it.
@@ -2614,6 +2728,8 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
     // workObjectives has already screened these sources for combat, access and stock.
     if (point.source === "vendor" && point.sourceId != null) {
       if (!canBuyQuestItem(item, objective.amount, state.character.reputations, state.reputation, state.merchantsFavor) || !canSpeakToNpc(state, point.sourceId)) continue;
+      const copper = vendorPurchaseCopper(item, objective.amount);
+      if (copper != null && state.character.moneyCopper != null && copper > state.moneyCopper) continue;
       const name = state.dataset.npcs[point.sourceId]?.name ?? "the vendor";
       const maxCount = item?.sources.find(source => source.type === "vendor" && source.id === point.sourceId)?.maxCount;
       consider(point, AUCTION_PURCHASE_MINUTES, { kind: "vendor", name, maxCount });
@@ -3174,6 +3290,7 @@ function addReputationQuests(state: PlannerState, factionId: number, targetPoint
     const order = orderReputationQuests(selected, origin, (from, to) => {
       scratch.position = from;
       scratch.flights = state.flights;
+      scratch.spentOnFlights = state.spentOnFlights;
       scratch.minutes = 0;
       scratch.steps.length = 0;
       moveTo(scratch, to);
@@ -3375,6 +3492,8 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
         quest.name, !purchase && usesEstimatedDropRate(location, quantity) ? estimatedDropNote : undefined].filter(Boolean).join(" · "),
       zone: location.zone, x: location.x, y: location.y, questId: quest.id, questName: quest.name,
       shoppingItem: { id: item.id, quantity, bagTarget }, xp: xp || undefined,
+      ...(purchase?.kind === "vendor" && state.dataset.items[item.id]?.vendorLotCopper != null
+        ? { vendorCopper: vendorPurchaseCopper(state.dataset.items[item.id], missing) } : {}),
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
     });
     addXp(state, xp ?? 0, "mobs");
@@ -3631,6 +3750,7 @@ function chooseFarm(state: PlannerState, faction: number, remaining: number, off
   const travelMinutes = (location: Location) => {
     preview.position = state.position;
     preview.flights = state.flights;
+    preview.spentOnFlights = state.spentOnFlights;
     preview.minutes = 0;
     preview.steps.length = 0;
     preview.pendingWalkMinutes = 0;
@@ -4274,6 +4394,8 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
   if (!held && !plannedQuestStart(state, q)) reasons.push("No usable pickup contact or starter in this snapshot");
   if (!deliveryLocation(state, q.end)) reasons.push("No mapped hand-in contact");
   if (q.rewardMoney < -state.moneyCopper) reasons.push("Insufficient money for the hand-in fee");
+  if (q.dungeonVendorKit && dungeonKitPurchase(state, q) === null)
+    reasons.push("The personal ritual kit is incomplete and its missing tools cannot be purchased with this character snapshot");
   if (q.requiredWrit && !state.bagItems.has(q.requiredWrit)) reasons.push("Required Craftsman's Writ is absent");
   if (q.requiredContactItem && !state.bagItems.has(q.requiredContactItem)) reasons.push("Missing the disguise required to speak to the quest contact");
   if (q.requiredParcel && held && !state.bagItems.has(q.requiredParcel) && !state.wornExchangeItems.has(q.requiredParcel)) reasons.push("Required courier item is absent from the bags and equipment");
@@ -5471,7 +5593,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
     }
     if (objective.componentOf && objective.target != null) shoppingItem = { id: objective.target,
       bagTarget: objective.componentBagTarget ?? 1, perObjectiveCredit: objective.perObjectiveCredit };
-    if (purchase && (purchase.kind === "auction" || quest.instantTurnIn || vendorItem?.vendorPackSize) && objective.target != null) {
+    if (purchase && (purchase.kind === "auction" || quest.instantTurnIn || vendorItem?.vendorPackSize || vendorItem?.vendorLotCopper != null) && objective.target != null) {
       const id = objective.target;
       const quantity = Math.max(1, units);
       const bagTarget = (bought.get(id) ?? state.bagItems.get(id) ?? 0) + quantity;
@@ -5524,6 +5646,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       objectiveIndex: objective.i,
       shoppingItem,
       ...(ridingFee != null ? { ridingFee } : {}),
+      ...(vendorItem?.vendorLotCopper != null ? { vendorCopper: vendorPurchaseCopper(vendorItem, objective.amount) } : {}),
       objectiveRefs: (objective.containerContents ?? [objective]).map(o => ({ questId: quest.id, index: o.i, name: objective.componentOf ?? o.name ?? undefined })),
       optional: isProfessionQuest(quest),
     });
@@ -5694,7 +5817,7 @@ function canPlanDungeonQuest(state: PlannerState, dungeon: Dungeon, quest: Quest
   if (!state.ready.has(quest.id) && quest.objectives.length && objectiveDungeon && objectiveDungeon.name !== dungeon.name) return false;
   const end = deliveryLocation(state, quest.end);
   if (!end || state.prefs.excludedZones.includes(end.zone) || !canReachDungeonContact(state, dungeon, end)) return false;
-  if (state.ready.has(quest.id) && state.index.dungeonAt(end) && state.index.dungeonAt(end)?.id !== dungeon.id) return false;
+  if (state.ready.has(quest.id) && state.index.dungeonAt(end) && !isInsideDungeon(dungeon, end, quest.end)) return false;
   // No-objective breadcrumbs outside the dungeon have their own quest actions.
   // A loot-start quest still requires the instance to obtain its starter.
   if (!quest.objectives.length && !quest.sourceItem &&
@@ -5855,16 +5978,16 @@ function addReputationDungeon(state: PlannerState, faction: number, exactStops: 
 
 function isInsideDungeon(dungeon: Dungeon, location: QuestStart | null, ref: EntityRef | null): boolean {
   if (location && isBagPickup(location)) return false;
-  if (location?.area != null) return dungeon.areas.includes(location.area);
-  if (location && location.zone !== dungeon.entrance.zone && dungeon.areas.includes(location.zone)) return true;
-  return ref?.area != null && dungeon.areas.includes(ref.area);
+  if (location?.area != null) return dungeonContainsArea(dungeon, location.area);
+  if (location && location.zone !== dungeon.entrance.zone && dungeonContainsArea(dungeon, location.zone)) return true;
+  return dungeonContainsArea(dungeon, ref?.area);
 }
 
 function canReachDungeonContact(state: PlannerState, dungeon: Dungeon, location: QuestStart | null): boolean {
   if (!location) return false;
   if (isBagPickup(location)) return true;
   const contact = state.index.dungeonAt(location);
-  if (!contact || contact.id === dungeon.id) return true;
+  if (!contact || isInsideDungeon(dungeon, location, null) || contact.id === dungeon.id) return true;
   const { zone, x, y } = contact.entrance;
   return contact.instanceType === 1 && state.index.dungeons.includes(contact) && state.level >= contact.levelMin - 1 &&
     !!zone && x != null && y != null && !state.prefs.excludedZones.includes(zone);
@@ -5905,7 +6028,7 @@ function dungeonTurnInStops(state: PlannerState, dungeon: Dungeon, quests: Quest
 }
 
 function hasDungeonDeliveryConditions(state: PlannerState, quests: Quest[]): boolean {
-  return quests.some(q => q.rewardMoney < 0 || q.minRepGate || q.maxRepGate || q.repObjectives?.length || state.repSources.has(q.id) || wornTurnInItems(state, q).length ||
+  return quests.some(q => q.dungeonVendorKit || q.rewardMoney < 0 || q.minRepGate || q.maxRepGate || q.repObjectives?.length || state.repSources.has(q.id) || wornTurnInItems(state, q).length ||
     state.index.heldConflicts.has(q.id) || (state.bagItems.size > 0 && state.index.itemCosts.has(q.id)));
 }
 
@@ -5987,6 +6110,11 @@ function eligibleDungeonDeliveries(state: PlannerState, dungeon: Dungeon, quests
     if (state.ready.has(quest.id) && !preview.ready.has(quest.id)) continue;
     if (!reputationQuestAllowed(preview, quest) || !canWorkQuest(preview, quest, preview.level, "dungeon", dungeon)) continue;
     if (conflictsWithLog(preview, quest)) continue;
+    const purchase = quest.dungeonVendorKit && dungeonKitPurchase(preview, quest);
+    if (purchase) {
+      preview.moneyCopper -= purchase.cost;
+      for (const tool of purchase.tools) preview.bagItems.set(tool.id, 1);
+    }
     eligible.push(quest);
     slots -= cost;
     completeQuestRewards(preview, quest);
@@ -6051,6 +6179,7 @@ function shortestDungeonStops(state: PlannerState, original: DungeonStop[], dest
   const costs = [...points, state.position].map(from => [...points, destination].map(to => {
     preview.position = from;
     preview.flights = state.flights;
+    preview.spentOnFlights = state.spentOnFlights;
     preview.minutes = 0;
     preview.steps.length = 0;
     preview.pendingWalkMinutes = 0;
@@ -6121,7 +6250,7 @@ function estimateDungeonRoute(
   // The cheap entrance-and-givers estimate misses trips such as Alterac for
   // Vorrel's ring. Price mixed runs in the same order the player will follow.
   if (!dungeonRewardLevelsStable(state, quests, combatXp) || pickups.accepts.some(stop => stop.quest.sourceItem && !isBagPickup(stop.location)) ||
-      quests.some(quest => quest.start?.adjacentLoot) ||
+      quests.some(quest => quest.start?.adjacentLoot || (quest.dungeonVendorKit && dungeonKitPurchase(state, quest))) ||
       runQuests.some(quest => quest.start?.afterDungeonEncounter || dungeonOutdoorWork(state, dungeon, quest).length)) {
     const trial = forkPlannerState(state);
     runDungeon(trial, dungeon, quests, false, pickups);
@@ -6363,6 +6492,23 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
   const turnIns = dungeonTurnInStops(state, dungeon, quests);
   const insideTurnIns = turnIns.filter((item) => item.inside);
   for (const quest of runQuests) {
+    const purchase = quest.dungeonVendorKit && dungeonKitPurchase(state, quest);
+    if (purchase === null) return;
+    if (purchase) {
+      // Gorzeeki opens this stock to a warlock carrying the final quest.
+      if (!state.inLog.has(quest.id)) return;
+      const { vendor, point } = purchase;
+      moveTo(state, point);
+      for (const tool of purchase.tools) {
+        const name = state.dataset.items[tool.id].name;
+        state.minutes += 0.15;
+        state.bagItems.set(tool.id, 1);
+        addStep(state, { kind: "collect", title: `Buy ${name} from ${vendor.name}`,
+          detail: "Keep this reusable ritual tool.", vendorCopper: tool.copper,
+          questId: quest.id, questName: quest.name, npcId: vendor.id, npcName: vendor.name,
+          zone: point.zone, x: point.x, y: point.y, z: point.z, shoppingItem: { id: tool.id, quantity: 1, bagTarget: 1 } });
+      }
+    }
     if (!quest.objectives.some(o => o.beforeDungeon)) continue;
     const supplies = dungeonOutdoorWork(state, dungeon, quest).filter(o => o.beforeDungeon);
     if (!addOutdoorObjectives(state, quest, supplies, true)) return;
