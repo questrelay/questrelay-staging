@@ -280,39 +280,29 @@ function QuestRelay:WantedQuest(questId)
   return false
 end
 
--- True when the data addon knows this quest's item requirements and all are
--- in the bags. Used to accept off-route cloth/book hand-ins without opening
--- every available quest.
-function QuestRelay:HasItemsForQuest(questId)
-  if not questId then return false end
-  local requirements = QuestRelayQuestItems and QuestRelayQuestItems[questId]
-  if not requirements or #requirements == 0 then return false end
-  for _, requirement in ipairs(requirements) do
-    local itemId = tonumber(requirement[1])
-    local count = tonumber(requirement[2]) or 1
-    if not itemId then return false end
-    if (self:BagItemCount(itemId) or 0) < count then return false end
+-- Off-route offers need positive evidence for the whole hand-in. An older
+-- data addon or the item rows visible in the window can omit kills and costs.
+function QuestRelay:CanHandInOffRoute(questId)
+  local requirements = QuestRelayCompleteHandins and QuestRelayCompleteHandins[questId]
+  if not requirements then return false end
+  for _, item in ipairs(requirements.items) do
+    if (self:BagItemCount(item[1]) or 0) < item[2] then return false end
   end
-  return true
-end
-
--- True when the quest frame's required items are all in the bags.
-function QuestRelay:HasRequiredQuestItems(questId)
-  if questId and QuestRelayQuestItems and QuestRelayQuestItems[questId] then
-    return self:HasItemsForQuest(questId)
+  if requirements.money then
+    local copper = GetMoney and GetMoney()
+    if (issecretvalue and issecretvalue(copper)) or type(copper) ~= "number" or copper < requirements.money then return false end
   end
-  local count = GetNumQuestItems and GetNumQuestItems() or 0
-  if count <= 0 then return false end
-  for index = 1, count do
-    local link = GetQuestItemLink and GetQuestItemLink("required", index)
-    local itemId = link and tonumber(link:match("item:(%d+)"))
-    if not itemId then return false end
-    local required = 1
-    if GetQuestItemInfo then
-      local _, _, amount = GetQuestItemInfo("required", index)
-      required = tonumber(amount) or 1
+  if requirements.minimum then
+    for _, gate in ipairs(requirements.minimum) do
+      local points = self:LiveFactionStanding(gate[1])
+      if not points or points < gate[2] then return false end
     end
-    if (self:BagItemCount(itemId) or 0) < required then return false end
+  end
+  if requirements.maximum then
+    for _, gate in ipairs(requirements.maximum) do
+      local points = self:LiveFactionStanding(gate[1])
+      if not points or points >= gate[2] then return false end
+    end
   end
   return true
 end
@@ -332,12 +322,15 @@ function QuestRelay:AutoQuestGossip()
     end
   end
   if C_GossipInfo and C_GossipInfo.GetAvailableQuests and C_GossipInfo.SelectAvailableQuest and autoAccept then
+    local optional
     for _, quest in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
-      if self:WantedQuest(quest.questID) or self:HasItemsForQuest(quest.questID) then
+      if self:WantedQuest(quest.questID) then
         C_GossipInfo.SelectAvailableQuest(quest.questID)
         return
       end
+      if not optional and self:CanHandInOffRoute(quest.questID) then optional = quest.questID end
     end
+    if optional then C_GossipInfo.SelectAvailableQuest(optional); return end
   end
 
   if autoTurnIn and GetNumActiveQuests and GetActiveTitle and SelectActiveQuest then
@@ -350,14 +343,16 @@ function QuestRelay:AutoQuestGossip()
     end
   end
   if autoAccept and GetNumAvailableQuests and GetAvailableQuestInfo and SelectAvailableQuest then
+    local optional
     for index = 1, GetNumAvailableQuests() do
       local _, _, _, _, questId = GetAvailableQuestInfo(index)
-      local wanted = questId and (self:WantedQuest(questId) or self:HasItemsForQuest(questId))
-      if wanted then
+      if self:WantedQuest(questId) then
         SelectAvailableQuest(index)
         return
       end
+      if not optional and questId and self:CanHandInOffRoute(questId) then optional = index end
     end
+    if optional then SelectAvailableQuest(optional) end
   end
 end
 
@@ -381,9 +376,7 @@ function QuestRelay:AutoQuestDetail()
   if QuestRelayDB.settings.autoAccept == false then return end
   local questId = dialogQuestID()
   if not questId then return end
-  if not self:WantedQuest(questId)
-    and not self:HasRequiredQuestItems(questId)
-    and not (IsQuestCompletable and IsQuestCompletable()) then return end
+  if not self:WantedQuest(questId) and not self:CanHandInOffRoute(questId) then return end
   if QuestGetAutoAccept and QuestGetAutoAccept() then
     if AcknowledgeAutoAcceptQuest then AcknowledgeAutoAcceptQuest() end
   else

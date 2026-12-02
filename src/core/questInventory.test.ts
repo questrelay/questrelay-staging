@@ -4,7 +4,7 @@ import { loadDataset } from "./data";
 import { planRoute } from "./planner";
 import { defaultPreferences } from "./guide";
 import { parseProfile } from "./addon";
-import { questItemRequirements } from "./questItems";
+import { completeHandins, questItemRequirements } from "./questItems";
 import type { CharacterProfile, Dataset, Quest } from "./types";
 
 let world: Dataset;
@@ -36,6 +36,26 @@ it("requires a matching writ even when its merchandise or the unopened container
   const daily = world.questById.get(94249)!;
   expect(daily.requiredWrit).toBe(264049);
   expect(questItemRequirements(world)[daily.id].filter(([id]) => id === daily.requiredWrit)).toEqual([[264049, 1]]);
+});
+
+it("requires complete hand-in evidence for optional quest automation", () => {
+  const catches = world.questById.get(4449)!;
+  const donation = world.questById.get(7824)!;
+  const repeatable = { ...world.repeatables[0], id: catches.id, requiredItems: [{ id: 4306, name: "Silk Cloth", amount: 15 }] };
+  const unreviewed = { ...donation, id: 123456, unresolvedRequirements: ["Meet the courier"] };
+  const data = { ...world, quests: [...world.quests, unreviewed], repeatables: [...world.repeatables, repeatable] };
+  const rows = completeHandins(data);
+  expect(rows[4449]).toBeUndefined();
+  expect(rows[unreviewed.id]).toBeUndefined();
+  expect(rows[7824].items).toContainEqual([14047, 60]);
+  expect(rows[2953].money).toBe(300);
+  expect(rows[1369].minimum).toContainEqual([93, 3000]);
+  expect(rows[7737].maximum).toContainEqual([59, 9000]);
+  expect(rows[5122]).toBeUndefined();
+  const old = questItemRequirements(data);
+  expect(old[4449]).toBeUndefined();
+  expect(old[2953]).toBeUndefined();
+  expect(old[1369]).toBeUndefined();
 });
 
 it("uses carried materials once, including quantities already reported by quest-log counters", async () => {

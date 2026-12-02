@@ -22,6 +22,10 @@ try {
   const { PlannerQuestIndex } = await server.ssrLoadModule("/src/core/plannerIndex.ts");
   const { defaultPreferences, summonQuestParents } = await server.ssrLoadModule("/src/core/guide.ts");
   const base = await loadDataset();
+  const { completeHandins } = await server.ssrLoadModule("/src/core/questItems.ts");
+  const handins = Object.entries(completeHandins(base)).map(([id, requirements]) => `  [${id}]=${lua(requirements)},`);
+  await writeFile(new URL("../addon/QuestRelay_Guide/Handins.lua", import.meta.url),
+    ["-- Generated from the Forever quest catalog by scripts/dungeon-checklist.mjs.", "QuestRelayCompleteHandins = {", ...handins, "}", ""].join("\n"));
   const contacts = JSON.parse(await readFile(new URL("../public/data/forever/dungeonContacts.json", import.meta.url), "utf8"));
   const dungeons = {}, aliases = {}, areas = new Map(), entrances = {}, floorMaps = new Set();
   const entranceOptions = new Map();
