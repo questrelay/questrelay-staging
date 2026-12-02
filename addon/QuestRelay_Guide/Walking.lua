@@ -116,7 +116,7 @@ end
 local function stepWorld(self, step)
   local x, y = tonumber(step.x), tonumber(step.y)
   if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
-    return self:WorldPos(self:MapForZone(step.zoneName), x / 100, y / 100)
+    return self:WorldPos(self:MapForZone(step.zoneName, step.zone), x / 100, y / 100)
   end
 end
 
@@ -191,6 +191,7 @@ end
 -- cursor. The input always remains the action step used by quest automation.
 function QuestRelay:ActiveWalk(step, previewRadius)
   if not step then self.walkNavigation = nil; return end
+  if self:IsBagPickupStep(step) then self.walkNavigation = nil; return nil, nil, nil, "Use item" end
   local state = self.walkNavigation
   if not state or state.step ~= step then state = startStep(self, step) end
   if UnitOnTaxi and UnitOnTaxi("player") then

@@ -4,20 +4,20 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 ## December 2 route replay
 
-The per-quest run exercised 61,052 scenarios and replayed 81,489 emitted steps across 4,770 quest IDs and 6,280 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,065 scenarios and replayed 82,286 emitted steps across 4,771 quest IDs and 6,281 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,732 |
-| Starting with the needed materials | 618 |
+| Starting at pickup with the required character eligibility | 3,736 |
+| Starting with the needed materials | 619 |
 | Starting with the quest already active | 19 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 189 |
+| Starting with an explicit client-ready hand-in | 185 |
 | No hand-in in the tested scenarios | 209 |
 
 The 209 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 47,310 steps covering 1,430 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,808 steps covering 1,479 distinct quests. It found zero violations of the checked rules.
 
 ## December 2 contact and fishing checks
 
@@ -43,6 +43,8 @@ Fishing stops now require the learned skill. *The Family and the Fishing Pole* a
 
 ## December 2 spawn map checks
 
+The addon resolves guide pins against the 50 outdoor maps by area ID, including on clients with localized zone names. A profile captured in a cave or city sub-map uses coordinates from its mapped outdoor parent. When that position is unavailable, the profile carries the area alone. For 31 identifiable interior maps, including the City of Dalaran and the Deeprun Tram, the addon reports the instance area without treating dungeon-floor coordinates as an outdoor pin. The mapping comes from the Forever client's Map and AreaTable records. [Extraction](../scripts/extract-data.py) · [In-game API regression cases](../tests/addon/zone-maps.lua)
+
 Of 196,630 Forever spawn records, 178,673 name a zone with its own map. None of the remaining records has a mapped parent in the client's area hierarchy. The extractor preserves known instance coordinates on their original map. An outdoor waypoint from a separate interior map needs a verified coordinate transform or an identified entrance.
 
 Deadwind Pass has a Forever map and outdoor spawns, even though no route quest lists it as its home zone. The planner can now start in the pass and compare its camps for quests from other zones. A character carrying three Buzzard Wings can finish *Barbecued Buzzard Wings* at the Sky Shadow camp near 43.2, 44.9. [Forever map and zone level ranges](https://www.wowhead.com/forever/classicplus-world-map-outro)
@@ -67,7 +69,7 @@ For *The Manor, Ravenholdt*, rogues can ask Mathias Shaw in Stormwind or Shenthu
 
 ## Check a particular quest
 
-For quests started by an item, two Forever client builds agree on 280 item IDs, the quest each item opens and the level at which the player can use it. For example, the quest record for *Partial Mystical Notes* allows level 32, but reading the scroll requires level 35. A fresh route can collect the scroll from a Skullsplitter Mystic, read it and give that same copy to Dudd Fizzlescroll. A player who already holds the scroll can start the quest from their bags. The Classic server also checks whether the starter is needed for hand-in before removing it. [Matched client records](../src/core/questStarterLevels.json) · [Forever item tooltip](https://www.wowhead.com/forever/item=213127/partial-mystical-notes) · [Classic acceptance code](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Objects/Player.cpp#L12922)
+For quests started by an item, two Forever client builds agree on 281 item IDs, the quest each item opens and the level at which the player can use it. For example, the quest record for *Partial Mystical Notes* allows level 32, but reading the scroll requires level 35. A fresh route can collect the scroll from a Skullsplitter Mystic, read it and give that same copy to Dudd Fizzlescroll. A player who already holds the scroll can start the quest from their bags. The Classic server also checks whether the starter is needed for hand-in before removing it. [Matched client records](../src/core/questStarterLevels.json) · [Forever item tooltip](https://www.wowhead.com/forever/item=213127/partial-mystical-notes) · [Classic acceptance code](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Objects/Player.cpp#L12922)
 
 To reproduce that comparison, export the ItemSparse table for builds 1.60.1.70862 and 1.60.1.71091, then run `python scripts/quest-starter-levels.py EARLIER.csv LATER.csv`. The tool matches each item's `StartQuestID` against the shipped catalog and retains agreements on both quest and level. An item missing from the two client tables can still have separately recorded evidence. [Earlier client table](https://wago.tools/db2/ItemSparse?build=1.60.1.70862) · [Later client table](https://wago.tools/db2/ItemSparse?build=1.60.1.71091)
 
@@ -92,7 +94,7 @@ Paid deliveries use the character’s money and the reward from each completed t
 
 The 64 Dungeon Set upgrade quests can exchange armor the character is wearing. A synced equipment snapshot supplies the item ID. The guide asks the player to unequip each piece into their bags before handing it over and continues to require the other materials and payment. A worn quest item such as the Brilliant Gold Ring can also be returned, and a worn quest starter such as Noboru’s Cudgel can be used from the player’s bags. [An Earnest Proposition](https://www.wowhead.com/forever/quest=8920/an-earnest-proposition) · [Just Compensation](https://www.wowhead.com/forever/quest=8944/just-compensation) · [Noboru’s Cudgel](https://www.wowhead.com/forever/quest=1392/noboru-the-cudgel)
 
-Two Forever client builds agree on 280 item-to-quest starter links across this catalog. All 48 Craftsman’s Writs open in the player’s bags, and the collector takes the writ alongside the merchandise. The two Squirrel Tokens can open Monty’s quests if a character already owns them. Monty still offers those quests in the Deeprun Tram and supplies the flute or carton. The 18 Duskwood Nightmare Incursion documents retain their client identities and their existing Forever availability restriction. *Welcome!* names Dalia Windbreeze as the recipient of the Thendal Grove Gift Voucher, but no verified hand-in position is available. [Forever quest text for Welcome!](https://www.wowhead.com/forever/quest=92454/welcome) · [Deeprun Rat Roundup](https://www.wowhead.com/forever/quest=6661/deeprun-rat-roundup)
+Two Forever client builds agree on 281 item-to-quest starter links across this catalog. All 48 Craftsman’s Writs open in the player’s bags, and the collector takes the writ alongside the merchandise. The two Squirrel Tokens can open Monty’s quests if a character already owns them. Monty still offers those quests in the Deeprun Tram and supplies the flute or carton. The 18 Duskwood Nightmare Incursion documents retain their client identities and their existing Forever availability restriction. *Welcome!* names Dalia Windbreeze as the recipient of the Thendal Grove Gift Voucher, but no verified hand-in position is available. [Forever quest text for Welcome!](https://www.wowhead.com/forever/quest=92454/welcome) · [Deeprun Rat Roundup](https://www.wowhead.com/forever/quest=6661/deeprun-rat-roundup)
 
 ## Running the checks
 

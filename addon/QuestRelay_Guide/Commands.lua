@@ -15,6 +15,13 @@ local function unescapeName(name)
   return (name:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end))
 end
 
+local function decodeLanding(field)
+  if not field or field == "" then return end
+  local zone, map, x, y = field:match("^(%d+):(%d+):(%d+%.?%d*):(%d+%.?%d*)$")
+  local p = {zone=tonumber(zone),mapID=tonumber(map),x=tonumber(x),y=tonumber(y)}
+  if QuestRelay:IsValidTransportLanding(p) then return p end
+end
+
 local function validReputationTarget(faction, points, name)
   return type(faction) == "number" and faction > 0 and faction <= 9007199254740991 and faction == math.floor(faction)
     and type(points) == "number" and points >= -42000 and points <= 42999 and points == math.floor(points)
@@ -186,6 +193,8 @@ function QuestRelay:EncodeGuideText(guide)
       walkField(self, step.arrivalPath) or "",
       self.DecodeFarmInfo and self:DecodeFarmInfo(step.farmInfo) and step.farmInfo or "",
       step.kind == "dungeon" and encodeDungeonRewards(step.rewards) or "",
+      step.kind == "transport" and self:IsValidTransportLanding(step.arrival)
+        and table.concat({step.arrival.zone,step.arrival.mapID,step.arrival.x,step.arrival.y}, ":") or "",
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -318,6 +327,7 @@ function QuestRelay:ImportGuideString(text)
         arrivalPath = walkField(self, fields[26]),
         farmInfo = self.DecodeFarmInfo and self:DecodeFarmInfo(fields[27]) and fields[27] or nil,
         rewards = fields[2] == "dungeon" and decodeDungeonRewards(fields[28]) or nil,
+        arrival = fields[2] == "transport" and decodeLanding(fields[29]) or nil,
         reputationTarget = validReputationTarget(faction, points, factionName)
           and { faction = faction, points = points, name = factionName } or nil,
         item = tonumber(fields[16]) or 0,

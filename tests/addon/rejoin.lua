@@ -69,6 +69,13 @@ assert(not QuestRelay:RejoinRoute() and QuestRelay.lastMessage:find("55"))
 step.minCombatLevel=nil
 IsInInstance=function() return true end
 assert(not QuestRelay:RejoinRoute() and QuestRelay.lastMessage:lower():find("outside"))
+local fromBag = {id="claw",kind="accept",item=16305,zoneName="camp",x=50,y=50,walkPath=step.walkPath,
+  detail="Use Sharptalon's Claw in your bags to accept the quest"}
+steps={fromBag}
+assert(not QuestRelay:RejoinRoute() and QuestRelay.lastMessage:find("in your bags") and not QuestRelay.rejoinJob,
+  "a bag starter is usable inside and has no outdoor detour, including older imports with a pin")
+assert(select(4,QuestRelay:ActiveWalk(fromBag)) == "Use item", "a bag action has no minimap route")
+steps={step}
 IsInInstance=nil
 inst=1
 assert(not QuestRelay:RejoinRoute() and QuestRelay.lastMessage:find("Eastern Kingdoms"),"no cross-continent straight line")

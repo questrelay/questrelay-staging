@@ -163,7 +163,7 @@ end
 
 -- Guide coordinates are percentages. The map and world-position APIs use fractions.
 local function stepCoordinates(step)
-  if not step then return nil end
+  if not step or (step.item and QuestRelay:IsBagPickupStep(step)) then return nil end
   local x, y = tonumber(step.x), tonumber(step.y)
   if x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
     return x / 100, y / 100
@@ -188,8 +188,8 @@ end
 -- Quest proximity and automation always measure the objective itself.
 function QuestRelay:BearingTo(step)
   local x, y = stepCoordinates(step)
-  if not x or not step.zoneName then return nil end
-  return bearingToMapPoint(self, self:MapForZone(step.zoneName), x, y)
+  if not x then return nil end
+  return bearingToMapPoint(self, step.mapID or self:MapForZone(step.zoneName, step.zone), x, y)
 end
 
 local DIRECTIONS = {
@@ -264,8 +264,12 @@ end
 
 local function updateBearing(self, step)
   local point, index, points, status, phase
-  if self.WalkingTarget then point, index, points, status, phase = self:WalkingTarget(step) end
   local turn, distance, bearing, reason
+  if self:IsBagPickupStep(step) then
+    status, reason = "Use item", "In your bags"
+  elseif self.WalkingTarget then
+    point, index, points, status, phase = self:WalkingTarget(step)
+  end
   if point then
     turn, distance, bearing, reason = bearingToMapPoint(self, point.mapID, point.x, point.y)
   elseif not status then
@@ -429,6 +433,7 @@ local directionWords = { From = true, To = true, Walk = true, Follow = true, Loo
   Gather = true, Use = true, Buy = true, Kill = true, Craft = true }
 
 local function compassHint(step)
+  if QuestRelay:IsLiftConnection(step) then return "Select Done on the destination platform" end
   if step.kind == "reputation" then
     if step.npcName and step.npcName ~= "" and (step.title or ""):match("^Turn in ") then
       return "To " .. step.npcName
@@ -615,7 +620,7 @@ function QuestRelay:SetWaypoint(step, point, status, resolved)
     if ok and zone then map, x, y = zone, zx, zy end
   else
     x, y = stepCoordinates(step)
-    if x then map = self:MapForZone(step.zoneName) end
+    if x then map = self:MapForZone(step.zoneName, step.zone) end
   end
   if not map then return false end
   self.lastWaypoint, self.lastTurn = step, point
@@ -666,7 +671,7 @@ end
 function QuestRelay:StepPositionOnMap(step, mapID)
   local x, y = stepCoordinates(step)
   if not x then return nil end
-  local stepMap = self:MapForZone(step.zoneName)
+  local stepMap = self:MapForZone(step.zoneName, step.zone)
   if not stepMap or not mapID then return nil end
   if stepMap == mapID then return x, y end
   if not (C_Map and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then

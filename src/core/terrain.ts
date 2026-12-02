@@ -26,6 +26,12 @@ const center = (cell: number) => ORIGIN - (cell + 0.5) * CELL_YARDS;
 const planar = (a: WorldPoint, b: WorldPoint) => Math.hypot(a.north - b.north, a.west - b.west);
 const offset = (p: WorldPoint, floor: Floor) => Math.hypot(center(floor.row) - p.north, center(floor.col) - p.west);
 const direct = -1;
+// Auberdine Sentinel 38996 walks this doorway from town onto the raised pier
+// (creature_movement points 31→32). The sampled floors omit that one crossing.
+const pierDoor = [
+  { zone: 148, x: 37.21405, y: 44.54778, z: 7.74576 },
+  { zone: 148, x: 37.26776, y: 44.44221, z: 7.47583 },
+] as const;
 
 /** Travel costs in equivalent walking yards, including slower swimming. A
  * measured component disconnection is Infinity. Missing coverage, an ambiguous
@@ -36,6 +42,7 @@ export class TerrainRouter {
   private snaps = new BoundedCache<string | number, Floor | null>(32768);
   private nearAreas = new BoundedCache<number, number[]>(4096);
   private barriers?: Barriers;
+  private auberdineDoor?: ReturnType<TerrainRouter["ends"]> | null;
   private distances = new Map<number | string, number | null>();
   private paths = new BoundedCache<string, Location[] | null>(96);
   constructor(buffer: ArrayBuffer, private zones: ReadonlyMap<number, Zone>) {
@@ -202,6 +209,13 @@ export class TerrainRouter {
     return !starts.some(start => ends.some(end => this.index.canReach(map, start, end)));
   }
 
+  private crossesPierDoor(a: Floor, b: Floor) {
+    if (a.tile.map !== 1) return;
+    if (this.auberdineDoor === undefined) this.auberdineDoor = this.ends(...pierDoor) ?? null;
+    const door = this.auberdineDoor;
+    if (door && this.index.canReach(1, a.area, door.a.area) && this.index.canReach(1, door.b.area, b.area)) return door;
+  }
+
   distance(from: Location, to: Location): number | undefined {
     const ends = this.ends(from, to);
     if (!ends) return;
@@ -217,7 +231,14 @@ export class TerrainRouter {
       this.distances.set(key, distance);
     }
     if (distance === null) return;
-    if (distance === Infinity) return this.confirmedBarrier(a, b, from, to) ? Infinity : undefined;
+    if (distance === Infinity) {
+      const door = this.crossesPierDoor(a, b);
+      if (door) {
+        const approach = this.distance(from, pierDoor[0]), onward = this.distance(pierDoor[1], to);
+        if (approach !== undefined && onward !== undefined) return approach + planar(door.p, door.q) + onward;
+      }
+      return this.confirmedBarrier(a, b, from, to) ? Infinity : undefined;
+    }
     if (distance === direct) return planar(p, q) * ((a.flags & SWIM) ? 1.5 : 1);
     return distance * CELL_YARDS / 10 + offset(p, a) * ((a.flags & SWIM) ? 1.5 : 1) + offset(q, b) * ((b.flags & SWIM) ? 1.5 : 1);
   }
@@ -235,7 +256,11 @@ export class TerrainRouter {
     const ends = this.ends(from, to);
     if (!ends) return;
     const { a, b, p } = ends;
-    if (!this.index.canReach(p.map, a.area, b.area)) return;
+    if (!this.index.canReach(p.map, a.area, b.area)) {
+      if (!this.crossesPierDoor(a, b)) return;
+      const approach = this.path(from, pierDoor[0]), onward = this.path(pierDoor[1], to);
+      return approach && onward ? [...approach, ...onward] : undefined;
+    }
     if (this.straight(a, b)) return [from, to];
     const walk = this.search.walk(a, b, true);
     const floors = walk && this.search.path(a, b, walk);

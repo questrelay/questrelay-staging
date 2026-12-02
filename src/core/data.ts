@@ -229,6 +229,22 @@ export function startZoneFor(dataset: Dataset, raceId: number): number | undefin
   return dataset.meta.startZones[String(raceId)];
 }
 
+/** Outdoor percentages are meaningful only on the map with which they were reported. */
+export function profileMapPosition(dataset: Dataset, profile: Partial<CharacterProfile>) {
+  const name = typeof profile.zoneName === "string" ? profile.zoneName.trim().toLowerCase() : "";
+  let zone = profile.zone;
+  if (zone == null || !(dataset.zoneById.has(zone) || dungeonForArea(dataset, zone))) {
+    zone = name ? dataset.zones.find(z => z.name.toLowerCase() === name)?.id : undefined;
+  }
+  const { x, y } = profile;
+  const valid = typeof x === "number" && x >= 0 && x <= 100 && typeof y === "number" && y >= 0 && y <= 100 &&
+    !(profile.source === "addon" && x === 0 && y === 0);
+  if (valid && zone == null && profile.source === "manual" && profile.zone == null && !name && profile.race != null) {
+    zone = startZoneFor(dataset, profile.race);
+  }
+  return valid && zone != null && dataset.zoneById.has(zone) ? { zone, x, y } : { zone, x: undefined, y: undefined };
+}
+
 /** Profile zone IDs and dungeon areas refer to the same area catalog. */
 export function dungeonForArea(dataset: Dataset, area: number): Dungeon | undefined {
   return dataset.dungeonById.get(area) ?? dataset.dungeons.find(dungeon => dungeon.areas.includes(area));

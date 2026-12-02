@@ -70,11 +70,12 @@ it("links the Darnassus portal, village path, and boat in both directions withou
   const routes = new FlightRoutes(dataset, { known: [], unavailable: [26, 27] });
   for (const [from, to] of [[-527, 26], [26, -527]]) {
     const legs = routes.path(from, to)!;
-    expect(legs.map(leg => leg.kind)).toEqual(from === -527 ? ["portal", "walk", "boat"] : ["boat", "walk", "portal"]);
-    const walk = legs[1];
-    expect(walk.minutes).toBeCloseTo(terrain.distance(walk.from, walk.to)! / 420);
-    expect(walk.minutes).toBeGreaterThan(0.25);
-    expect(walk.minutes).toBeLessThan(3);
+    expect(legs.map(leg => leg.kind)).toEqual(from === -527 ? ["portal", "walk", "boat", "walk"] : ["walk", "boat", "walk", "portal"]);
+    for (const walk of legs.filter(leg => leg.kind === "walk")) {
+      expect(walk.minutes).toBeCloseTo(terrain.distance(walk.from, walk.to)! / 420);
+      expect(walk.minutes).toBeGreaterThan(0.25);
+      expect(walk.minutes).toBeLessThan(3);
+    }
     expect(legs.find(leg => leg.kind === "portal")?.minutes).toBeCloseTo(5 / 60);
   }
   // Without a verified path on the island, retain the portal and boat but

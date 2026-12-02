@@ -131,6 +131,7 @@
     "95951": {"work": [{"type": 1, "target": 271630, "amount": 20}]},
     "95975": {"work": [{"type": 1, "target": 271823, "amount": 20}]},
     "95984": {"work": [{"type": 1, "target": 271778, "amount": 1}]},
+    "95986": {"work": [{"type": 1, "target": 281052, "amount": 1}, {"type": 1, "target": 271779, "amount": 1}], "providedItem": 271779},
     "95988": {"work": [{"type": 1, "target": 271650, "amount": 3}, {"type": 1, "target": 271657, "amount": 1}, {"type": 1, "target": 271653, "amount": 1}, {"type": 1, "target": 271654, "amount": 1}], "providedItem": 276101},
     "95992": {"work": [{"type": 1, "target": 271828, "amount": 1}]},
     "96009": {"work": [{"type": 1, "target": 271877, "amount": 10}]},

@@ -55,8 +55,3 @@ def apply(q, raw_source, start_relations, names):
     # named in his text are issued supplies, separate from the legacy notes.
     if (q["id"], raw_source) in ((79358, 274483), (96135, 268582)):
         q["itemOnAccept"] = raw_source
-        if q["id"] == 96135:
-            for objective in q["objectives"]:
-                if objective.get("target") == 212792:
-                    objective.update(requiredTool=raw_source, itemAction="Use the Corrupted Totems and collect the Eye of the Tempest",
-                                     instruction="Place the Corrupted Totems at the steam pools in Thousand Needles, defeat the Ravaging Tempest, and take its eye.")

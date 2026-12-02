@@ -130,6 +130,12 @@ try {
       ids.add(card.id);
       const addonStep = exported[i];
       if (card.id !== addonStep.id || card.kind !== addonStep.kind || card.questId !== addonStep.questId) report("export changed the step identity");
+      if (card.kind === "transport" && card.arrival) {
+        const landing = addonStep.arrival;
+        const mapID = world.zoneById.get(card.arrival.zone)?.map?.id;
+        if (mapID && (!landing || landing.mapID !== mapID || landing.zone !== card.arrival.zone ||
+          landing.x !== card.arrival.x || landing.y !== card.arrival.y)) report("addon export lost or changed the destination dock");
+      }
       const expectedRefs = card.objectiveRefs ?? (card.questId && card.objectiveIndex && !card.group
         ? [{ questId: card.questId, index: card.objectiveIndex }] : []);
       const keys = refs => refs.map(r => [r.questId, r.index, r.name ?? ""]);

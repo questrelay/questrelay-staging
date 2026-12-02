@@ -1,4 +1,4 @@
-import type { CharacterProfile, Dataset, Quest, QuestLogEntry, QuestObjective, RepeatableQuest } from "./types";
+import type { CharacterProfile, Dataset, GuideStep, Quest, QuestLogEntry, QuestObjective, RepeatableQuest } from "./types";
 import { hasClass, hasRace } from "./data";
 import clientStarters from "./questStarterLevels.json";
 
@@ -8,6 +8,11 @@ function questTitle(title: string): string {
 }
 
 type QuestOwner = Partial<Pick<CharacterProfile, "race" | "class">>;
+
+export function isCarriedQuestPickup(step: GuideStep): boolean {
+  return step.kind === "accept" && !!step.sourceItem && typeof step.detail === "string" &&
+    step.detail.includes(" in your bags to accept the quest");
+}
 
 export function questsNamed(dataset: Dataset, title: string, character: QuestOwner): Quest[] {
   let titles = titlesByCatalog.get(dataset.quests);

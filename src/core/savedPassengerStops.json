@@ -1,0 +1,38 @@
+[
+  {
+    "kind": "boat",
+    "a": {"terminalId": -1005065, "name": "Booty Bay dock", "zoneName": "Stranglethorn Vale", "mapID": 1434, "pin": {"zone": 33, "x": 26.08, "y": 73.35, "z": 9}, "oldName": "Booty Bay", "oldPins": [{"zone": 33, "x": 26.82, "y": 77.0, "z": 26.2}, {"zone": 33, "x": 27.53, "y": 77.67, "z": 36.43}]},
+    "b": {"terminalId": -1005047, "name": "Ratchet dock", "zoneName": "The Barrens", "mapID": 1413, "pin": {"zone": 17, "x": 63.54, "y": 38.61, "z": 5}, "oldName": "Ratchet", "oldPins": [{"zone": 17, "x": 63.12, "y": 37.11, "z": 11.48}]}
+  },
+  {
+    "kind": "boat",
+    "a": {"terminalId": -1006492, "name": "Menethil pier for Theramore", "zoneName": "Wetlands", "mapID": 1437, "pin": {"zone": 11, "x": 5.31, "y": 63.8, "z": 5}, "oldName": "Menethil Harbor", "oldPins": [{"zone": 11, "x": 9.52, "y": 59.66, "z": 9.06}]},
+    "b": {"terminalId": -1006505, "name": "Theramore dock", "zoneName": "Dustwallow Marsh", "mapID": 1445, "pin": {"zone": 15, "x": 71.28, "y": 56.29, "z": 5}, "oldName": "Theramore", "oldPins": [{"zone": 15, "x": 67.46, "y": 51.2, "z": 10.44}]}
+  },
+  {
+    "kind": "boat",
+    "a": {"terminalId": -1170133, "name": "Auberdine pier for Menethil", "zoneName": "Darkshore", "mapID": 1439, "pin": {"zone": 148, "x": 32.3, "y": 43.76, "z": 6}, "oldName": "Auberdine", "oldPins": [{"zone": 148, "x": 36.4, "y": 45.62, "z": 16.29}]},
+    "b": {"terminalId": -1170116, "name": "Menethil pier for Southshore", "zoneName": "Wetlands", "mapID": 1437, "pin": {"zone": 11, "x": 5.0, "y": 57.06, "z": 7}, "oldName": "Menethil Harbor", "oldPins": [{"zone": 11, "x": 9.52, "y": 59.66, "z": 9.06}]},
+    "returnVia": "Southshore"
+  },
+  {
+    "kind": "boat",
+    "a": {"terminalId": -1006529, "name": "Auberdine pier for Rut'theran", "zoneName": "Darkshore", "mapID": 1439, "pin": {"zone": 148, "x": 33.3, "y": 40.18, "z": 6}, "oldName": "Auberdine", "oldPins": [{"zone": 148, "x": 36.4, "y": 45.62, "z": 16.29}]},
+    "b": {"terminalId": -1006517, "name": "Rut'theran Village dock", "zoneName": "Teldrassil", "mapID": 1438, "pin": {"zone": 141, "x": 55.0, "y": 95.4, "z": 6}, "oldName": "Rut'theran Village", "oldPins": [{"zone": 141, "x": 58.4, "y": 93.93, "z": 23.3}]}
+  },
+  {
+    "kind": "zeppelin",
+    "a": {"terminalId": -1006747, "name": "Orgrimmar platform for Undercity", "zoneName": "Durotar", "mapID": 1411, "pin": {"zone": 14, "x": 50.82, "y": 13.54, "z": 54}, "oldName": "Orgrimmar", "oldPins": [{"zone": 14, "x": 44.51, "y": 3.71, "z": 61.17}]},
+    "b": {"terminalId": -1006768, "name": "Undercity platform for Orgrimmar", "zoneName": "Tirisfal Glades", "mapID": 1420, "pin": {"zone": 85, "x": 60.74, "y": 58.87, "z": 97}, "oldName": "Undercity", "oldPins": [{"zone": 85, "x": 61.2, "y": 75.32, "z": -43.1}]}
+  },
+  {
+    "kind": "zeppelin",
+    "a": {"terminalId": -1006283, "name": "Orgrimmar platform for Grom'gol", "zoneName": "Durotar", "mapID": 1411, "pin": {"zone": 14, "x": 50.69, "y": 12.89, "z": 54}, "oldName": "Orgrimmar", "oldPins": [{"zone": 14, "x": 44.51, "y": 3.71, "z": 61.17}]},
+    "b": {"terminalId": -1006267, "name": "Grom'gol platform for Orgrimmar", "zoneName": "Stranglethorn Vale", "mapID": 1434, "pin": {"zone": 33, "x": 31.43, "y": 29.91, "z": 31}, "oldName": "Grom'gol", "oldPins": [{"zone": 33, "x": 32.51, "y": 29.28, "z": 3.28}]}
+  },
+  {
+    "kind": "tram",
+    "a": {"terminalId": -2175, "name": "Ironforge tram station", "zoneName": "Ironforge", "mapID": 1455, "pin": {"zone": 1537, "x": 76.41, "y": 51.23, "z": 501.87}, "oldName": "Ironforge", "oldPins": [{"zone": 1, "x": 60.05, "y": 28.77, "z": 502.21}]},
+    "b": {"terminalId": -2173, "name": "Stormwind tram station", "zoneName": "Stormwind City", "mapID": 1453, "pin": {"zone": 1519, "x": 69.0, "y": 30.94, "z": 91.8}, "oldName": "Stormwind", "oldPins": [{"zone": 12, "x": 30.45, "y": 38.59, "z": 109.62}]}
+  }
+]

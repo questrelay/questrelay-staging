@@ -1,6 +1,6 @@
 # Quest pickup and hand-in locations
 
-The catalog audit checked the pickup and hand-in fields of all 4,770 quests. The earlier catalog contained 107 roles on 69 quests where the same contact had pins in multiple zones. After reviewing those pins, 62 roles on 34 quests retain multiple zones. Nine contacts account for all 62.
+The catalog audit checked the pickup and hand-in fields of all 4,771 quests. The earlier catalog contained 107 roles on 69 quests where the same contact had pins in multiple zones. After reviewing those pins, 62 roles on 34 quests retain multiple zones. Nine contacts account for all 62.
 
 | Affected quests | How the guide chooses the location |
 | --- | --- |

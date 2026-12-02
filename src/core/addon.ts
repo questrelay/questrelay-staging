@@ -100,6 +100,18 @@ function mapCoordinate(value: number | string | undefined): number | undefined {
   return n >= 0 && n <= 100 ? n : undefined;
 }
 
+function checkedLanding(point: GuideStep["arrival"]) {
+  if (!point || !Number.isSafeInteger(point.zone) || point.zone <= 0 ||
+    !point.mapID || !Number.isSafeInteger(point.mapID) || point.mapID < 1) return;
+  const x = mapCoordinate(point.x), y = mapCoordinate(point.y);
+  if (x != null && y != null) return { zone: point.zone, mapID: point.mapID, x, y };
+}
+
+function decodeLanding(field?: string) {
+  const values = field?.match(/^(\d+):(\d+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+  if (values) return checkedLanding({ zone: Number(values[1]), mapID: Number(values[2]), x: Number(values[3]), y: Number(values[4]) });
+}
+
 function guideLevel(value: number | string | undefined): number | undefined {
   const level = Number(value);
   return Number.isInteger(level) && level >= 1 && level <= 60 ? level : undefined;
@@ -172,6 +184,7 @@ export function encodeGuideText(guide: Guide): string {
   const header = ["QR1", clean(guide.name), guide.summary.startLevel, guide.summary.targetLevel, guide.steps.length].join("~");
   const lines = guide.steps.map((step) => {
     const rep = checkedReputationTarget(step.reputationTarget);
+    const landing = step.kind === "transport" && checkedLanding(step.arrival);
     const fields = [
       clean(step.id),
       clean(step.kind),
@@ -205,6 +218,7 @@ export function encodeGuideText(guide: Guide): string {
       checkedFarmInfo(step.farmInfo) ?? "",
       step.kind === "dungeon" ? checkedDungeonRewards(step.questRewards)?.map(reward =>
         `${reward.id}:${reward.xp}:${reward.money}:${escapeFieldName(reward.name)}`).join(",") ?? "" : "",
+      landing ? [landing.zone, landing.mapID, landing.x, landing.y].join(":") : "",
     ];
     while (fields.length > 20 && fields.at(-1) === "") fields.pop();
     return fields.join("~");
@@ -282,6 +296,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
         arrivalPath: checkedWalkPath(fields[25]),
         farmInfo: checkedFarmInfo(fields[26]),
         questRewards: kind === "dungeon" ? decodeDungeonRewards(fields[27]) : undefined,
+        arrival: kind === "transport" ? decodeLanding(fields[28]) : undefined,
         reputationTarget: rep ? checkedReputationTarget({
           faction: Number(rep[1]), points: Number(rep[2]), name: unescapeFieldName(rep[3]),
         }) : undefined,
@@ -371,7 +386,9 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
       const shopping = step.shoppingItem;
       const rep = checkedReputationTarget(step.reputationTarget);
       const repField = rep ? `reputationTarget={faction=${rep.faction},name=${luaString(rep.name)},points=${rep.points}}, ` : "";
-      const walkFields = (["walkPath", "arrivalPath"] as const).map(key => {
+      const landing = step.kind === "transport" && checkedLanding(step.arrival);
+      const landingField = landing ? `arrival={zone=${landing.zone},mapID=${landing.mapID},x=${landing.x},y=${landing.y}}, ` : "";
+      const walkFields = landingField + (["walkPath", "arrivalPath"] as const).map(key => {
         const path = checkedWalkPath(step[key]);
         return path ? `${key}=${luaString(path)}, ` : "";
       }).join("") + (checkedFarmInfo(step.farmInfo) ? `farmInfo=${luaString(step.farmInfo!)}, ` : "");
@@ -411,7 +428,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.29";
+export const GUIDE_ADDON_VERSION = "0.0.30";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide

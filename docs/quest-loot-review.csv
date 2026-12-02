@@ -63,7 +63,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 65593,Hearts of the Lovers,objective,Horde,190179,Avelina's Heart,185333,Avelina Lilly,130,Silverpine Forest,62.96,63.88,1,,
 79358,"Storm, Earth, and Fire",objective,Alliance,274047,Twisted Air Totem,4654,Maraudine Scout,405,Desolace,33.73,55.75,,,300
 79361,"Storm, Earth, and Fire",objective,Horde,274047,Twisted Air Totem,4654,Maraudine Scout,405,Desolace,33.73,55.75,,,300
-79366,Heed My Call,objective,Horde,212792,Eye of the Tempest,216474,Ravaging Tempest,400,Thousand Needles,36.81,39.82,1,,
 86576,Bloodfury Trinkets,objective,Horde,277936,Glittering Sunstone,4022,Bloodfury Harpy,406,Stonetalon Mountains,32.57,60.66,,,390
 91317,The Tarnished,objective,Horde,270435,Rudolph Gelhardt's Head,259431,Rudolph Gelhardt,85,Tirisfal Glades,11.51,64.18,1,,
 91752,The Big Picture,objective,Alliance,247886,"Sack of ""Picture"" Books",248362,Shinyfinder Narf,12,Elwynn Forest,49.22,28.01,1,,
@@ -98,8 +97,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 94881,Curious Trinkets,objective,Alliance,266425,Twilight Charm,256798,Twilight Neophyte,16591,Riverglades,46.5,44.9,,,
 94881,Curious Trinkets,objective,Alliance,266425,Twilight Charm,256798,Twilight Neophyte,16591,Riverglades,49.8,51.6,,,
 94890,Bring Me His Head,objective,Alliance,265837,Kilgar's Head,256881,Overlord Kilgar,16591,Riverglades,26.2,44.6,,,
-94897,The Fate of a Loved One,objective,Alliance,266434,Resaan's Heirloom,259013,Resaan Nimbuswalker,16593,Zephras Isle,57.05,29.35,1,,
-94897,The Fate of a Loved One,objective,Horde,266434,Resaan's Heirloom,259013,Resaan Nimbuswalker,16593,Zephras Isle,57.05,29.35,1,,
 95120,WANTED: Old Rot-Chum,objective,Alliance,268341,Rot-Covered Harpoon,257001,Old Rot-Chum,16591,Riverglades,77.4,72.5,,,
 95120,WANTED: Old Rot-Chum,objective,Horde,268341,Rot-Covered Harpoon,257001,Old Rot-Chum,16591,Riverglades,77.4,72.5,,,
 95326,The Big Payback,objective,Alliance,268810,Ruzzgot's Shipment,260429,Venture Co. Agent,33,Stranglethorn Vale,43.4,20.38,,,
@@ -115,7 +112,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 95935,Hail the Dragonslayer,pickup,Alliance,271612,Head of Scaldaron,263141,Scaldaron,16591,Riverglades,31.2,72.9,1,0.2892,
 95935,Hail the Dragonslayer,pickup,Alliance,271612,Head of Scaldaron,263141,Scaldaron,16591,Riverglades,31.5,73.2,1,0.2892,
 95999,WANTED: Incinerator Gar'im,objective,Alliance,271872,Broken Staff of Incinerator Gar'im,214519,Incinerator Gar'im,44,Redridge Mountains,72.36,85.63,1,,
-96105,King of the Wild Plains,objective,Horde,281052,Ombassa's Hide,263315,Ombassa,16591,Riverglades,59.6,53.8,,,
 96108,Poison Tips,objective,Horde,271776,Glade Viper Venom,263307,Glade Viper,16591,Riverglades,65.54,58.28,1,,
 96126,An Ogre's Captive,objective,Alliance,272190,Gronok's Key,263749,Gronok the Butcher,16591,Riverglades,67.6,19.2,1,,
 96130,Chakuyak,objective,Horde,270302,Chakuyak's Pelt,268558,Chakuyak,215,Mulgore,39.46,66.18,1,,
@@ -123,7 +119,6 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 97005,Chol'aruk the Ravener,objective,Alliance,276070,Chol'aruk's Head,267307,Chol'aruk,17,The Barrens,58.03,26.82,1,,
 97223,Bloodtalon Matriarch,objective,Horde,277128,Bloodtalon Matriarch Eggs,268530,Bloodtalon Matriarch,14,Durotar,68.81,71.78,1,,
 97244,Call of Fire,objective,Horde,277267,Faladiel's Heart,268602,Skypriest Faladiel,16593,Zephras Isle,64.43,63.71,1,,
-97245,Call of Fire,objective,Horde,277269,Kuramaa's Mask,268605,Kuramaa,16593,Zephras Isle,42.44,68.75,1,,
 98042,It's All Fun and Games Until...,objective,Alliance,279279,Peerless Eye,2338,Twilight Disciple,148,Darkshore,38.24,86.33,,,390
 98042,It's All Fun and Games Until...,objective,Alliance,279279,Peerless Eye,2339,Twilight Thug,148,Darkshore,39.05,86.19,,,390
 98298,Arugal's Folly,objective,Horde,280375,Worgen Bits,1924,Moonrage Bloodhowler,130,Silverpine Forest,51.74,78.86,1,,413

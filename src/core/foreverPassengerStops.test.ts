@@ -1,0 +1,80 @@
+import { beforeAll, expect, it, vi } from "vitest";
+import { fetchForeverFixture } from "../../tests/foreverFixture";
+import { decodeGuide, encodeGuideText } from "./addon";
+import { loadDataset } from "./data";
+import { defaultPreferences, emptyCharacter } from "./guide";
+import { planRoute } from "./planner";
+import type { Dataset } from "./types";
+
+let world: Dataset;
+beforeAll(async () => {
+  vi.stubGlobal("fetch", fetchForeverFixture);
+  try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
+});
+
+it("boards the Deeprun Tram inside Tinker Town and finds Nipsy at the other platform", async () => {
+  const q = world.questById.get(6662)!;
+  const data = { ...world, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const guide = await planRoute(data, {
+    character: { ...emptyCharacter(3, 1, 12), questsDone: [6661], bagItems: {},
+      zone: 1537, x: 76.41, y: 51.23 }, preferences: defaultPreferences(13),
+  });
+  const boarding = { zone: 1537, x: 76.41, y: 51.23 };
+  const arrival = { zone: 1519, x: 69.00, y: 30.94 };
+  const tram = guide.steps.find(step => step.kind === "transport");
+  expect(tram).toMatchObject({ ...boarding, arrival: { ...arrival, z: 91.80 }, title: expect.stringContaining("tram") });
+  expect(guide.steps.find(s => s.kind === "accept")).toMatchObject({ ...boarding, detail: expect.stringMatching(/Monty.*Ironforge platform/i) });
+  expect(guide.steps.find(s => s.kind === "turnin")).toMatchObject({ ...arrival, detail: expect.stringMatching(/Nipsy.*Stormwind platform/i) });
+  expect(decodeGuide(encodeGuideText(guide)).steps.find(s => s.kind === "transport")).toMatchObject(boarding);
+  const rats = world.questById.get(6661)!;
+  expect(rats.objectives.find(o => o.target === 13016)).toMatchObject({ locations: [expect.objectContaining(boarding)], instruction: expect.stringMatching(/Ironforge platform/i) });
+});
+
+it("uses passenger docks for both factions, including the one-way Southshore call", () => {
+  const edges = [...world.flightTransports.values()].flat().filter(e => ["boat", "zeppelin", "skycutter", "tram"].includes(e.kind));
+  expect(edges.every(e => e.from < 0 && e.to < 0)).toBe(true);
+  const stops = (a: string, b: string, kind: string) => edges.filter(e => e.kind === kind &&
+    world.flightById.get(e.from)!.name.startsWith(a) && world.flightById.get(e.to)!.name.startsWith(b));
+  const neutral = stops("Booty Bay", "Ratchet", "boat");
+  expect(neutral).toHaveLength(1);
+  expect(world.flightById.get(neutral[0].from)).toMatchObject({ zone: 33, x: 26.08, y: 73.35, factionMask: 3 });
+  expect(stops("Menethil", "Auberdine", "boat")).toHaveLength(0);
+  for (const [a,b] of [["Menethil", "Southshore"], ["Southshore", "Auberdine"], ["Auberdine", "Menethil"]]) {
+    expect(stops(a, b, "boat")).toHaveLength(1);
+  }
+  const org = stops("Orgrimmar", "Undercity", "zeppelin")[0];
+  expect(world.flightById.get(org.from)).toMatchObject({ zone: 14, x: 50.82, y: 13.54, z: 54 });
+  expect(world.flightById.get(org.to)).toMatchObject({ zone: 85, x: 60.74, y: 58.87, z: 97 });
+});
+
+it.each([
+  [97894, 1, 17, 0, "boat", 1519, 148],
+  [94946, 33, 13, 93089, "skycutter", 16593, 36],
+  [95349, 34, 13, 93090, "skycutter", 16593, 215],
+] as const)("takes the public passenger service specified by quest %i", async (id, race, level, prerequisite, vehicle, departure, arrival) => {
+  const quest = world.questById.get(id)!;
+  const data = { ...world, quests: [quest], questById: new Map([[id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const guide = await planRoute(data, {
+    character: { ...emptyCharacter(race, 1, level), questsDone: prerequisite ? [prerequisite] : [],
+      zone: quest.start!.zone!, x: quest.start!.x!, y: quest.start!.y! }, preferences: defaultPreferences(level + 1),
+  });
+  expect(guide.steps).toContainEqual(expect.objectContaining({ kind: "turnin", questId: id }));
+  expect(guide.steps).toContainEqual(expect.objectContaining({ kind: "transport", zone: departure,
+    title: expect.stringContaining(vehicle), arrival: expect.objectContaining({ zone: arrival }) }));
+});
+
+it("can walk every connection between passenger stops and local transit on the recorded floors", () => {
+  const passenger = new Set([...world.flightTransports.values()].flat()
+    .filter(e => ["boat", "skycutter", "zeppelin", "tram"].includes(e.kind)).flatMap(e => [e.from, e.to]));
+  const walks = [...world.flightTransports.values()].flat()
+    .filter(e => e.kind === "walk" && (passenger.has(e.from) || passenger.has(e.to)));
+  expect(walks.length).toBeGreaterThan(60);
+  for (const walk of walks) {
+    const from = world.flightById.get(walk.from)!, to = world.flightById.get(walk.to)!;
+    expect(Number.isFinite(world.terrain!.distance(from, to)), from.name + " to " + to.name).toBe(true);
+  }
+  const pier = world.flightPoints.find(p => p.name === "Auberdine pier for Menethil")!;
+  const walk = world.terrain!.path(world.flightById.get(26)!, pier)!;
+  expect(walk).toContainEqual(expect.objectContaining({ x: 37.21405, y: 44.54778 }));
+  expect(walk).toContainEqual(expect.objectContaining({ x: 37.26776, y: 44.44221 }));
+});

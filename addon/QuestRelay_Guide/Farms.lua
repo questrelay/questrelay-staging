@@ -64,7 +64,7 @@ local function campAt(self,step,info)
   if not north or not west then return end
   if not info then
     if not step.x or not step.y then return end
-    local map=self:MapForZone(step.zoneName)
+    local map=self:MapForZone(step.zoneName, step.zone)
     local id,n,w=self:WorldPos(map,step.x/100,step.y/100)
     if instance==id and n and w and (north-n)^2+(west-w)^2<=200^2 then return "planned" end
     return

@@ -11,6 +11,7 @@ import {
   isProfessionQuest,
   mobXp,
   professionName,
+  profileMapPosition,
   questXpFactor,
   raceInfo,
   travelEstimate,
@@ -47,7 +48,7 @@ import type {
 import { filterExclusiveGoals, formatMoney, standingFor, standingLabel, standingPoints } from "./guide";
 import { applyPlanningOverrides } from "./planningOverrides";
 import { normalizeProfessions } from "./professions";
-import { carriedQuestId, missingQuestItems, openingBagItems, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
+import { carriedQuestId, isCarriedQuestPickup, missingQuestItems, openingBagItems, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
 import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
@@ -74,6 +75,14 @@ interface Point {
   z?: number;
   /** Approximate origin for pricing travel after an escort with no mapped finish. */
   estimated?: boolean;
+}
+
+/** Using an owned quest starter is possible anywhere, even when the profile has no coordinates. */
+type BagPickup = Omit<Location, "x" | "y"> & { inBags: true; x?: number; y?: number };
+type QuestStart = Location | BagPickup;
+
+function isBagPickup(place: Point | null): place is BagPickup {
+  return place != null && "inBags" in place;
 }
 
 interface PlannerState {
@@ -185,7 +194,7 @@ interface Candidate {
   score: number;
   xp: number;
   minutes: number;
-  start: Location | null;
+  start: QuestStart | null;
   end: Location | null;
   crossRegion?: boolean;
 }
@@ -333,6 +342,10 @@ function retainSharedPrefix(trace: RouteTrace | undefined, firstChangedDecision:
 
 /** An optimizer's variations all use the same character, data corrections and indexes. */
 export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
+  const position = profileMapPosition(dataset, request.character);
+  if (request.character.zone !== position.zone || request.character.x !== position.x || request.character.y !== position.y) {
+    request = { ...request, character: { ...request.character, ...position } };
+  }
   if (request.character.professions?.some(p => !p.id)) {
     request = { ...request, character: { ...request.character,
       professions: normalizeProfessions(request.character.professions, dataset.meta.professions) } };
@@ -673,6 +686,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
       zone: character.zone ?? startZone(dataset, character),
       x: character.x ?? (dataset.terrain ? undefined : 50),
       y: character.y ?? (dataset.terrain ? undefined : 50),
+      estimated: !dataset.terrain && (character.x == null || character.y == null),
     },
     done: new Set(index.completedAtStart),
     inLog,
@@ -1152,10 +1166,11 @@ function startZone(dataset: Dataset, character: CharacterProfile): number {
 function characterAtOutdoorStart(dataset: Dataset, character: CharacterProfile): CharacterProfile {
   if (character.zone != null && dataset.zoneById.has(character.zone)) return character;
   const byArea = character.zone != null ? dungeonForArea(dataset, character.zone) : undefined;
-  const name = character.zoneName?.trim().toLowerCase();
-  const dungeons = byArea ? [byArea] : name ? dataset.dungeons.filter(dungeon =>
-    dungeon.name.toLowerCase() === name || dungeon.aliases?.some(alias => alias.toLowerCase() === name),
-  ) : [];
+  const name = typeof character.zoneName === "string" ? character.zoneName.trim().toLowerCase() : undefined;
+  const dungeons = byArea
+    ? dataset.dungeons.filter(dungeon => dungeon.id === byArea.id || dungeonContainsArea(byArea, dungeon.id))
+    : dataset.dungeons.filter(dungeon => name && (dungeon.name.toLowerCase() === name ||
+      dungeon.aliases?.some(alias => alias.toLowerCase() === name)));
   const entrance = dungeons[0]?.entrance;
   if (entrance?.zone == null || !dataset.zoneById.has(entrance.zone)) return character;
   if (dungeons.some(dungeon => dungeon.entrance.zone !== entrance.zone)) return character;
@@ -1184,6 +1199,10 @@ function yieldToBrowser(): Promise<void> {
 
 function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | "level" | "time"> & { level?: number; time?: number }): GuideStep {
   const interaction = step.questId && (step.kind === "turnin" || step.kind === "accept") ? state.dataset.questById.get(step.questId) : undefined;
+  if (interaction && step.kind === "accept" && step.sourceItem && carriedStarter(state, interaction) === step.sourceItem) {
+    const at = walkOrigin(state.position);
+    step = { ...step, zone: state.position.zone ?? step.zone, x: at?.x, y: at?.y, z: at?.z };
+  }
   if (interaction && state.wornExchangeItems.size) {
     const starter = step.sourceItem;
     const pieces = step.kind === "turnin" ? wornTurnInItems(state, interaction) :
@@ -1209,6 +1228,9 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
     ...step,
   };
   const at = state.position;
+  if (full.kind === "transport" && full.arrival) {
+    full.arrival = { ...full.arrival, mapID: state.dataset.zoneById.get(full.arrival.zone)?.map?.id };
+  }
   if (step.kind === "turnin" && step.questId) {
     const payment = -(state.dataset.questById.get(step.questId)?.rewardMoney ?? 0);
     if (payment > 0) full.detail = [full.detail, `Pay ${formatMoney(payment)}`].filter(Boolean).join(" · ");
@@ -1395,7 +1417,7 @@ function polishRoute(state: PlannerState): void {
     let last = first;
     while (step.questId != null && steps[last + 1]?.questId === step.questId) last++;
     const quest = step.questId != null ? state.dataset.questById.get(step.questId) : undefined;
-    const complete = quest && step.kind === "accept" && steps[last].kind === "turnin"
+    const complete = quest && step.kind === "accept" && !isCarriedQuestPickup(step) && steps[last].kind === "turnin"
       && !quest.timeLimit && quest.rewardMoney >= 0 && !quest.minRepGate && !quest.maxRepGate && !quest.repObjectives?.length
       && !state.repSources.has(quest.id) && !state.contactStandingChanges?.has(quest.id) && !quest.reputationRewards.some((reward) => reward.amount < 0)
       && !state.index.hasQuestKillAwards(quest)
@@ -1662,7 +1684,7 @@ function stationWalk(dataset: Dataset, point: Point, station: Location): number 
 type TransitLegs = NonNullable<ReturnType<FlightRoutes["path"]>>;
 
 function boardingMinutes(legs: TransitLegs, i: number): number {
-  const staffed = (kind: string) => kind === "taxi" || kind === "boat" || kind === "zeppelin" || kind === "tram";
+  const staffed = (kind: string) => kind === "taxi" || kind === "boat" || kind === "zeppelin" || kind === "skycutter" || kind === "tram";
   return staffed(legs[i].kind) && (i === 0 || !staffed(legs[i - 1].kind)) ? 1 : 0;
 }
 
@@ -1690,7 +1712,9 @@ function bestStationPair(state: PlannerState, position: Point, destination: Loca
       const walking = approach + exit.walk;
       if (walking >= bestMinutes) continue;
       const legs = state.flights.path(entry.id, exit.station.id);
-      if (!legs) continue;
+      // Walking between platforms is a transfer between rides. On its own it
+      // would replace an ordinary walk with a misleading trip between docks.
+      if (!legs?.some(leg => leg.kind !== "walk")) continue;
       const minutes = walking + transitMinutes(state.flights, legs);
       if (minutes < bestMinutes) { bestMinutes = minutes; best = legs; }
     }
@@ -1765,7 +1789,8 @@ function chooseJourney(state: PlannerState, from: Point, to: Location): Journey 
   return journey;
 }
 
-function journeyMinutes(state: PlannerState, from: Point, to: Location): number {
+function journeyMinutes(state: PlannerState, from: Point, to: QuestStart): number {
+  if (isBagPickup(to)) return 0;
   return chooseJourney(state, from, to).minutes;
 }
 
@@ -1785,7 +1810,8 @@ function learnFlightPoint(state: PlannerState, station: FlightPoint, origin?: Lo
   state.flights = state.flights.discover(station.id);
 }
 
-function moveTo(state: PlannerState, location: Location, title?: string): void {
+function moveTo(state: PlannerState, location: QuestStart, title?: string): void {
+  if (isBagPickup(location)) return;
   if (!state.dataset.zoneById.has(location.zone)) {
     location = { ...location, zone: state.position.zone ?? 0 };
   }
@@ -1864,10 +1890,11 @@ function moveTo(state: PlannerState, location: Location, title?: string): void {
         } else {
           state.minutes += leg.minutes;
           if (index === legs.length - 1) state.minutes += stationWalk(state.dataset, leave, location);
+          const floorCheck = leg.kind === "lift" ? " · Select Done after stepping off at the destination platform" : "";
           addStep(state, {
             kind: "transport",
             title: `Take the ${leg.kind} to ${shortFlightName(leg.to.name)}`,
-            detail: `${index === 0 ? approach : ""}From ${shortFlightName(leg.from.name)} · about ${leg.minutes < 1 ? Math.round(leg.minutes * 60) + " sec" : leg.minutes + " min"}${index === legs.length - 1 ? walkOn : ""}`,
+            detail: `${index === 0 ? approach : ""}From ${shortFlightName(leg.from.name)} · about ${leg.minutes < 1 ? Math.round(leg.minutes * 60) + " sec" : leg.minutes + " min"}${floorCheck}${index === legs.length - 1 ? walkOn : ""}`,
             zone: leg.from.zone,
             x: leg.from.x,
             y: leg.from.y,
@@ -1949,9 +1976,9 @@ function carriedStarter(state: PlannerState, quest: Quest, level = state.level):
 }
 
 function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = state.position, level = state.level,
-  mode = outdoorCombat(state), dungeon?: Dungeon): Location | null {
+  mode = outdoorCombat(state), dungeon?: Dungeon): QuestStart | null {
   if (carriedStarter(state, quest, level) && from.zone != null) {
-    return { zone: from.zone, x: from.x ?? 50, y: from.y ?? 50 };
+    return { inBags: true, zone: from.zone, ...walkOrigin(from) };
   }
   if (quest.sourceItem && questStarterProblem(state.dataset, quest.id, quest.sourceItem, state.character, level, state.reputation)) return null;
   const starter = questStarterObjective(quest, state.bagItems, state.character);
@@ -2185,12 +2212,14 @@ function sourceWorkMinutes(state: PlannerState, questLevel: number, amount: numb
   return attempts * seconds / 60 + (location ? lootRespawnWaitMinutes(state, location, attempts, seconds, item, amount, 0, cast) : 0);
 }
 
-function pickupMinutes(state: PlannerState, quest: Quest, location: Location): number {
+function pickupMinutes(state: PlannerState, quest: Quest, location: QuestStart): number {
+  if (isBagPickup(location)) return 0.2;
   // A held starter is used at the player's location, which has no loot source.
   return 0.2 + (quest.sourceItem && location.source ? sourceWorkMinutes(state, quest.level, 1, location) : 0);
 }
 
-function starterMobXp(state: PlannerState, quest: Quest, location: Location): number {
+function starterMobXp(state: PlannerState, quest: Quest, location: QuestStart): number {
+  if (isBagPickup(location)) return 0;
   return quest.sourceItem && location.source === "npc"
     ? farmXp(state, combatNpcLevel(state.dataset, location.sourceId, quest.level), expectedAttempts(1, location)) : 0;
 }
@@ -2618,7 +2647,7 @@ function playReputationQuest(state: PlannerState, quest: Quest): ReputationQuest
   if (preserveQuestIntroductions(state, quest) && !availableReputationQuest(state, quest)) return null;
   const inLog = state.inLog.has(quest.id);
   const current = { zone: state.position.zone ?? quest.zone, x: state.position.x ?? 50, y: state.position.y ?? 50 };
-  const start = plannedQuestStart(state, quest, current) ?? (inLog ? current : null);
+  const start = plannedQuestStart(state, quest) ?? (inLog ? current : null);
   const end = start && deliveryLocation(state, quest.end, start);
   if (!start || !end) return null;
   const timed = quest.timeLimit != null && quest.timeLimit > 0;
@@ -2642,8 +2671,8 @@ function playReputationQuest(state: PlannerState, quest: Quest): ReputationQuest
     Object.assign(state, trial);
   }
   return {
-    quest, start: inLog ? current : start, end,
-    fixed: preserved || inLog || timed || Boolean(quest.activeParent || quest.pickupWhileActive || quest.availableAfterStarting || quest.unavailableAfter ||
+    quest, start: inLog ? current : isBagPickup(start) ? walkOrigin(start) ?? end : start, end,
+    fixed: preserved || inLog || isBagPickup(start) || timed || Boolean(quest.activeParent || quest.pickupWhileActive || quest.availableAfterStarting || quest.unavailableAfter ||
       quest.minRepGate || quest.maxRepGate || quest.repObjectives?.length ||
       quest.preAll.length || quest.preAny.length || quest.inGroup.length || quest.breadcrumb.length || state.index.exclusiveWith.has(quest.id)),
   };
@@ -2654,7 +2683,7 @@ function playLocatedReputationQuest(state: PlannerState, quest: Quest): boolean 
     && !state.prefs.excludedZones.includes(point.zone);
   const carried = state.inLog.has(quest.id);
   const start = plannedQuestStart(state, quest) ?? (carried ? state.position : null);
-  if ((!carried && !known(start)) || !known(deliveryLocation(state, quest.end, start))) return false;
+  if ((!carried && !isBagPickup(start) && !known(start)) || !known(deliveryLocation(state, quest.end, start))) return false;
   if (!state.ready.has(quest.id)) {
     let cursor = carried ? state.position : start!;
     const objectives = questWork(state, quest);
@@ -2977,8 +3006,9 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
   const missingItems = record.requiredItems.filter(item => (state.bagItems.get(item.id) ?? 0) < item.amount * count);
   if (!missingItems.length) return true;
   if (record.readyOnly || record.carriedAlternative || quest.timeLimit) return false;
-  if (!state.inLog.has(quest.id) && (quest.sourceItem || missingItems.some(item => item.id !== RUNECLOTH))) {
-    const start = quest.sourceItem ? plannedQuestStart(state, quest) : deliveryLocation(state, record.start);
+  const itemStarter = quest.sourceItem || carriedStarter(state, quest);
+  if (!state.inLog.has(quest.id) && (itemStarter || missingItems.some(item => item.id !== RUNECLOTH))) {
+    const start = itemStarter ? plannedQuestStart(state, quest) : deliveryLocation(state, record.start);
     if (!start) return false;
     moveTo(state, start);
     state.minutes += pickupMinutes(state, quest, start);
@@ -3733,7 +3763,7 @@ function addReputationPhase(state: PlannerState, optimizeQuestOrder: boolean, se
   return reordered;
 }
 
-function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: number; start: Location | null; end: Location | null; crossRegion: boolean } {
+function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: number; start: QuestStart | null; end: Location | null; crossRegion: boolean } {
   const alreadyAccepted = quest.instantTurnIn || state.inLog.has(quest.id);
   const current: Location = {
     zone: state.position.zone ?? quest.zone,
@@ -3944,11 +3974,11 @@ function buildCandidates(state: PlannerState): Candidate[] {
       if (quest.instantTurnIn || state.inLog.has(quest.id) || state.done.has(quest.id) || state.index.dungeonFor(quest) ||
         state.index.exclusiveWith.has(quest.id) || !isQuestAvailable(state, quest, true)) continue;
       const start = plannedQuestStart(state, quest, position);
-      if (!start || start.zone !== position.zone || !withinBatchRadius(state.dataset, here, start)) continue;
+      if (!start || start.zone !== position.zone || (!isBagPickup(start) && !withinBatchRadius(state.dataset, here, start))) continue;
       if (canWorkQuest(state, quest) || !canWorkQuest(state, quest, Math.min(target, quest.maxLevel ?? target)) ||
         !deliveryLocation(state, quest.end, start)) continue;
       const minutes = journeyMinutes(state, position, start) + pickupMinutes(state, quest, start);
-      candidates.push({ kind: "pickup", quest, score: TURNIN_AT_FEET_BONUS / minutes, xp: 0, minutes, start, end: start });
+      candidates.push({ kind: "pickup", quest, score: TURNIN_AT_FEET_BONUS / minutes, xp: 0, minutes, start, end: isBagPickup(start) ? walkOrigin(start) ?? null : start });
     }
   }
 
@@ -4073,7 +4103,7 @@ function buildCandidates(state: PlannerState): Candidate[] {
     if (!start) continue;
     const minutes = journeyMinutes(state, state.position, start) + pickupMinutes(state, quest, start);
     const score = (futureXp * 0.25) / Math.max(1, minutes);
-    candidates.push({ kind: "pickup", quest, dungeon, score, xp: 0, minutes, start, end: start });
+    candidates.push({ kind: "pickup", quest, dungeon, score, xp: 0, minutes, start, end: isBagPickup(start) ? walkOrigin(start) ?? null : start });
   }
 
   // Turn in completed quests and breadcrumbs when the route is in the turn-in
@@ -4522,7 +4552,7 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
   const acceptStops = batch
     .filter((quest) => !state.inLog.has(quest.id))
     .map((quest) => ({ quest, start: plannedQuestStart(state, quest) }))
-    .filter((item): item is { quest: Quest; start: Location } => item.start != null);
+    .filter((item): item is { quest: Quest; start: QuestStart } => item.start != null);
   while (acceptStops.length) {
     let bestIndex = 0;
     let bestMinutes = Infinity;
@@ -4540,8 +4570,8 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
       kind: "accept",
       ...pickupFields(state, item.quest, item.start),
       zone: safeZone(state.dataset, item.start.zone, item.quest.zone),
-      x: item.start.x ?? 50,
-      y: item.start.y ?? 50,
+      x: item.start.x,
+      y: item.start.y,
       questId: item.quest.id,
       questName: item.quest.name,
       group,
@@ -4830,7 +4860,7 @@ function objectiveNpcFields(objective: QuestObjective): Pick<GuideStep, "npcId" 
   return {};
 }
 
-function pickupFields(state: PlannerState, quest: Quest, location: Location, mode = outdoorCombat(state)) {
+function pickupFields(state: PlannerState, quest: Quest, location: QuestStart, mode = outdoorCombat(state)) {
   const held = carriedStarter(state, quest);
   if (held) {
     const item = state.dataset.items[held]?.name ?? quest.name;
@@ -5064,8 +5094,8 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
       kind: "accept",
       ...pickupFields(state, quest, start),
       zone: startZone,
-      x: start?.x ?? 50,
-      y: start?.y ?? 50,
+      x: start.x,
+      y: start.y,
       questId: quest.id,
       questName: quest.name,
       optional: isProfessionQuest(quest),
@@ -5104,7 +5134,7 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
 
 interface DungeonStop {
   quest: Quest;
-  location: Location;
+  location: QuestStart;
   inside: boolean;
   contact?: Dungeon;
 }
@@ -5299,14 +5329,16 @@ function addReputationDungeon(state: PlannerState, faction: number, exactStops: 
   return true;
 }
 
-function isInsideDungeon(dungeon: Dungeon, location: Location | null, ref: EntityRef | null): boolean {
+function isInsideDungeon(dungeon: Dungeon, location: QuestStart | null, ref: EntityRef | null): boolean {
+  if (location && isBagPickup(location)) return false;
   if (location?.area != null) return dungeon.areas.includes(location.area);
   if (location && location.zone !== dungeon.entrance.zone && dungeon.areas.includes(location.zone)) return true;
   return ref?.area != null && dungeon.areas.includes(ref.area);
 }
 
-function canReachDungeonContact(state: PlannerState, dungeon: Dungeon, location: Location | null): boolean {
+function canReachDungeonContact(state: PlannerState, dungeon: Dungeon, location: QuestStart | null): boolean {
   if (!location) return false;
+  if (isBagPickup(location)) return true;
   const contact = state.index.dungeonAt(location);
   if (!contact || contact.id === dungeon.id) return true;
   const { zone, x, y } = contact.entrance;
@@ -5314,7 +5346,9 @@ function canReachDungeonContact(state: PlannerState, dungeon: Dungeon, location:
     !!zone && x != null && y != null && !state.prefs.excludedZones.includes(zone);
 }
 
-function dungeonStop(state: PlannerState, dungeon: Dungeon, quest: Quest, location: Location, ref: EntityRef | null): DungeonStop {
+type PhysicalDungeonStop = DungeonStop & { location: Location };
+
+function dungeonStop(state: PlannerState, dungeon: Dungeon, quest: Quest, location: Location, ref: EntityRef | null): PhysicalDungeonStop {
   const inside = isInsideDungeon(dungeon, location, ref);
   const contact = !inside ? state.index.dungeonAt(location) : undefined;
   if (contact) {
@@ -5330,14 +5364,14 @@ function dungeonAcceptStops(state: PlannerState, dungeon: Dungeon, quests: Quest
     if (quest.instantTurnIn || state.inLog.has(quest.id) || state.ready.has(quest.id)) continue;
     const start = plannedQuestStart(state, quest, state.position, state.level, "dungeon", dungeon);
     if (!start) continue;
-    stops.push(carriedStarter(state, quest) ? { quest, location: start, inside: false }
+    stops.push(isBagPickup(start) ? { quest, location: start, inside: false }
       : dungeonStop(state, dungeon, quest, start, quest.start));
   }
   return stops;
 }
 
-function dungeonTurnInStops(state: PlannerState, dungeon: Dungeon, quests: Quest[]): DungeonStop[] {
-  const stops: DungeonStop[] = [];
+function dungeonTurnInStops(state: PlannerState, dungeon: Dungeon, quests: Quest[]): PhysicalDungeonStop[] {
+  const stops: PhysicalDungeonStop[] = [];
   for (const quest of quests) {
     const end = deliveryLocation(state, quest.end);
     if (!end) continue;
@@ -5438,9 +5472,9 @@ function eligibleDungeonDeliveries(state: PlannerState, dungeon: Dungeon, quests
 }
 
 /** Visit the closest giver or turn-in next, so a dungeon card does not zig-zag. */
-function nearestStops(state: PlannerState, stops: DungeonStop[], from: Point): DungeonStop[] {
-  const remaining = [...stops];
-  const ordered: DungeonStop[] = [];
+function nearestStops<T extends DungeonStop>(state: PlannerState, stops: T[], from: Point): T[] {
+  const remaining = stops.filter(stop => !isBagPickup(stop.location));
+  const ordered = stops.filter(stop => isBagPickup(stop.location));
   let cursor: Point = from;
   while (remaining.length) {
     let bestIndex = 0;
@@ -5463,6 +5497,11 @@ function nearestStops(state: PlannerState, stops: DungeonStop[], from: Point): D
  * movement costs, including directed transit, and a fixed destination. */
 function shortestDungeonStops(state: PlannerState, original: DungeonStop[], destination: Location): DungeonStop[] {
   if (original.length < 2) return original;
+  const carried = original.filter(stop => isBagPickup(stop.location));
+  if (carried.length) {
+    const contacts = original.filter(stop => !isBagPickup(stop.location));
+    return [...carried, ...shortestDungeonStops(state, contacts, destination)];
+  }
   const groups: DungeonStop[][] = [];
   const byPosition = new Map<string, number>();
   const originalOrder: number[] = [];
@@ -5539,7 +5578,7 @@ function estimateDungeonRoute(
   state: PlannerState,
   dungeon: Dungeon,
   quests: Quest[],
-): { xp: number; minutes: number; start: Location | null; end: Location | null } {
+): { xp: number; minutes: number; start: QuestStart | null; end: Location | null } {
   const entrance = dungeonRunEntrance(state, dungeon, quests);
   const lead = dungeonIntroduction(state, dungeon, quests);
   if (lead) {
@@ -5551,7 +5590,7 @@ function estimateDungeonRoute(
   }
   let cursor: Point = state.position;
   let minutes = 0;
-  let start: Location | null = null;
+  let start: QuestStart | null = null;
   let end: Location | null = null;
 
   const accepts = dungeonAcceptStops(state, dungeon, quests);
@@ -5619,8 +5658,8 @@ function addPickup(state: PlannerState, quest: Quest, dungeon?: Dungeon, work?: 
     ...pickup,
     detail,
     zone: safeZone(state.dataset, start.zone, quest.zone),
-    x: start.x ?? 50,
-    y: start.y ?? 50,
+    x: start.x,
+    y: start.y,
     questId: quest.id,
     questName: quest.name,
   });
@@ -5770,8 +5809,8 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       ...fields,
       detail: stop.contact ? `Inside ${stop.contact.name} · For ${dungeon.name} · ${fields.detail}` : `For ${dungeon.name} · ${fields.detail}`,
       zone: safeZone(state.dataset, stop.location.zone, stop.quest.zone),
-      x: stop.location.x ?? 50,
-      y: stop.location.y ?? 50,
+      x: stop.location.x,
+      y: stop.location.y,
       questId: stop.quest.id,
       questName: stop.quest.name,
     });

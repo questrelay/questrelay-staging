@@ -1,7 +1,7 @@
 import { mapLegs } from "./mapWalks";
 import { addonFarmInfo } from "./addonFarms";
 import { terrainWorldPoint } from "./terrain";
-import type { Dataset, Guide, Location } from "./types";
+import type { Dataset, Guide, GuideStep, Location } from "./types";
 
 const MAX_WALK_POINTS = 2048;
 const COORDINATE_SCALE = 100_000;
@@ -53,11 +53,19 @@ function packWalk(path: Location[] | undefined, dataset: Dataset): string | unde
   if (points.length >= 2) return `${frame.id}:${points.map(([x, y]) => `${x},${y}`).join(";")}`;
 }
 
+function transportLanding(dataset: Dataset, landing: NonNullable<GuideStep["arrival"]>) {
+  const mapID = dataset.zoneById.get(landing.zone)?.map?.id;
+  // A legacy terrain-only map can still provide the onward walk without an in-game arrival pin.
+  if (landing.mapID == null || landing.mapID === mapID) return { ...landing, mapID };
+}
+
 async function prepareGuide(guide: Guide, dataset: Dataset): Promise<Guide> {
   const terrain = dataset.terrain;
-  if (!terrain && !guide.steps.some(step => step.reputationTarget && (step.killTarget || step.killTargets || step.killGroups))) return guide;
+  if (!terrain && !guide.steps.some(step => (step.kind === "transport" && step.arrival) ||
+    (step.reputationTarget && (step.killTarget || step.killTargets || step.killGroups)))) return guide;
   // Only keep geometry that belongs to this itinerary and terrain revision.
   const steps: Guide["steps"] = guide.steps.map(step => ({ ...step, farmInfo: addonFarmInfo(step, guide, dataset) ?? step.farmInfo,
+    ...(step.kind === "transport" && step.arrival && { arrival: transportLanding(dataset, step.arrival) }),
     ...(terrain ? { walkPath: undefined, arrivalPath: undefined } : {}) }));
   if (!terrain) return { ...guide, steps };
   let remaining = MAX_GUIDE_PATH_BYTES;

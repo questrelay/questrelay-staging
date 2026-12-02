@@ -89,11 +89,27 @@ local function reachedHearthDestination(self, step)
     or (GetMinimapZoneText and GetMinimapZoneText() == place)
 end
 
+local function atPassengerLanding(self, step)
+  local landing = step.arrival
+  if not self:IsValidTransportLanding(landing) or (UnitOnTaxi and UnitOnTaxi("player"))
+    or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) or (IsInInstance and IsInInstance()) then return false end
+  local near, distance = self:IsNear(landing, 40)
+  if not near then return false end
+  -- A world-map position cannot distinguish the two floors of a Mesa Elevator.
+  if self:IsLiftConnection(step) then return false end
+  -- Nearby piers can share the arrival radius. Wait until the player is clearly closer to the destination.
+  local departure = self:DistanceTo(step)
+  return not departure or departure > 40 or (distance < departure / 2 and departure - distance > 8)
+end
+
 function QuestRelay:CheckTravel()
   if self:IsBrowsing() then return end
   local step = self:CurrentStep()
   if not step then return end
-  if step.kind == "travel" or step.kind == "transport" then
+  if step.kind == "transport" then
+    -- The step pin is the departure. Older imports without a landing stay manual.
+    if atPassengerLanding(self, step) then self:MarkDone(step.id, true) end
+  elseif step.kind == "travel" then
     local near = self:IsNear(step, 40)
     if near then self:MarkDone(step.id, true) end
   elseif step.kind == "hearth" then

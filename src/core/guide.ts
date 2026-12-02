@@ -16,7 +16,7 @@ import type {
   CurrentStanding,
   StepKind,
 } from "./types";
-import { dungeonForArea, questXpFactor, xpForLevel } from "./data";
+import { profileMapPosition, questXpFactor, xpForLevel } from "./data";
 import { normalizeFlightKnowledge } from "./flightRoutes";
 import { normalizeProfessions } from "./professions";
 import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady, questObjectiveProgress } from "./questInventory";
@@ -416,10 +416,6 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
   const race = dataset.meta.races.some((r) => r.id === profile.race) ? profile.race! : 1;
   const cls = dataset.meta.classes.some((c) => c.id === profile.class) ? profile.class! : 1;
   const level = Math.max(1, Math.min(60, Math.round(profile.level ?? 1)));
-  const zone =
-    profile.zone != null && (dataset.zoneById.has(profile.zone) || dungeonForArea(dataset, profile.zone))
-      ? profile.zone
-      : dataset.zones.find((z) => z.name.toLowerCase() === String(profile.zoneName ?? "").toLowerCase())?.id;
   return {
     name: profile.name?.trim() || "Imported character",
     realm: profile.realm,
@@ -429,10 +425,8 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     xp: Math.max(0, Math.round(profile.xp ?? 0)),
     xpMax: profile.xpMax,
     rested: profile.rested,
-    zone,
-    zoneName: profile.zoneName,
-    x: profile.x,
-    y: profile.y,
+    ...profileMapPosition(dataset, profile),
+    zoneName: typeof profile.zoneName === "string" ? profile.zoneName : undefined,
     hearth: profile.hearth?.trim() || undefined,
     moneyCopper: Number.isSafeInteger(profile.moneyCopper) && profile.moneyCopper! >= 0 ? profile.moneyCopper : undefined,
     hearthCooldownSeconds: typeof profile.hearthCooldownSeconds === "number" && Number.isFinite(profile.hearthCooldownSeconds)

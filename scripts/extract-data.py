@@ -40,6 +40,7 @@ import reviewed_local_loot
 import forever_quest_requirements as reviewed
 import reviewed_events
 import reviewed_contact_approaches
+import passenger_transit
 import reviewed_regional_contacts
 import reviewed_focus_items
 import reviewed_interactions
@@ -562,6 +563,26 @@ def add_cartel_deliveries(records, quest_by_id, pulls):
         })
 
 
+def instance_area_ids(con, dungeons):
+    """Match GetInstanceInfo's physical map ID to an area accepted by the planner."""
+    names = {area: d["name"] for d in dungeons for area in d["areas"]}
+    areas = defaultdict(set)
+    for area, world in con.execute("SELECT ID, ContinentID FROM client_areatable"):
+        if area in names:
+            areas[world].add(area)
+    result = {}
+    for world, area, kind, name in con.execute("SELECT ID, AreaTableID, InstanceType, MapName_lang FROM client_map ORDER BY ID"):
+        if kind not in (1, 2):
+            # The Deeprun Tram is its own world map but is classified as outdoor.
+            if area not in areas[world] or names[area] != name:
+                continue
+        if area in names:
+            result[world] = area
+        elif len(areas[world]) == 1:
+            result[world] = next(iter(areas[world]))
+    return result
+
+
 def dungeon_contact_data(con, dungeons, quests, items, maps_dir, quest_relations):
     """Preserve quest roles separately from routing fallbacks and entrance coordinates."""
     ids = {qid for d in dungeons if d.get("instanceType") == 1 for qid in d["quests"]}
@@ -679,7 +700,7 @@ def dungeon_contact_data(con, dungeons, quests, items, maps_dir, quest_relations
         name = area_names.get(area)
         if name and name not in previews and (maps_dir / f"{map_id}.webp").is_file():
             previews[name] = {"map": map_id, "floor": floor}
-    return {"relations": relations, "entities": entities, "previews": previews}
+    return {"relations": relations, "entities": entities, "previews": previews, "instanceAreas": instance_area_ids(con, dungeons)}
 
 
 def main() -> None:
@@ -699,6 +720,7 @@ def main() -> None:
     subprocess.run(["node", str(HERE / "terrain.mjs"), str(db_path), str(out / "terrain.bin")], check=True)
     maps = load_maps(con, maps_dir)
     map_by_area = {m["area"]: m for m in maps if m["area"] and m["kind"] == 3}
+    tram = passenger_transit.tram_points(con, map_by_area)
     continent_maps = {m["id"]: m for m in maps if m["kind"] == 2}
     world_map = next((m for m in maps if m["kind"] == 1), None)
 
@@ -1353,6 +1375,15 @@ def main() -> None:
 
     for r in quest_rows:
         qid = int(r["id"])
+        if qid == 95986:
+            # Watcher Cornelius offers and receives the Alliance hunt. The old
+            # upstream row lacks both contacts. EG Link records both interactions,
+            # the supplied whistle and the quest reward. The Alliance race mask
+            # matches the two preceding quests offered to the same character.
+            # https://efficient.games/wowf/quests/id95986
+            r = {**r, "zone_or_sort": 16591, "min_level": 36, "races_mask": 4294967373, "xp": 3300,
+                 "source_item_id": 271779, "reputation_reward": "[[2826,150]]"}
+            relations[qid]["start"] = relations[qid]["end"] = [("npc", 259352)]
         if r["name"] is None or not str(r["name"]).strip():
             continue
         raw_zone = r["zone_or_sort"]
@@ -1707,6 +1738,7 @@ def main() -> None:
         reviewed_quest_starters.apply(q, choose_entity, instance_entrances)
         forever_client_starters.apply(q, r["source_item_id"], start_refs, item_names)
         reviewed_contact_approaches.apply_quest(q)
+        passenger_transit.apply_tram_quest(q, tram)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
         salve_tool(q)
@@ -1844,29 +1876,7 @@ def main() -> None:
 
     flight_links = taxi_links(con, flight_ids)
 
-    # Boats, zeppelins and the tram. The client's taxi table only holds the animation
-    # paths for these, so the passenger routes are listed here, between the flight
-    # masters at each end.
-    def nodes_named(label: str):
-        return [p for p in flight_points if p["factionMask"] and
-                p["name"].split(",")[0].strip().lower() == label.lower()]
-
     transports = []
-    for a, b, minutes, kind in (
-        ("Booty Bay", "Ratchet", 4, "boat"),
-        ("Menethil Harbor", "Theramore", 4, "boat"),
-        ("Auberdine", "Menethil Harbor", 4, "boat"),
-        ("Auberdine", "Rut'theran Village", 3, "boat"),
-        ("Orgrimmar", "Undercity", 4, "zeppelin"),
-        ("Orgrimmar", "Grom'gol", 4, "zeppelin"),
-        ("Ironforge", "Stormwind", 2, "tram"),
-    ):
-        for start in nodes_named(a):
-            for end in nodes_named(b):
-                if start["factionMask"] & end["factionMask"]:
-                    frm, to = start["id"], end["id"]
-                    transports.append({"from": frm, "to": to, "minutes": minutes, "kind": kind})
-                    transports.append({"from": to, "to": frm, "minutes": minutes, "kind": kind})
 
     # The village lies below Teldrassil. The two client area triggers are the
     # paired village/city portal in Factoruide's overrides/travel.toml. Keep
@@ -1913,6 +1923,7 @@ def main() -> None:
         if 22 in flight_ids:
             connect_stations(-top, 22, "walk")
 
+    passenger_transit.add_passenger_routes(con, map_by_area, flight_points, transports, tram)
     reviewed_contact_approaches.add_mazthoril_runes(flight_points, connect_stations)
     flight = {"points": flight_points, "links": flight_links, "transports": transports}
 

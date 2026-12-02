@@ -524,7 +524,7 @@ function QuestRelay:EquippedTrinkets() return equippedItems(13, 14) end
 function QuestRelay:EquippedGear() return equippedItems(1, 19) end
 
 function QuestRelay:BuildProfile()
-  local zoneName, x, y = self:PlayerPos()
+  local zoneName, x, y, zone = self:PlayerPos()
   local level = UnitLevel("player") or 1
   local xp = UnitXP and UnitXP("player") or 0
   local xpMax = UnitXPMax and UnitXPMax("player") or 0
@@ -549,7 +549,7 @@ function QuestRelay:BuildProfile()
     moneyCopper = GetMoney and GetMoney() or nil,
     hearthCooldownSeconds = self:HearthCooldownSeconds(),
     flightPoints = self:FlightKnowledge(),
-    zone = nil,
+    zone = zone,
     x = x,
     y = y,
     questsDone = self:CompletedQuestIds(),
@@ -583,9 +583,8 @@ function QuestRelay:ProfileJSON()
   parts[#parts + 1] = '"xp":' .. tostring(profile.xp or 0) .. ","
   parts[#parts + 1] = '"xpMax":' .. tostring(profile.xpMax or 0) .. ","
   parts[#parts + 1] = '"rested":' .. tostring(profile.rested or 0) .. ","
-  parts[#parts + 1] = '"zone":null,"zoneName":' .. jsonString(profile.zoneName) .. ","
-  -- Unknown position stays null so the app can start from the zone centre instead of
-  -- the map corner.
+  parts[#parts + 1] = '"zone":' .. (profile.zone or "null") .. ',"zoneName":' .. jsonString(profile.zoneName) .. ","
+  -- Unknown positions and instance floors have no outdoor map coordinates.
   parts[#parts + 1] = '"x":' .. (profile.x and string.format("%.2f", profile.x) or "null") .. ","
   parts[#parts + 1] = '"y":' .. (profile.y and string.format("%.2f", profile.y) or "null") .. ","
   parts[#parts + 1] = '"hearth":' .. jsonString(profile.hearth) .. ","

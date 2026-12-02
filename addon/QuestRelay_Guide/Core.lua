@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.29"
+QuestRelay.VERSION = "0.0.30"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -267,6 +267,7 @@ local function inheritRouteData(imported, written)
   for index, step in ipairs(a) do
     if not hasWalks then step.walkPath, step.arrivalPath = b[index].walkPath, b[index].arrivalPath end
     step.farmInfo = step.farmInfo or b[index].farmInfo
+    if step.kind == "transport" then step.arrival = step.arrival or b[index].arrival end
     if step.kind == "dungeon" then step.rewards = step.rewards or b[index].rewards end
   end
   comparisons[written] = true
@@ -487,6 +488,12 @@ end
 function QuestRelay:IsBrowsing()
   local state = self:State()
   return state and state.browsing == true or false
+end
+
+-- Older guides could attach coordinates to this inventory instruction.
+function QuestRelay:IsBagPickupStep(step)
+  return step and step.kind == "accept" and (tonumber(step.item) or 0) > 0
+    and step.detail and step.detail:find(" in your bags to accept the quest", 1, true) ~= nil
 end
 
 -- Projected XP can differ from live XP. Only a known combat floor pauses guidance.
@@ -969,12 +976,34 @@ function QuestRelay:PlayerPos()
   local zoneName = (realZone and realZone ~= "" and realZone)
     or (GetZoneText and GetZoneText())
     or "Unknown"
-  local x, y
+  if GetInstanceInfo and self.InstanceAreas then
+    local ok, _, _, _, _, _, _, _, world = pcall(GetInstanceInfo)
+    local area = ok and world and self.InstanceAreas[world]
+    if area then return zoneName, nil, nil, area end
+  end
+  if IsInInstance and IsInInstance() then return zoneName, nil, nil end
+  local x, y, area
   local function usable(px, py)
-    return px and py and (px ~= 0 or py ~= 0)
+    return type(px) == "number" and type(py) == "number" and px >= 0 and px <= 1
+      and py >= 0 and py <= 1 and (px ~= 0 or py ~= 0)
   end
   if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
     local map = C_Map.GetBestMapForUnit("player")
+    -- A city or cave can have its own coordinate grid. Ask for the player's
+    -- position on the exact outdoor map whose area ID the planner will receive.
+    if map and self.ZoneMaps then
+      local candidate = map
+      for _ = 1, 8 do
+        for id, uiMap in pairs(self.ZoneMaps) do
+          if uiMap == candidate then area, map = id, uiMap; break end
+        end
+        if area then break end
+        local info = C_Map.GetMapInfo and C_Map.GetMapInfo(candidate)
+        candidate = info and info.parentMapID
+        if not candidate or candidate == 0 then break end
+      end
+      if not area then return zoneName, nil, nil end
+    end
     if map then
       local ok, pos = pcall(C_Map.GetPlayerMapPosition, map, "player")
       if ok and pos then
@@ -988,16 +1017,15 @@ function QuestRelay:PlayerPos()
       end
     end
   end
-  if not x and GetPlayerMapPosition then
+  if not x and not area and GetPlayerMapPosition and not (WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()) then
     local ok, px, py = pcall(GetPlayerMapPosition, "player")
     if ok and usable(px, py) then x, y = px, py end
   end
-  -- 0,0 is the map corner, not a real position: report "unknown" so callers can fall
-  -- back to the zone centre.
+  -- 0,0 is the API's missing-position sentinel.
   if not x or not y then
-    return zoneName, nil, nil
+    return zoneName, nil, nil, area
   end
-  return zoneName, x * 100, y * 100
+  return zoneName, x * 100, y * 100, area
 end
 
 -- The quest log through the API this client actually populates. Forever and retail
@@ -1356,7 +1384,6 @@ end
 function QuestRelay:MapIndex()
   if self.mapIndex then return self.mapIndex end
   local index = {}
-  self.mapIndex = index
   if not (C_Map and C_Map.GetMapChildrenInfo and C_Map.GetMapInfo) then return index end
   local seen = {}
   local function add(mapID)
@@ -1380,12 +1407,14 @@ function QuestRelay:MapIndex()
     local info = C_Map.GetMapInfo(map)
     map = info and info.parentMapID
   end
+  if next(index) then self.mapIndex = index end
   return index
 end
 
-function QuestRelay:MapForZone(zoneName)
-  if not zoneName then return nil end
-  return self:MapIndex()[zoneName]
+function QuestRelay:MapForZone(zoneName, area)
+  local map = area and self.ZoneMaps and self.ZoneMaps[area]
+  if map and (not C_Map or not C_Map.GetMapInfo or C_Map.GetMapInfo(map)) then return map end
+  return (zoneName and self:MapIndex()[zoneName]) or map
 end
 
 -- A map point (0-1) as continent-wide world coordinates: continent, north, west (yards).
@@ -1420,6 +1449,21 @@ end
 function QuestRelay:IsNear(step, yards)
   local distance = self:DistanceTo(step)
   return distance ~= nil and distance <= (yards or 35), distance
+end
+
+function QuestRelay:IsValidTransportLanding(p)
+  return type(p) == "table" and self.ZoneMaps and self.ZoneMaps[p.zone] ~= nil and self.ZoneMaps[p.zone] == p.mapID
+    and type(p.x) == "number" and p.x >= 0 and p.x <= 100 and type(p.y) == "number" and p.y >= 0 and p.y <= 100
+end
+
+function QuestRelay:IsLiftConnection(step)
+  local p = step.kind == "transport" and step.arrival
+  if type(p) ~= "table" then return false end
+  for _, lift in ipairs(self.LiftConnections or {}) do
+    if step.zone == lift[1] and step.x == lift[2] and step.y == lift[3]
+      and p.zone == lift[4] and p.x == lift[5] and p.y == lift[6] then return true end
+  end
+  return false
 end
 
 function QuestRelay:Print(message)
@@ -1472,7 +1516,7 @@ function QuestRelay:PrintDebug()
   if step then
     self:Print("step = " .. safe(self:DisplayStepTitle(step)) .. "  zone = " .. safe(step.zoneName)
       .. "  x,y = " .. safe(step.x) .. ", " .. safe(step.y))
-    self:Print("step zone map = " .. safe(self:MapForZone(step.zoneName)))
+    self:Print("step zone map = " .. safe(self:MapForZone(step.zoneName, step.zone)))
     local pc, pn, pw = self:PlayerWorldPos()
     self:Print("player world = " .. safe(pc) .. "  north " .. safe(pn) .. "  west " .. safe(pw))
     local turn, distance, bearing = self:BearingTo(step)

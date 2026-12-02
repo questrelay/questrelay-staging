@@ -37,6 +37,9 @@ SCRIPTED_NPCS = {
     # Release the friendly imprisoned Frijidar to start the encounter.
     # https://www.wowhead.com/forever/npc=226982/frijidar#quotes
     226982,
+    # Forever: Ombassa is called with the whistle, Kuramaa emerges from the
+    # stump and the Ravaging Tempest is the final steam-pool wave.
+    263315, 268605, 216474,
 }
 
 # (quest, item): (NPC after activation, trigger object if mapped, player action).
@@ -83,6 +86,46 @@ ISSUED_TOOLS = {611: 4027, 656: 4472, 881: 10327, 2937: 9323, 3628: 10757,
 
 def apply(quest, row, spawns):
     qid = quest["id"]
+    # Both Riverglades hunters make the call from the beak the player
+    # brings after identifying the Picked Carcass. ForeverDB recorded the
+    # consecutive offers at Cornelius and Neza.
+    # https://foreverdb.net/quest/95986-king-of-the-wild-plains
+    previous = {95984: 95983, 95986: 95984, 96104: 96103, 96105: 96104}.get(qid)
+    if previous and previous not in quest["preAll"]:
+        quest["preAll"].append(previous)
+    if qid in (79366, 96135, 95986, 96105):
+        if qid in (95986, 96105):
+            npc, tool, loot = 263315, 271779, 281052
+            # Recorded whistle cast, distinct from the position of the looted corpse.
+            # https://efficient.games/wowf/quests/id95986
+            pin = {"zone": 16591, "area": 16591, "x": 59.6, "y": 53.4}
+            title = "Use the Tallstrider Call and take Ombassa's hide"
+            instruction = "Blow the call on top of the lions' hill in Riverglades, defeat Ombassa and take its hide."
+        else:
+            npc, tool, loot = 216474, 268582, 212792
+            # Horde and Alliance versions use the same rune and final elemental.
+            # https://efficient.games/wowf/quests/id79366 (item-use coordinates)
+            # https://www.wowhead.com/forever/quest=79366/heed-my-call#comments
+            pin = {"zone": 400, "area": 400, "x": 36.6, "y": 39.0}
+            title = "Use the Corrupted Totems and collect the Eye of the Tempest"
+            instruction = "Activate the blue rune at the steam pools with the totems. Defeat the elemental waves, then loot the Ravaging Tempest."
+        if row["source_item_id"] != tool:
+            raise ValueError(f"Quest {qid} no longer supplies the expected summoning tool")
+        objective = next(o for o in quest["objectives"] if o["target"] == loot)
+        objective.update(requiredTool=tool, itemAction=title, instruction=instruction,
+                         locations=[{**pin, "source": "fight", "sourceId": npc}])
+        quest["itemOnAccept"] = tool
+    if qid == 97245:
+        # The quest text and extra_objectives both identify Kuramaa's Stump.
+        objective = next(o for o in quest["objectives"] if o["target"] == 277269)
+        objective.update(itemAction="Knock on Kuramaa's Stump and recover the mask",
+                         instruction="Knock on the stump near the highlands Anchor Pylon. Fight Kuramaa with fire and take the mask.",
+                         locations=[{**p, "source": "fight", "sourceId": 268605} for p in spawns["object", 660848]])
+    if qid == 94897:
+        objective = next(o for o in quest["objectives"] if o["target"] == 266434)
+        objective.update(itemAction="Retrieve the heirloom from Resaan's body",
+                         instruction="Find Resaan's body in the Ruins of Ban'aethal and choose Retrieve the heirloom.",
+                         locations=[{**p, "source": "interact", "sourceId": 259013} for p in spawns["npc", 259013]])
     for o in quest["objectives"]:
         for token, (members, stones, gear, stone, attire) in zip((20513, 20514, 20515), COUNCIL, strict=True):
             named = o["type"] == "creature" and o["target"] in CALLING_ITEMS and o["target"] in members

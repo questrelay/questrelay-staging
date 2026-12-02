@@ -526,7 +526,7 @@ export type FlightTransport = {
   from: number;
   to: number;
   minutes: number;
-  kind: "boat" | "zeppelin" | "tram" | "portal" | "lift";
+  kind: "boat" | "zeppelin" | "skycutter" | "tram" | "portal" | "lift";
 } | { from: number; to: number; kind: "walk" };
 
 export interface FlightData {
@@ -726,7 +726,7 @@ export interface GuideStep {
   walkPath?: string;
   arrivalPath?: string;
   /** Where a flight/transport leg lands. Its map pin still marks the boarding point. */
-  arrival?: Location;
+  arrival?: Location & { mapID?: number };
   /** Final stop (including the walk from the last landing) on a journey's last card. */
   journeyDestination?: Location;
   /** Neither the outdoor terrain nor the available transit network connects this leg. */

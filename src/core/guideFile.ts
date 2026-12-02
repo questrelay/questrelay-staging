@@ -1,5 +1,7 @@
 import type { CharacterProfile, Guide, GuideStep } from "./types";
+import { isCarriedQuestPickup } from "./questInventory";
 import savedSites from "./savedLootWaypoints.json";
+import { repairSavedPassengerStops } from "./savedPassengerStops";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -71,6 +73,22 @@ function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
   return repaired ?? steps;
 }
 
+/** Old planners filled a missing coordinate with 50 when using an item from bags. */
+function repairInitialBagPickups(steps: GuideStep[], profile: CharacterProfile): GuideStep[] {
+  if (profile.zone == null || (profile.x != null && profile.y != null)) return steps;
+  const atPlaceholder = (position?: { zone?: number; x?: number; y?: number }) =>
+    position?.zone === profile.zone && position?.x === (profile.x ?? 50) && position?.y === (profile.y ?? 50);
+  let count = 0;
+  while (count < steps.length && isCarriedQuestPickup(steps[count]) && atPlaceholder(steps[count])) count++;
+  if (!count) return steps;
+  const repaired = steps.slice();
+  for (let i = 0; i < count; i++) repaired[i] = { ...steps[i], x: undefined, y: undefined, z: undefined,
+    travelMinutes: undefined, walkFrom: undefined, walkPath: undefined };
+  const next = steps[count];
+  if (next && atPlaceholder(next.walkFrom)) repaired[count] = { ...next, walkFrom: undefined, walkPath: undefined };
+  return repaired;
+}
+
 /** Version-one exports used the product name as their format tag. Identify older files by
  * the Forever guide schema and, for a library or backup, its own matching namespace. */
 export function readGuideFile(value: unknown, expectedFormat?: string): Guide | null {
@@ -91,6 +109,7 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
       && typeof step.id === "string" && typeof step.kind === "string" && typeof step.title === "string"
       && Number.isInteger(step.zone) && typeof step.zoneName === "string")) return null;
   const guide = { ...value, format: "questrelay" } as Guide;
-  guide.steps = repairLootWaypoints(guide.steps);
+  guide.steps = repairInitialBagPickups(repairLootWaypoints(guide.steps), guide.character);
+  guide.steps = repairSavedPassengerStops(guide.steps);
   return guide;
 }

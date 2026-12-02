@@ -26,6 +26,7 @@ CONTRADICTED_MOBS = {
     277917: {216854},  # Freewind Post Wyvern, outside Stonetalon
     254378: {251247},  # manticores are not shrieklings
     264693: {250287, 259433},  # Tarnished instead of Scarlet Crusaders
+    266434: {259013},  # Resaan is a friendly corpse with a "Retrieve the heirloom" dialogue option.
 }
 
 

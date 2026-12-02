@@ -160,7 +160,7 @@ local function targets(self,step,path,b,pn,pw,instance)
     end
   else
     local x,y = tonumber(step.x),tonumber(step.y)
-    local map = self:MapForZone(step.zoneName)
+    local map = self:MapForZone(step.zoneName, step.zone)
     if not x or not y or x<0 or y<0 or x>100 or y>100 or not map then
       return nil,"This objective has no known outdoor position."
     end
@@ -191,6 +191,7 @@ function QuestRelay:RejoinRoute()
   self.rejoinJob = nil
   local step = self:CurrentStep()
   if not step then return fail("Select an active guide step first.") end
+  if self:IsBagPickupStep(step) then return fail(step.detail) end
   local level = self:CombatLevelWait(step)
   if level then return fail("Reach level "..level.." before travelling to this combat objective.") end
   if IsInInstance and IsInInstance() then return fail("Step outside the instance, then select Rejoin route.") end

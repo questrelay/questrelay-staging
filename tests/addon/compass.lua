@@ -32,6 +32,18 @@ check(QuestRelay.CompassArrow.shown and math.abs(QuestRelay.CompassArrow.rotatio
 check(QuestRelay.CompassMain.text == fly.title and contains(QuestRelay.CompassSub.text, "Kargath") and contains(QuestRelay.CompassContext.text, "Board in Badlands"), "flight destination and boarding point")
 check(QuestRelay.CompassCount.text == "Step 1 / 1", "step count")
 do
+  local bag = {id="claw",kind="accept",item=16305,zoneName="Badlands",x=5,y=10,
+    detail="For a dungeon · Use Sharptalon's Claw in your bags to accept the quest"}
+  QuestRelay:UpdateCompassBearing(bag)
+  check(QuestRelay.CompassDistance.text == "Use item" and QuestRelay.CompassDirection.text == "In your bags",
+    "legacy bag steps should tell the player to use the item here")
+  check(not QuestRelay.CompassArrow:IsShown() and not QuestRelay:StepPositionOnMap(bag,3),
+    "bag actions have no compass arrow or destination pin")
+  bag.detail = "Loot Sharptalon's Claw from Sharptalon to accept the quest"
+  check(QuestRelay:StepPositionOnMap(bag,3) == .05, "the same item's physical source should keep its pin")
+  QuestRelay:RefreshCompass()
+end
+do
   local original = QuestRelay.WorldPos
   local path = {{mapID=1415, x=.20, y=.50}, {mapID=1415, x=.21, y=.50}}
   function QuestRelay:WalkingTarget() return path[1], 1, path, nil, "approach" end

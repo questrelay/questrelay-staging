@@ -144,6 +144,7 @@ function QuestRelay:RefreshWorldWalk(canvas, map, width, height, scale)
   -- Panning moves the canvas parent without requiring a new projection.
   for offset = 0, 2 do
     local step = steps[world.start + offset]
+    if step and self:IsBagPickupStep(step) then step = nil end
     if step and offset > 0 and self:IsDone(step.id) then step = nil end
     local index = offset * 2 + 1
     local approach, arrival = step and step.walkPath, step and step.arrivalPath

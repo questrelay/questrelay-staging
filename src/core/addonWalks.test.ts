@@ -14,6 +14,26 @@ const guide = (steps: GuideStep[]): Guide => ({
   summary: { startLevel: 1, targetLevel: 60 }, steps,
 } as Guide);
 
+it("exports a transport landing when neither shore has a walking path", async () => {
+  const landing = at(63.55, 38.65, 3);
+  const saved = guide([step("boat", { kind: "transport", arrival: landing })]);
+  const dataset = { zoneById: new Map([[3, { map: { id: 1437 } }]]) } as Dataset;
+  const [prepared] = await prepareAddonGuides([saved], dataset);
+  const arrival = { ...landing, mapID: 1437 };
+  const imported = decodeGuide(encodeGuide(prepared)).steps[0];
+  expect(imported.arrival).toEqual(arrival);
+  expect(imported).toMatchObject(at(30, 40));
+  expect(imported.arrivalPath).toBeUndefined();
+  expect(guideToLua([prepared], "route")).toContain("arrival={zone=3,mapID=1437,x=63.55,y=38.65}");
+  expect(saved.steps[0].arrival).toEqual(landing);
+  const raw = encodeGuideText(prepared);
+  expect(decodeGuide(raw.replace("3:1437:63.55:38.65", "3:0:63.55:38.65")).steps[0].arrival).toBeUndefined();
+  expect(decodeGuide(raw.replace("3:1437:63.55:38.65", "3:1437::38.65")).steps[0].arrival).toBeUndefined();
+  const conflicting = guide([step("contradictory landing", { kind: "transport", arrival: { ...landing, mapID: 1456 } })]);
+  const [safe] = await prepareAddonGuides([conflicting], dataset);
+  expect(decodeGuide(encodeGuide(safe)).steps[0].arrival).toBeUndefined();
+});
+
 it("writes every same-named library entry under a distinct stable key, including names that look like keys", () => {
   const route = guide([]);
   const a = { ...route, id: "a", routeRevision: "revision-1" };
