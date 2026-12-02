@@ -44,6 +44,10 @@ export function GenerationView({
   const startedAt = useRef(Date.now());
   const pausedAt = useRef(0);
   const pausedTotal = useRef(0);
+  const activeSeconds = useCallback((now: number) => {
+    const currentPause = pausedAt.current ? now - pausedAt.current : 0;
+    return Math.max(0, (now - startedAt.current - pausedTotal.current - currentPause) / 1000);
+  }, []);
   const { setNavigationGuard, navigate, exportGuideFile } = useApp();
   const leaving = useRef(false);
   const confirming = useRef(false);
@@ -148,9 +152,7 @@ export function GenerationView({
     pausedAt.current = 0;
     pausedTotal.current = 0;
     const tick = window.setInterval(() => {
-      const now = Date.now();
-      const pausedFor = pausedTotal.current + (pausedAt.current ? now - pausedAt.current : 0);
-      setElapsed((now - startedAt.current - pausedFor) / 1000);
+      setElapsed(activeSeconds(Date.now()));
       flushLive();
     }, 500);
     optimizeRouteParallel(dataset, request, {
@@ -174,8 +176,13 @@ export function GenerationView({
       },
       onRoute: (guide) => {
         if (cancelled) return;
+        const now = Date.now();
+        if (!pending.current.best) {
+          startedAt.current = now;
+          setElapsed(0);
+        }
         pending.current.best = guide;
-        pending.current.lastImprovement = Date.now();
+        pending.current.lastImprovement = activeSeconds(now);
         pending.current.dirty = true;
       },
       onControl: (next) => {
@@ -207,7 +214,7 @@ export function GenerationView({
       window.clearInterval(tick);
       ac.abort();
     };
-  }, [budgetMs, dataset, flushLive, request, workerLimit]);
+  }, [activeSeconds, budgetMs, dataset, flushLive, request, workerLimit]);
 
   const useThis = async () => {
     if (leaving.current || confirming.current || saving.current) return;
@@ -268,7 +275,7 @@ export function GenerationView({
     return !score.reached || score.missingMandatory > 0 || Object.values(score.reputationDeficits).some(points => points > 0);
   }, [best]);
   const searchPct = Math.min(1, (elapsed * 1000) / budgetMs);
-  const sinceImprovement = lastImprovement ? Math.max(0, Math.round((Date.now() - lastImprovement) / 1000)) : null;
+  const sinceImprovement = Math.max(0, Math.round(elapsed - lastImprovement));
   const phases: { key: string; label: string; done: boolean; live?: boolean }[] = [
     { key: "filter", label: "Read the quest world", done: Boolean(best) || (progress?.progress ?? 0) >= 0.08 },
     { key: "route", label: "Choose hubs and quests", done: Boolean(best) || (progress?.progress ?? 0) >= 0.9 },
@@ -294,9 +301,11 @@ export function GenerationView({
             <div className="search-status" role="status" aria-live="polite">
               <span className="searching-dot" />
               <span>
-                {paused ? "Paused" : best ? "Still improving" : "Building the first route"} — {runs} route{runs === 1 ? "" : "s"} tried
+                {best
+                  ? `${paused ? "Paused" : "Searching"} · ${runs} route${runs === 1 ? "" : "s"} tried`
+                  : `Building the first route · ${Math.round(elapsed)}s`}
                 {workers > 1 && !paused ? ` · ${workers} searches in parallel` : ""}
-                {best && sinceImprovement != null && !paused ? ` · last improvement ${sinceImprovement}s ago` : ""}
+                {best && !paused ? ` · last improvement ${sinceImprovement}s ago` : ""}
               </span>
             </div>
           )}
@@ -308,7 +317,7 @@ export function GenerationView({
               </div>
             ))}
           </div>
-          {searching && (
+          {searching && best && (
             <div className="search-progress">
               <ProgressBar
                 value={searchPct}

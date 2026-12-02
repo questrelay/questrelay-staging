@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deflateSync, strToU8 } from "fflate";
 import { betterRoute, createRoutePlanner, RouteSearch, planRoute, optimizeRoute, scoreRoute } from "./planner";
 import { optimizeRouteParallel } from "./parallel";
@@ -2728,6 +2728,19 @@ describe("anytime optimizer", () => {
     const result = await optimizeRouteParallel(dataset(), { character, preferences }, { maxRuns: 2, timeBudgetMs: 400 });
     expect(result.guide.steps.length).toBeGreaterThan(0);
     expect(result.runs).toBeGreaterThanOrEqual(1);
+  });
+
+  it("gives the local variation search its full budget after a slow first route", async () => {
+    const realNow = Date.now.bind(Date);
+    let delay = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + delay);
+    try {
+      const result = await optimizeRoute(dataset(), { character, preferences }, {
+        timeBudgetMs: 2_000, maxRuns: 2,
+        onProgress: () => { delay = 30_000; },
+      });
+      expect(result.runs).toBe(2);
+    } finally { clock.mockRestore(); }
   });
 
   it("pauses and resumes the variation search", async () => {

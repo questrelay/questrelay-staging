@@ -1103,7 +1103,7 @@ export interface OptimizeOptions {
   onRuns?: (runs: number) => void;
   /** Pause and resume the variation search without discarding the best route. */
   onControl?: (control: { pause: () => void; resume: () => void }) => void;
-  /** Stop after this long; the best route found so far is returned. */
+  /** Active search time for alternatives after the first route is available. */
   timeBudgetMs?: number;
   maxRuns?: number;
   startSeed?: number;
@@ -1118,13 +1118,13 @@ export async function optimizeRoute(
   request: PlanRequest,
   options: OptimizeOptions = {},
 ): Promise<{ guide: Guide; score: RouteScore; runs: number }> {
-  const started = Date.now();
   const budget = options.timeBudgetMs ?? 90_000;
   const maxRuns = options.maxRuns ?? 10_000;
 
   const generate = createRoutePlanner(dataset, request);
   const search = new RouteSearch(options.startSeed ?? 1);
   const base = await generate({ ...search.initial(), onProgress: options.onProgress, signal: options.signal });
+  const started = Date.now();
   const mandatoryDungeons = request.preferences.mandatoryDungeons ?? [];
   let best = base;
   let bestScore = scoreRoute(base, mandatoryDungeons);

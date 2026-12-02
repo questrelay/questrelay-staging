@@ -308,7 +308,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
               title={regenerating ? "Ready to regenerate the route" : "Ready to compute your route"}
               hint={
                 regenerating
-                  ? `The planner searches for the best route for up to ${searchBudgetLabel}, then replaces this guide's route. Its name stays the same and step ticks reset.`
+                  ? `After building the first route, the planner tries alternatives for up to ${searchBudgetLabel}. Choose Apply & save when you’re ready to replace your guide.`
                   : "The planner reads the Forever quest world, scores hubs and builds a step-by-step route."
               }
             />
@@ -334,7 +334,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
                 </Select>
               </label>
               <label className="field">
-                <span>Route search time <small className="muted">{searchBudgetLabel}</small></span>
+                <span>Time to improve the first route <small className="muted">{searchBudgetLabel}</small></span>
                 <input
                   className="range-input"
                   type="range"

@@ -267,6 +267,40 @@ async function previewReplacement(page) {
   await page.getByRole("button", { name: "Apply & save" }).waitFor({ timeout: 10000 });
 }
 
+test("regeneration measures variation search time separately from the initial route and pauses", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(guide => {
+    localStorage.setItem("questrelay.v1.guides", JSON.stringify([guide]));
+    const now = Date.now.bind(Date);
+    window.clockOffset = 0;
+    Date.now = () => now() + window.clockOffset;
+    window.Worker = class {
+      postMessage(message) {
+        if (!message.initial) return;
+        this.onmessage({ data: { type: "ready" } });
+        window.finishFirstRoute = () => this.onmessage({ data: { type: "initial", guide, score: {} } });
+      }
+      terminate() {}
+    };
+  }, guide);
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Regenerate guide", exact: true }).click();
+  await page.waitForFunction(() => Boolean(window.finishFirstRoute));
+  await page.evaluate(() => { window.clockOffset += 35_000; });
+  await page.getByText(/Building the first route · 3[5-9]s/).waitFor({ timeout: 4_000 });
+  assert.equal(await page.getByText(/^Search time /).count(), 0);
+  await page.evaluate(() => window.finishFirstRoute());
+  await page.getByText(/^Search time [0-5]s of 120s/).waitFor();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.evaluate(() => { window.clockOffset += 40_000; });
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await page.getByText(/last improvement [0-8]s ago/).waitFor({ timeout: 4_000 });
+  await page.getByRole("button", { name: "Stop searching", exact: true }).click();
+  await page.getByRole("button", { name: "Apply & save", exact: true }).waitFor();
+});
+
 async function importGameProfile(page, character) {
   await page.bringToFront();
   const url = server.resolvedUrls.local[0] + "#/addon";
