@@ -58,6 +58,7 @@ type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTranspo
  * departure station, including unreachable destinations, and reuse the legs. */
 export class FlightRoutes {
   private readonly trees = new Map<number, Map<number, StationPath>>();
+  private discoveries?: Map<number, WeakRef<FlightRoutes>>;
   readonly unavailable: ReadonlySet<number>;
   private readonly known?: ReadonlySet<number>;
   private readonly blocked = new Map<number, Set<number>>();
@@ -85,11 +86,16 @@ export class FlightRoutes {
   /** New route state for a physical visit. Other search branches retain their own graph. */
   discover(id: number): FlightRoutes {
     if (!this.unavailable.has(id)) return this;
-    return new FlightRoutes(this.dataset, {
+    const cached = this.discoveries?.get(id)?.deref();
+    if (cached) return cached;
+    const network = new FlightRoutes(this.dataset, {
       known: [...(this.known ?? []), id],
       unavailable: [...this.unavailable].filter(other => other !== id),
       unavailableFrom: [...this.blocked].flatMap(([from, stops]) => [...stops].map((to): [number, number] => [from, to])),
     });
+    // Reuse branches that discover the same stop without retaining speculative networks.
+    (this.discoveries ??= new Map()).set(id, new WeakRef(network));
+    return network;
   }
 
   path(fromId: number, toId: number): readonly TravelLeg[] | null {

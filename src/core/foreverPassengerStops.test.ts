@@ -60,6 +60,37 @@ it("uses passenger docks for both factions, including the one-way Southshore cal
   expect(world.flightById.get(org.to)).toMatchObject({ zone: 85, x: 60.74, y: 58.87, z: 97 });
 });
 
+it("prices a confirmed flight-point discovery before choosing which ready quest to visit", async () => {
+  const quests = [773, 1115].map(id => world.questById.get(id)!); // Rite of Wisdom and The Rumormonger
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const stops = world.flightPoints.filter(s => s.id > 0 && ((s.factionMask ?? 3) & 2)).map(s => s.id);
+  const otherStops = stops.filter(id => id !== 23);
+  const run = (known: number[], unavailable: number[], coords: { x?: number; y?: number }) => planRoute(data, {
+    character: { ...emptyCharacter(6, 1, 50), zone: 1637, ...coords, hearth: "",
+      questsDone: quests.flatMap(q => [...q.preAll, ...q.preAny]),
+      questLog: quests.map(q => ({ questId: q.id, title: q.name, readyForTurnIn: true })), flightPoints: { known, unavailable } },
+    preferences: { ...defaultPreferences(51), dungeons: [], mandatoryDungeons: [] },
+  });
+  const byMaster = { x: 54.22, y: 68.03 };
+  const harbor = await run([], stops, byMaster);
+  expect(harbor.steps[0]).toMatchObject({ kind: "talk", flightTo: 23 });
+  expect(harbor.steps[1].title).toMatch(/zeppelin to Grom'gol/);
+  expect(harbor.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([1115, 773]);
+  expect(harbor.steps.some(s => s.title.includes("boat to Ratchet"))).toBe(true);
+  expect(harbor.summary.estimatedMinutes).toBeLessThan(33);
+
+  const connections = await run(otherStops, [23], byMaster);
+  expect(connections.steps[0]).toMatchObject({ kind: "talk", flightTo: 23 });
+  expect(connections.steps[1]).toMatchObject({ kind: "fly", flightTo: 22 });
+  expect(connections.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([773, 1115]);
+
+  const known = await run([23], otherStops, byMaster);
+  expect(known.steps[0].title).toBe("Travel to Mulgore");
+  const cityOnly = await run([], stops, {});
+  expect(cityOnly.steps[0].title).toMatch(/zeppelin to Grom'gol/);
+  expect(cityOnly.steps[0].walkFrom).toBeUndefined();
+});
+
 it.each([
   [730, "Trouble In Darkshore?", true],
   [6344, "Nessa Shadowsong", false],

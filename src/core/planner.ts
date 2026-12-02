@@ -1324,12 +1324,6 @@ function localStations(dataset: Dataset, zone: number | null | undefined): Fligh
   return stops;
 }
 
-function closestLocalStation(dataset: Dataset, point: Point, stations: FlightPoint[]): FlightPoint | undefined {
-  if (stations.length < 2 || !located(point)) return stations[0];
-  return stations.reduce((a, b) => stationWalk(dataset, point, a) <= stationWalk(dataset, point, b) ? a : b);
-}
-
-
 function shortFlightName(name: string): string {
   return name.split(",")[0].trim();
 }
@@ -1734,13 +1728,20 @@ function stationWalk(dataset: Dataset, point: Point, station: Location): number 
 }
 
 type TransitLegs = NonNullable<ReturnType<FlightRoutes["path"]>>;
+type TransitState = Pick<PlannerState, "dataset" | "flights">;
+const LEARN_FLIGHT_MINUTES = 0.25;
 
 function boardingMinutes(legs: TransitLegs, i: number): number {
   const staffed = (kind: string) => kind === "taxi" || kind === "boat" || kind === "zeppelin" || kind === "skycutter" || kind === "tram";
   return staffed(legs[i].kind) && (i === 0 || !staffed(legs[i - 1].kind)) ? 1 : 0;
 }
 
+// Each path is immutable and belongs to one flight-knowledge graph.
+const transitCosts = new WeakMap<TransitLegs, number>();
+
 function transitMinutes(flights: FlightRoutes, legs: TransitLegs): number {
+  const cached = transitCosts.get(legs);
+  if (cached !== undefined) return cached;
   let minutes = 0;
   let boarding = legs[0].from.id;
   for (const [i, leg] of legs.entries()) {
@@ -1748,12 +1749,16 @@ function transitMinutes(flights: FlightRoutes, legs: TransitLegs): number {
       boarding = leg.from.id;
       minutes++;
     } else if (!i || legs[i - 1].kind !== "taxi") boarding = leg.from.id;
+    if (leg.kind === "taxi" && boarding === leg.from.id && flights.unavailable.has(boarding)) minutes += LEARN_FLIGHT_MINUTES;
     minutes += leg.minutes + boardingMinutes(legs, i);
   }
+  // Platform walks are transfers, not standalone public transport.
+  if (legs.every(leg => leg.kind === "walk")) minutes = Infinity;
+  transitCosts.set(legs, minutes);
   return minutes;
 }
 
-function bestStationPair(state: PlannerState, position: Point, destination: Location, entries: FlightPoint[], arrivals: FlightPoint[]) {
+function bestStationPair(state: TransitState, position: Point, destination: Location, entries: FlightPoint[], arrivals: FlightPoint[]) {
   if (!entries.length || !arrivals.length) return null;
   const exits = arrivals.map(station => ({ station, walk: stationWalk(state.dataset, station, destination) }));
   let best: ReturnType<FlightRoutes["path"]> = null;
@@ -1764,9 +1769,7 @@ function bestStationPair(state: PlannerState, position: Point, destination: Loca
       const walking = approach + exit.walk;
       if (walking >= bestMinutes) continue;
       const legs = state.flights.path(entry.id, exit.station.id);
-      // Walking between platforms is a transfer between rides. On its own it
-      // would replace an ordinary walk with a misleading trip between docks.
-      if (!legs?.some(leg => leg.kind !== "walk")) continue;
+      if (!legs) continue;
       const minutes = walking + transitMinutes(state.flights, legs);
       if (minutes < bestMinutes) { bestMinutes = minutes; best = legs; }
     }
@@ -1774,7 +1777,7 @@ function bestStationPair(state: PlannerState, position: Point, destination: Loca
   return best;
 }
 
-function stationJourney(state: PlannerState, position: Point, destination: Location) {
+function stationJourney(state: TransitState, position: Point, destination: Location) {
   const { dataset } = state;
   const entries = localStations(dataset, position.zone);
   const arrivals = localStations(dataset, destination.zone);
@@ -1795,16 +1798,56 @@ function stationJourney(state: PlannerState, position: Point, destination: Locat
   return bestStationPair(state, position, destination, onLandmass(originContinent, position.zone), onLandmass(targetContinent, destination.zone));
 }
 
+interface FlightDiscovery {
+  station: FlightPoint;
+  approach: number;
+}
+
 interface Journey {
   minutes: number;
   walk: ReturnType<typeof travelEstimate>;
   legs?: TransitLegs;
+  discovery?: FlightDiscovery;
 }
 
 // Flight knowledge is immutable, including in speculative route branches.
 const journeyCaches = new WeakMap<FlightRoutes, Map<string, Journey>>();
+// Cache physical approaches across candidate journeys; the player's knowledge changes independently.
+const nearbyMasterCaches = new WeakMap<Dataset, Map<string, FlightDiscovery[]>>();
 
-function chooseJourney(state: PlannerState, from: Point, to: Location): Journey {
+function atJourneyDestination(dataset: Dataset, from: Point, to: Location, walk: Journey["walk"]): boolean {
+  return from.zone === to.zone && located(from) && (walk.terrainYards ?? zoneDistance(dataset, to.zone, from, to)) < 45;
+}
+
+function departureDiscovery(state: TransitState, from: Point) {
+  let cache = nearbyMasterCaches.get(state.dataset);
+  if (!cache) nearbyMasterCaches.set(state.dataset, cache = new Map());
+  const key = `${from.zone}/${from.x}/${from.y}/${from.z}`;
+  let nearby = cache.get(key);
+  if (!nearby) {
+    nearby = localStations(state.dataset, from.zone)
+      .map(station => ({ station, approach: stationWalk(state.dataset, from, station) }))
+      .filter(stop => stop.approach <= 0.5)
+      .sort((a, b) => a.approach - b.approach);
+    if (cache.size >= 32000) cache.clear();
+    cache.set(key, nearby);
+  }
+  return nearby.find(stop => state.flights.unavailable.has(stop.station.id));
+}
+
+function chooseJourney(state: TransitState, from: Point, to: Location): Journey {
+  if (!state.flights.unavailable.size || from.estimated || !located(from) || from.zone === to.zone) return onwardJourney(state, from, to);
+  // A confirmed missing stop is learned when physically passing the master.
+  // Price the following journey from that floor with the new flight knowledge.
+  const discovery = departureDiscovery(state, from);
+  if (!discovery) return onwardJourney(state, from, to);
+  const flights = state.flights.discover(discovery.station.id);
+  const onward = onwardJourney({ dataset: state.dataset, flights }, discovery.station, to);
+  const remaining = atJourneyDestination(state.dataset, discovery.station, to, onward.walk) ? 0 : onward.minutes;
+  return { ...onward, discovery, minutes: discovery.approach + LEARN_FLIGHT_MINUTES + remaining };
+}
+
+function onwardJourney(state: TransitState, from: Point, to: Location): Journey {
   const { dataset } = state;
   const walk = travelEstimate(dataset, from, to);
   const direct = { minutes: walk.minutes, walk };
@@ -1853,7 +1896,7 @@ function spawnTravel(state: PlannerState) {
 }
 
 function learnFlightPoint(state: PlannerState, station: FlightPoint, origin?: Location): void {
-  state.minutes += 0.25;
+  state.minutes += LEARN_FLIGHT_MINUTES;
   addStep(state, {
     kind: "talk", title: `Learn flight point: ${shortFlightName(station.name)}`,
     detail: `Speak to the flight master at ${station.name} to unlock this stop for later flights.`,
@@ -1867,28 +1910,18 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
   if (!state.dataset.zoneById.has(location.zone)) {
     location = { ...location, zone: state.position.zone ?? 0 };
   }
-  if (state.flights.unavailable.size && !state.position.estimated && state.position.zone !== location.zone) {
-    // Pick up a confirmed missing connection while passing the master. Never
-    // infer a discovery from entering a zone or landing at a nearby harbor.
-    const nearby = localStations(state.dataset, state.position.zone)
-      .filter(s => state.flights.unavailable.has(s.id) && stationWalk(state.dataset, state.position, s) <= 0.5);
-    const station = closestLocalStation(state.dataset, state.position, nearby);
-    if (station) {
-      state.minutes += stationWalk(state.dataset, state.position, station);
-      learnFlightPoint(state, station, walkOrigin(state.position));
-      state.position = { zone: station.zone, x: station.x, y: station.y, z: station.z };
-    }
+  const journey = chooseJourney(state, state.position, location);
+  if (journey.discovery) {
+    const { station, approach } = journey.discovery;
+    state.minutes += approach;
+    learnFlightPoint(state, station, walkOrigin(state.position));
+    state.position = station;
   }
   const origin = walkOrigin(state.position);
-  const journey = chooseJourney(state, state.position, location);
   const estimate = journey.walk;
   const currentZone = state.position.zone ?? 0;
   const sameRegion = regionOf(currentZone) != null && regionOf(currentZone) === regionOf(location.zone);
-  const samePlace =
-    currentZone === location.zone &&
-    state.position.x != null &&
-    state.position.y != null &&
-    (estimate.terrainYards ?? zoneDistance(state.dataset, location.zone, { x: state.position.x, y: state.position.y }, location)) < 45;
+  const samePlace = atJourneyDestination(state.dataset, state.position, location, estimate);
 
   // A flight can also beat the walk between two hubs in a single zone.
   if (!samePlace) {
