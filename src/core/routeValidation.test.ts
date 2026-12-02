@@ -136,3 +136,12 @@ it("discards an invalid final travel edit and keeps the original route and durat
     expect(repaired.summary).toEqual(original.summary);
   } finally { edit.mockRestore(); }
 });
+
+it("requires carried gear before accepting a stale ready flag on a restricted hand-in", () => {
+  const q = data.questById.get(93450)!;
+  const questLog = [{ title: q.name, questId: q.id, readyForTurnIn: true }];
+  const steps = [step(q.id, "turnin")];
+  expect(replay(steps, { questLog, bagItems: {} })).toMatch(/confirmation from the client/i);
+  expect(replay(steps, { questLog, bagItems: { 258735: 1 } })).toBeUndefined();
+  expect(replay(steps, { questLog })).toBeUndefined();
+});

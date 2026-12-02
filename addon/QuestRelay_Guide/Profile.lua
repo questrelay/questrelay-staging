@@ -126,14 +126,15 @@ function QuestRelay:QuestLog()
       local questId = info.questID
       local failed = self:QuestFailed(info)
       local objectives = {}
-      for _, objective in ipairs(self:QuestObjectives(questId, index)) do
+      local liveRows = self:QuestObjectives(questId, index)
+      for _, objective in ipairs(liveRows) do
         objectives[#objectives + 1] = { text = objective.text, done = objective.done }
       end
       out[#out + 1] = {
         title = title,
         questId = questId,
         failed = failed or nil,
-        readyForTurnIn = self:QuestReadyForTurnIn(questId, info),
+        readyForTurnIn = self:QuestReadyForTurnIn(questId, info, index, liveRows),
         timeLeftSeconds = questTimeLeft(questId, index),
         objectives = objectives,
       }

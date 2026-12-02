@@ -20,7 +20,7 @@ import { profileMapPosition, questXpFactor, xpForLevel } from "./data";
 import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
 import { normalizeProfessions } from "./professions";
-import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady, questObjectiveCount, questObjectiveProgress, questsNamed } from "./questInventory";
+import { carriedQuestId, completedQuestHistory, matchedLogObjective, missingTurnInMaterials, openingBagItems, questLogReady, questMaterialCosts, questObjectiveCount, questObjectiveProgress, questsNamed } from "./questInventory";
 
 export const STANDINGS: { key: Standing; label: string; points: number }[] = [
   { key: "friendly", label: "Friendly", points: 3000 },
@@ -370,8 +370,15 @@ export function applyProfile(
     if (id) logById.set(id, entry);
   }
   const readyIds = new Set<number>();
+  const missingByQuest = new Map<number, Set<number>>();
+  const bags = profile.bagItems != null ? openingBagItems(profile, dataset) : undefined;
+  const equipped = new Set(profile.equippedGear);
+  const deliveries = new Map(dataset.repeatables.map(record => [record.id, record]));
   for (const [id, entry] of logById) {
-    if (questLogReady(entry, dataset.questById.get(id))) readyIds.add(id);
+    const quest = dataset.questById.get(id);
+    const missing = quest && bags && missingTurnInMaterials(quest, questMaterialCosts(quest, deliveries.get(id)), bags, equipped);
+    if (missing) missingByQuest.set(id, missing);
+    if (questLogReady(entry, quest, missing)) readyIds.add(id);
   }
 
   const summonParents = summonQuestParents(dataset.quests);
@@ -384,9 +391,10 @@ export function applyProfile(
     const quest = dataset.questById.get(ref.questId);
     const objective = quest?.objectives.find(o => o.i === ref.index && (!ref.name || ref.name === o.name || ref.name === o.text));
     if (quest && objective) {
-      if (objective.type === "item" && objective.target != null &&
-          quest.objectives.some(o => o.i !== objective.i && o.name === objective.name)) {
-        return (profile.bagItems?.[objective.target] ?? 0) >= objective.amount;
+      if (objective.type === "item" && objective.target != null) {
+        const missing = missingByQuest.get(ref.questId);
+        if (missing?.has(objective.target)) return false;
+        if (quest.objectives.some(o => o.i !== objective.i && o.name === objective.name)) return !!missing;
       }
       return !!questObjectiveProgress(log.objectives, quest, objective)?.done;
     }

@@ -1,6 +1,6 @@
 import { hasClass, hasRace, sameQuestCamp } from "./data";
 import { eligibleItemLocations } from "./combat";
-import { carriedQuestId, questLogReady, questStarterProblem } from "./questInventory";
+import { carriedQuestId, missingTurnInMaterials, openingBagItems, questLogReady, questStarterProblem } from "./questInventory";
 import type { PlannerQuestIndex } from "./plannerIndex";
 import type { CharacterProfile, Dataset, GuideStep, Quest } from "./types";
 import { APPRENTICE_RIDING, openingSpells, ridingReward } from "./riding";
@@ -38,11 +38,16 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
   const done = new Set(index.completedAtStart);
   const held = new Set<number>();
   const importedReady = new Set<number>();
+  const bags = player.bagItems != null ? openingBagItems(player, world) : undefined;
+  const equipped = new Set(player.equippedGear);
   for (const entry of player.questLog ?? []) {
     const id = carriedQuestId(world, entry, player);
     if (id && !entry.failed) {
       held.add(id);
-      if (questLogReady(entry, world.questById.get(id))) importedReady.add(id);
+      const quest = world.questById.get(id);
+      const costs = index.itemCosts.get(id);
+      const missing = quest && bags && costs && missingTurnInMaterials(quest, costs, bags, equipped);
+      if (questLogReady(entry, quest, missing)) importedReady.add(id);
     }
   }
   const reserved = (player.questLog?.length ?? 0) - held.size;

@@ -47,6 +47,6 @@ it.each([[6, 7], [7, 6]])("flies between the Ironforge city floor and Menethil H
   expect(turnIn).toBeGreaterThan(pickup);
   expect(guide.steps.slice(pickup + 1, turnIn)).toContainEqual(expect.objectContaining({
     kind: "fly", flightTo: to.id, zone: from.zone, x: from.x, y: from.y, z: from.z,
-    arrival: { zone: to.zone, x: to.x, y: to.y, z: to.z },
+    arrival: { zone: to.zone, mapID: world.zoneById.get(to.zone)!.map!.id, x: to.x, y: to.y, z: to.z },
   }));
 });

@@ -3,6 +3,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { loadDataset } from "./data";
 import { planRoute } from "./planner";
 import { defaultPreferences } from "./guide";
+import { questMaterialCosts, missingTurnInMaterials } from "./questInventory";
 import { parseProfile } from "./addon";
 import { completeHandins, questItemRequirements } from "./questItems";
 import type { CharacterProfile, Dataset, Quest } from "./types";
@@ -145,4 +146,14 @@ it("guides Crystal Ward to ground crystals even when starting next to a Stegodon
     expect(step.minCombatLevel).toBeUndefined();
     expect(step.xp ?? 0).toBe(0);
   }
+});
+
+it("counts worn equipment only for the quests that explicitly take it back", () => {
+  const exchange = world.questById.get(8905)!;
+  const costs = questMaterialCosts(exchange);
+  const bats = new Map([[21928, 15]]);
+  expect([...missingTurnInMaterials(exchange, costs, bats, new Set())]).toEqual([16714]);
+  expect(missingTurnInMaterials(exchange, costs, bats, new Set([16714])).size).toBe(0);
+  const ordinary = world.questById.get(617)!;
+  expect([...missingTurnInMaterials(ordinary, questMaterialCosts(ordinary), new Map(), new Set([4029]))]).toEqual([4029]);
 });

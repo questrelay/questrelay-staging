@@ -27,6 +27,14 @@ Tallow offers *The Hammer May Fall* until the player accepts Drum Fel’s first 
 
 During sync and regeneration, a partial addon export can omit earlier turn-ins. Quest Relay carries forward confirmed completions for the same character when the catalog verifies that the quest permanently closes an introduction. This includes the first *Call to Arms*. An earlier acceptance alone leaves the player free to abandon the quest and return to Tallow.
 
+## Carried quest items
+
+The game can retain a completed objective after the player deposits the items in the bank. With four Akiris Reeds in the bags, both Horde and Alliance guides now ask for the remaining six even if the log still reports ten. For *Caught!*, the guide keeps credit for Dark Iron Geologist kills while checking how much Silk Cloth the player still carries. Exports without a readable bag inventory continue to use the quest log. An eligible worn set piece also counts toward its equipment exchange.
+
+## Buying and completing flights
+
+The flight step keeps its departure pin and a separate landing point. A ticket purchase leaves the step active until the character lands. A manually selected flight to the same destination counts too. The addon includes landing points for the 79 taxi destinations used by the planner, so existing guides can use their saved destination node IDs.
+
 ## Outdoor combat levels in Forever
 
 For 17 outdoor enemies, the imported level range was missing or disagreed with both a Forever NPC record and kills recorded in the same region. At level 38, a solo Alliance or Horde character on *A Taste of the Sea* can collect eyes from Murloc Oracles. The stronger Murloc Warriors first qualify at level 39 under the planner’s solo combat setting. [Oracle](https://nether.wowhead.com/forever/tooltip/npc/255898) · [Warrior](https://nether.wowhead.com/forever/tooltip/npc/256801) · [Reviewed levels](../scripts/reviewed_combat_camps.py)

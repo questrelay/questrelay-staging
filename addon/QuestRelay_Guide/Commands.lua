@@ -193,7 +193,7 @@ function QuestRelay:EncodeGuideText(guide)
       walkField(self, step.arrivalPath) or "",
       self.DecodeFarmInfo and self:DecodeFarmInfo(step.farmInfo) and step.farmInfo or "",
       step.kind == "dungeon" and encodeDungeonRewards(step.rewards) or "",
-      step.kind == "transport" and self:IsValidTransportLanding(step.arrival)
+      (step.kind == "transport" or step.kind == "fly") and self:IsValidTransportLanding(step.arrival)
         and table.concat({step.arrival.zone,step.arrival.mapID,step.arrival.x,step.arrival.y}, ":") or "",
       shopping and shopping.perObjectiveCredit or "",
     }
@@ -329,7 +329,7 @@ function QuestRelay:ImportGuideString(text)
         arrivalPath = walkField(self, fields[26]),
         farmInfo = self.DecodeFarmInfo and self:DecodeFarmInfo(fields[27]) and fields[27] or nil,
         rewards = fields[2] == "dungeon" and decodeDungeonRewards(fields[28]) or nil,
-        arrival = fields[2] == "transport" and decodeLanding(fields[29]) or nil,
+        arrival = (fields[2] == "transport" or fields[2] == "fly") and decodeLanding(fields[29]) or nil,
         reputationTarget = validReputationTarget(faction, points, factionName)
           and { faction = faction, points = points, name = factionName } or nil,
         item = tonumber(fields[16]) or 0,

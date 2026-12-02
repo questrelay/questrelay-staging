@@ -98,7 +98,7 @@ function QuestRelay:CheckCurrentObjectives(bagsSettled)
   end
   local info, logIndex = self:QuestLogEntry(step.questName, step.quest)
   if not logIndex then return end
-  local allDone = self:QuestReadyForTurnIn(step.quest, info)
+  local allDone = self:QuestReadyForTurnIn(step.quest, info, logIndex)
   if allDone == nil then
     -- Named route objectives were checked individually above. A missing row
     -- cannot earn credit from the other visible rows in the quest.
@@ -144,8 +144,7 @@ local function reachedHearthDestination(self, step)
     or (GetMinimapZoneText and GetMinimapZoneText() == place)
 end
 
-local function atPassengerLanding(self, step)
-  local landing = step.arrival
+local function atLanding(self, step, landing)
   if not self:IsValidTransportLanding(landing) or (UnitOnTaxi and UnitOnTaxi("player"))
     or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) or (IsInInstance and IsInInstance()) then return false end
   local near, distance = self:IsNear(landing, 40)
@@ -163,15 +162,16 @@ function QuestRelay:CheckTravel()
   if not step then return end
   if step.kind == "transport" then
     -- The step pin is the departure. Older imports without a landing stay manual.
-    if atPassengerLanding(self, step) then self:MarkDone(step.id, true) end
+    if atLanding(self, step, step.arrival) then self:MarkDone(step.id, true) end
   elseif step.kind == "travel" then
     local near = self:IsNear(step, 40)
     if near then self:MarkDone(step.id, true) end
   elseif step.kind == "hearth" then
     if reachedHearthDestination(self, step) then self:MarkDone(step.id, true) end
   elseif step.kind == "fly" then
-    -- Keep the fly step current until the flight is actually taken. AutoFly completes
-    -- it when the player opens the flight map at the flight master.
+    -- Older guides exported the destination node but only pinned the departure.
+    local landing = step.arrival or (self.FlightLandings and self.FlightLandings[step.flightTo])
+    if atLanding(self, step, landing) then self:MarkDone(step.id, true) end
   elseif step.kind == "accept" then
     if step.questName and self:QuestLogIndex(step.questName, step.quest) then
       self:MarkAccept(step.quest)
@@ -189,11 +189,12 @@ end
 
 function QuestRelay:TaxiNodes()
   local nodes, byName = {}, {}
-  for slot = 1, tonumber(taxiCall(NumTaxiNodes)) or 0 do
+  local nativeCount = tonumber(taxiCall(NumTaxiNodes)) or 0
+  for slot = 1, nativeCount do
     local name = taxiCall(TaxiNodeName, slot)
     local state = taxiCall(TaxiNodeGetType, slot)
     if name and name ~= "" and state then
-      local row = { name = name, state = state, slot = slot }
+      local row = { name = name, state = state, slot = slot, native = true }
       nodes[#nodes + 1] = row
       -- Duplicate localized names cannot be mapped back to a single slot.
       if byName[name] == nil then byName[name] = row else byName[name] = false end
@@ -214,7 +215,11 @@ function QuestRelay:TaxiNodes()
         -- Forever's legacy map reports the actual available slots. Match by
         -- name rather than assuming both APIs enumerate the slots identically.
         row.id = node.nodeID
-      elseif not node.name or byName[node.name] == nil then
+      elseif row then
+        row.ambiguousName = true
+      elseif nativeCount == 0 then
+        -- Slot numbers from the modern map can refer to different destinations
+        -- in the native menu. Use that map alone only on clients without a native list.
         local state
         if node.state == ((states and states.Current) or 0) then state = "CURRENT"
         elseif node.state == ((states and states.Reachable) or 1) then state = "REACHABLE"
@@ -269,16 +274,30 @@ function QuestRelay:FlightSlot(step, nodes)
   if not step then return nil end
   local wantId = tonumber(step.flightTo)
   local wantName = step.title and step.title:match("^Fly to (.+)$")
-  local fallback
+  local fallback, observedDestination
+  local nameMatches = 0
   for _, node in ipairs(nodes or self:TaxiNodes()) do
+    local sameId = wantId and wantId > 0 and node.id == wantId
+    local sameName = wantName and node.name and node.name:match("^[^,]+") == wantName
+    if sameId then observedDestination = true end
+    if sameName then nameMatches = nameMatches + 1 end
     if node.state == "REACHABLE" and node.slot and node.slot > 0 then
-      if wantId and wantId > 0 and node.id == wantId then return node.slot end
-      if wantName and node.name and node.name:match("^[^,]+") == wantName then
-        if fallback == nil then fallback = node.slot else fallback = false end
-      end
+      if sameId then return node.slot end
+      if sameName and not node.ambiguousName and (not wantId or wantId <= 0 or not node.id) then fallback = node.slot end
     end
   end
-  return fallback or nil
+  if not observedDestination and nameMatches == 1 then return fallback end
+end
+
+local function atFlightMaster(self, step, current)
+  if not current or (UnitOnTaxi and UnitOnTaxi("player")) then return false end
+  local near, distance = self:IsNear(step, 60)
+  local station = self.FlightLandings and self.FlightLandings[current.id]
+  local plannedMaster = station and station.zone == step.zone and station.x == step.x and station.y == step.y
+  -- During a position outage, only the current native menu can confirm the
+  -- boarding master. The modern map alone may still describe an earlier visit.
+  if not distance then return current.native and plannedMaster end
+  return near and (not station or plannedMaster or self:IsNear(station, 60))
 end
 
 function QuestRelay:OnFlightMapOpened()
@@ -291,21 +310,18 @@ function QuestRelay:OnFlightMapOpened()
       self:MarkDone(step.id, true)
     end
   end
-  self:AutoFly(nodes)
+  self:AutoFly(nodes, current)
 end
 
-function QuestRelay:AutoFly(nodes)
-  if QuestRelayDB.settings.autoFly == false then return end
+function QuestRelay:AutoFly(nodes, current)
+  if QuestRelayDB.settings.autoFly == false or self:IsBrowsing() then return end
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   local step = self:CurrentStep()
-  if not step or step.kind ~= "fly" then return end
+  if not step or step.kind ~= "fly" or not atFlightMaster(self, step, current) then return end
   local slot = self:FlightSlot(step, nodes)
   if not slot then return end
-  local ok = pcall(TakeTaxiNode, slot)
-  if ok then
-    self:MarkDone(step.id, true)
-    self:Print("Flight taken: " .. (step.title or "next stop") .. ".")
-  end
+  -- The server can reject a booking after TakeTaxiNode returns successfully.
+  pcall(TakeTaxiNode, slot)
 end
 
 -- Binding at an inn completes a "Set hearthstone" step. The older hearthstone-use

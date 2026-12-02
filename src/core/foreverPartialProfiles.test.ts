@@ -165,3 +165,40 @@ it("syncs the current run of Chen's Empty Keg without checking off its next batc
   expect(applyProfile(world, guide, progress, old).completed).toEqual([]);
   expect(applyProfile(world, guide, progress, { ...old, questLog: [{ title: q.name, questId: q.id }] }).completed).toEqual(["first"]);
 });
+
+it("keeps Akiris Reed collection open after an addon snapshot reports fewer carried reeds than the quest log", async () => {
+  const quest = world.questById.get(617)!;
+  for (const race of [1, 6]) {
+    const player = { ...emptyCharacter(race, 1, 43), source: "addon" as const,
+      zone: quest.zone, x: quest.start!.x!, y: quest.start!.y! };
+    const guide = await route([quest.id], player);
+    const collect = guide.steps.find(s => s.kind === "collect" && s.questId === quest.id)!;
+    expect(collect?.objectiveRefs).toContainEqual({ questId: quest.id, index: 1, name: "Akiris Reed" });
+    const entry = { title: quest.name, questId: quest.id, readyForTurnIn: true,
+      objectives: [{ text: "Akiris Reed: 10/10", done: true }] };
+    const sync = (report: Partial<CharacterProfile>) =>
+      applyProfile(world, guide, createProgress(guide), { ...player, questLog: [entry], ...report }).completed;
+    expect(sync({ bagItems: { 4029: 4 } })).not.toContain(collect.id);
+    expect(sync({ bagItems: {}, questLog: [{ ...entry, readyForTurnIn: false }] })).not.toContain(collect.id);
+    expect(sync({ bagItems: { 4029: 10 } })).toContain(collect.id);
+    expect(sync({})).toContain(collect.id);
+    expect(sync({ bagItems: {}, questLog: [], questsDone: [quest.id] })).toContain(collect.id);
+    const replanned = await route([quest.id], { ...player, questLog: [entry], bagItems: { 4029: 4 } });
+    expect(replanned.steps.find(s => s.kind === "collect" && s.questId === quest.id)?.title).toContain("6");
+  }
+});
+
+it("credits finished kills separately when another material is missing from a mixed quest", async () => {
+  const quest = world.questById.get(4449)!;
+  const player = { ...emptyCharacter(6, 1, 46), x: quest.start!.x!, y: quest.start!.y!, zone: quest.zone };
+  const guide = await route([quest.id], player);
+  const kill = guide.steps.find(s => s.questId === quest.id && s.kind === "kill")!;
+  const collect = guide.steps.find(s => s.questId === quest.id && s.kind === "collect")!;
+  expect(kill.objectiveRefs?.map(r => r.index)).toEqual([1]);
+  expect(collect.objectiveRefs?.map(r => r.index)).toEqual([2]);
+  const entry = { questId: quest.id, title: quest.name, readyForTurnIn: true, objectives: [
+    { text: "Dark Iron Geologist slain: 8/8", done: true }, { text: "Silk Cloth: 15/15", done: true }] };
+  const progress = applyProfile(world, guide, createProgress(guide), { ...player, questLog: [entry], bagItems: { 4306: 6 } });
+  expect(progress.completed).toContain(kill.id);
+  expect(progress.completed).not.toContain(collect.id);
+});

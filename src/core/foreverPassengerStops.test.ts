@@ -1,6 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { decodeGuide, encodeGuideText } from "./addon";
+import { decodeGuide, encodeGuideText, guideToLua } from "./addon";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
@@ -10,6 +10,19 @@ let world: Dataset;
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
+});
+
+it("retains the Hammerfall landing separately from the Grom'gol boarding pin in both addon exports", async () => {
+  const q = world.questById.get(638)!;
+  const scope = { ...world, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(6, 1, 49), zone: 33, x: 32.51, y: 29.28,
+    questLog: [{ questId: q.id, title: q.name, readyForTurnIn: true }] };
+  const guide = await planRoute(scope, { character, preferences: defaultPreferences(50) });
+  const landing = { zone: 45, mapID: world.zoneById.get(45)!.map!.id, x: 73.06, y: 32.62 };
+  const expected = { zone: 33, x: 32.51, y: 29.28, flightTo: 17, arrival: landing };
+  expect(guide.steps.find(s => s.kind === "fly")).toMatchObject(expected);
+  expect(decodeGuide(encodeGuideText(guide)).steps.find(s => s.kind === "fly")).toMatchObject(expected);
+  expect(guideToLua([guide], guide.id)).toContain(`arrival={zone=45,mapID=${landing.mapID},x=73.06,y=32.62}`);
 });
 
 it("boards the Deeprun Tram inside Tinker Town and finds Nipsy at the other platform", async () => {

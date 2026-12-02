@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.43"
+QuestRelay.VERSION = "0.0.44"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -340,7 +340,7 @@ local function inheritRouteData(imported, written)
   for index, step in ipairs(a) do
     if not hasWalks then step.walkPath, step.arrivalPath = b[index].walkPath, b[index].arrivalPath end
     step.farmInfo = step.farmInfo or b[index].farmInfo
-    if step.kind == "transport" then step.arrival = step.arrival or b[index].arrival end
+    if step.kind == "transport" or step.kind == "fly" then step.arrival = step.arrival or b[index].arrival end
     if step.kind == "dungeon" then step.rewards = step.rewards or b[index].rewards end
   end
   comparisons[written] = true
@@ -1226,16 +1226,18 @@ function QuestRelay:QuestLogIndex(title, questId)
   return index
 end
 
-function QuestRelay:QuestReadyForTurnIn(questId, info)
-  local check = C_QuestLog and (C_QuestLog.ReadyForTurnIn or C_QuestLog.IsComplete) or IsQuestComplete
-  if questId and check then
-    local ok, ready = pcall(check, questId)
-    if ok and type(ready) == "boolean" then return ready end
+local function carriedMaterialCount(self, material)
+  if not material.item or not self.BagItemCount then return end
+  local count = self:BagItemCount(material.item)
+  if count and count < material.amount and material.worn and self.EquippedGear then
+    for _, id in ipairs(self:EquippedGear() or {}) do
+      if id == material.item then return count + 1 end
+    end
   end
-  if info and info.isComplete ~= nil then return info.isComplete == true or info.isComplete == 1 end
+  return count
 end
 
-local function objectiveRow(index, text, finished, have, need)
+local function objectiveRow(index, text, finished, have, need, kind)
   have, need = tonumber(have), tonumber(need)
   -- Automation also reads done. Keep its client-supplied completion rules;
   -- counts recovered from display text are for the tracker only.
@@ -1246,7 +1248,7 @@ local function objectiveRow(index, text, finished, have, need)
   if not need or need <= 0 then need = tonumber(required) end
   local label = text:gsub("^%s*%d+%s*/%s*%d+[%s:]*", ""):gsub("[%s:]*%d+%s*/%s*%d+%s*$", "")
   label = label:match("^%s*(.-)%s*$")
-  return { index = index, text = text, label = label, done = done and true or false, have = have, need = need }
+  return { index = index, text = text, label = label, done = done and true or false, have = have, need = need, kind = kind }
 end
 
 -- Keep the client's slot even when another row has empty or hidden text.
@@ -1256,7 +1258,7 @@ function QuestRelay:QuestObjectives(questId, logIndex)
     for index, objective in ipairs(objectives or {}) do
       local text = objective.text
       if text and text ~= "" then
-        out[#out + 1] = objectiveRow(index, text, objective.finished, objective.numFulfilled, objective.numRequired)
+        out[#out + 1] = objectiveRow(index, text, objective.finished, objective.numFulfilled, objective.numRequired, objective.type)
       end
     end
   end
@@ -1271,9 +1273,9 @@ function QuestRelay:QuestObjectives(questId, logIndex)
   if #out == 0 and logIndex and GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
     local count = GetNumQuestLeaderBoards(logIndex) or 0
     for objectiveIndex = 1, count do
-      local text, _, finished = GetQuestLogLeaderBoard(objectiveIndex, logIndex)
+      local text, kind, finished = GetQuestLogLeaderBoard(objectiveIndex, logIndex)
       if text and text ~= "" then
-        out[#out + 1] = objectiveRow(objectiveIndex, text, finished)
+        out[#out + 1] = objectiveRow(objectiveIndex, text, finished, nil, nil, kind)
       end
     end
   end
@@ -1329,23 +1331,90 @@ local function targetInTitle(title, objective)
   if first then return first, last end
 end
 
+-- A bag quantity can correct a visible item counter. It cannot stand in for
+-- a missing event or invent a hidden objective. Classic gives us localized
+-- text and type, but no item ID or reliable catalog ordinal on the live row.
+local function materialRows(identity, objectives)
+  local matches = {}
+  if not identity.item or not objectives or #objectives == 0 then return matches end
+  local name, text = words(identity.name), words(identity.text)
+  local localized
+  local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+  for _, row in ipairs(objectives) do
+    if not row.kind or row.kind == "item" then
+      local label = words(row.label)
+      if label ~= name and label ~= text and localized == nil then
+        local ok, value
+        if info then ok, value = pcall(info, identity.item) end
+        localized = ok and type(value) == "string" and words(value) or false
+      end
+      if label ~= "" and (label == name or label == text or label == localized) then matches[#matches + 1] = row end
+    end
+  end
+  return matches
+end
+
+local function liveMaterialAmount(identity, matches)
+  local need = #matches == 1 and not identity.shared and matches[1].need
+  return need and need > 0 and need or identity.amount
+end
+
+local function missingMaterial(self, materials, objectives)
+  for _, material in pairs(materials or {}) do
+    local count = carriedMaterialCount(self, material)
+    if count then
+      local need = material.name and liveMaterialAmount(material, materialRows(material, objectives)) or material.amount
+      if count < need then return true end
+    end
+  end
+end
+
+function QuestRelay:QuestReadyForTurnIn(questId, info, logIndex, liveRows)
+  local check = C_QuestLog and (C_QuestLog.ReadyForTurnIn or C_QuestLog.IsComplete) or IsQuestComplete
+  local ready
+  if questId and check then
+    local ok, result = pcall(check, questId)
+    if ok and type(result) == "boolean" then ready = result end
+  end
+  if ready == nil and info and info.isComplete ~= nil then ready = info.isComplete == true or info.isComplete == 1 end
+  if ready ~= false then
+    local identities = self.ObjectiveIdentities and self.ObjectiveIdentities[questId]
+    if identities and missingMaterial(self, identities, liveRows or self:QuestObjectives(questId, logIndex)) then return false end
+    if missingMaterial(self, self.AdditionalHandinMaterials and self.AdditionalHandinMaterials[questId]) then return false end
+  end
+  return ready
+end
+
 local function identifiedObjectives(self, quest, objectives)
   local identities = self.ObjectiveIdentities and self.ObjectiveIdentities[quest]
   if not identities then return objectives end
-  local result, replaced = {}, {}
+  local replacements = {}
   for index, identity in pairs(identities) do
-    local count = identity.item and self.BagItemCount and self:BagItemCount(identity.item)
-    if type(count) == "number" then
-      replaced[words(identity.name)] = true
-      local label = identity.source and (identity.name .. " (" .. identity.source .. ")") or identity.name
-      result[#result + 1] = { index = index, identity = identity, label = label, text = label,
-        have = math.min(count, identity.amount), need = identity.amount, done = count >= identity.amount }
+    local matches = materialRows(identity, objectives)
+    if #matches == 1 or (identity.shared and #matches > 0) then
+      local first = matches[1]
+      local count = carriedMaterialCount(self, identity)
+      if count then
+        local need = liveMaterialAmount(identity, matches)
+        local label = identity.source and (first.label .. " (" .. identity.source .. ")") or first.label
+        for _, row in ipairs(matches) do replacements[row] = replacements[row] or {} end
+        table.insert(replacements[first], { index = index, identity = identity, label = label, text = label,
+          have = math.min(count, need), need = need, done = count >= need })
+      elseif not identity.shared then
+        first.identity = identity
+      end
     end
   end
-  if #result == 0 then return objectives end
-  table.sort(result, function(a, b) return a.index < b.index end)
+  if not next(replacements) then return objectives end
+  local result = {}
   for _, row in ipairs(objectives) do
-    if not replaced[targetName(row)] then result[#result + 1] = row end
+    local replacementsForRow = replacements[row]
+    if replacementsForRow then
+      table.sort(replacementsForRow, function(a, b) return a.index < b.index end)
+      for _, replacement in ipairs(replacementsForRow) do result[#result + 1] = replacement end
+    else
+      result[#result + 1] = row
+    end
   end
   return result
 end
@@ -1360,7 +1429,7 @@ local function selectedObjectives(refs, questID, objectives)
       if identity and (not ref.name or ref.name == "" or words(ref.name) == words(identity.name) or words(ref.name) == words(identity.text)) then
         local found
         for _, objective in ipairs(objectives) do
-          if objective.identity == identity or (identity.text and targetName(objective) == words(identity.text)) then
+          if objective.identity == identity or (not identity.item and identity.text and targetName(objective) == words(identity.text)) then
             if found then found = nil break end
             found = objective
           end

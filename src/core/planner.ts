@@ -50,7 +50,7 @@ import type {
 import { filterExclusiveGoals, formatMoney, standingFor, standingLabel, standingPoints } from "./guide";
 import { applyPlanningOverrides } from "./planningOverrides";
 import { normalizeProfessions } from "./professions";
-import { carriedQuestId, isCarriedQuestPickup, missingQuestItems, openingBagItems, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
+import { carriedQuestId, isCarriedQuestPickup, missingQuestItems, openingBagItems, missingTurnInMaterials, wornQuestMaterials, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
 import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
@@ -1250,7 +1250,7 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
     ...step,
   };
   const at = state.position;
-  if (full.kind === "transport" && full.arrival) {
+  if ((full.kind === "transport" || full.kind === "fly") && full.arrival) {
     full.arrival = { ...full.arrival, mapID: state.dataset.zoneById.get(full.arrival.zone)?.map?.id };
   }
   if (step.kind === "turnin" && step.questId) {
@@ -2193,17 +2193,8 @@ function openQuestBundle(state: PlannerState, quest: Quest): void {
   });
 }
 
-// Quest-issued equipment and the 64 Dungeon Set 2 exchanges explicitly ask
-// for the item back. Ordinary worn gear is never a general-purpose material.
 function wornTurnInItems(state: PlannerState, quest: Quest): number[] {
-  if (!state.wornExchangeItems.size) return [];
-  const parcel = quest.requiredParcel;
-  if (parcel && state.wornExchangeItems.has(parcel) && !state.bagItems.has(parcel)) return [parcel];
-  if (!(quest.id >= 8905 && quest.id <= 8920 || quest.id === 8926 || quest.id === 8927 ||
-    quest.id >= 8931 && quest.id <= 8944 || quest.id >= 8951 && quest.id <= 8959 || quest.id >= 8999 && quest.id <= 9014 ||
-    quest.id >= 9016 && quest.id <= 9022)) return [];
-  return quest.objectives.flatMap(o => o.type === "item" && o.target != null && o.target >= 16666 && o.target <= 16740 &&
-    state.wornExchangeItems.has(o.target) && (state.bagItems.get(o.target) ?? 0) < o.amount ? [o.target] : []);
+  return wornQuestMaterials(quest, state.bagItems, state.wornExchangeItems);
 }
 
 function questWork(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon) {
@@ -2565,8 +2556,7 @@ function refreshMaterialReadiness(state: PlannerState): void {
     const costs = state.index.itemCosts.get(id);
     if (!costs) continue;
     const quest = state.dataset.questById.get(id);
-    const worn = quest ? wornTurnInItems(state, quest) : [];
-    if ([...costs].some(([item, count]) => (state.bagItems.get(item) ?? 0) + Number(worn.includes(item)) < count)) state.ready.delete(id);
+    if (quest && missingTurnInMaterials(quest, costs, state.bagItems, state.wornExchangeItems).size) state.ready.delete(id);
   }
 }
 

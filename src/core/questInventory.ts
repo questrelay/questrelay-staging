@@ -97,6 +97,30 @@ export function questMaterialCosts(quest: Quest, record?: RepeatableQuest): Map<
   return inputs;
 }
 
+// Quest-issued equipment and the 64 Dungeon Set 2 exchanges explicitly ask
+// for the item back. Ordinary worn gear is never a general-purpose material.
+export function wornQuestMaterials(quest: Quest, bags: ReadonlyMap<number, number>, equipped: ReadonlySet<number>): number[] {
+  if (!equipped.size) return [];
+  const parcel = quest.requiredParcel;
+  if (parcel && equipped.has(parcel) && !bags.has(parcel)) return [parcel];
+  if (!(quest.id >= 8905 && quest.id <= 8920 || quest.id === 8926 || quest.id === 8927 ||
+    quest.id >= 8931 && quest.id <= 8944 || quest.id >= 8951 && quest.id <= 8959 || quest.id >= 8999 && quest.id <= 9014 ||
+    quest.id >= 9016 && quest.id <= 9022)) return [];
+  return quest.objectives.flatMap(o => o.type === "item" && o.target != null && o.target >= 16666 && o.target <= 16740 &&
+    equipped.has(o.target) && (bags.get(o.target) ?? 0) < o.amount ? [o.target] : []);
+}
+
+/** A client can still report ready after materials were deposited in the bank. */
+export function missingTurnInMaterials(quest: Quest, costs: ReadonlyMap<number, number>, bags: ReadonlyMap<number, number>,
+  equipped: ReadonlySet<number>): Set<number> {
+  const worn = wornQuestMaterials(quest, bags, equipped);
+  const missing = new Set<number>();
+  for (const [item, needed] of costs) {
+    if ((bags.get(item) ?? 0) + Number(worn.includes(item)) < needed) missing.add(item);
+  }
+  return missing;
+}
+
 export function isNamedEvent(objective: QuestObjective): boolean {
   return objective.type === "trigger" && objective.target == null && !!objective.name && !!objective.instruction;
 }
@@ -137,8 +161,8 @@ export function questObjectiveProgress(rows: QuestLogEntry["objectives"], quest:
   }
 }
 
-export function questLogReady(entry: QuestLogEntry, quest?: Quest): boolean {
-  if (entry.failed) return false;
+export function questLogReady(entry: QuestLogEntry, quest?: Quest, missingMaterials?: ReadonlySet<number>): boolean {
+  if (entry.failed || missingMaterials?.size) return false;
   if (typeof entry.readyForTurnIn === "boolean") return entry.readyForTurnIn;
   if (quest?.requiredParcel) return false;
   if (quest?.routeRestriction || quest?.unresolvedRequirements?.length) return false;
