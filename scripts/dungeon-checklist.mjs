@@ -15,6 +15,22 @@ function lua(value) {
     .map(([k, v]) => (/^\d+$/.test(k) ? "[" + k + "]" : "[" + lua(k) + "]") + "=" + lua(v)).join(",") + "}";
 }
 
+function dungeonInstructions(quest, items) {
+  const directions = [...new Set(quest.objectives.map(o => o.instruction).filter(Boolean))];
+  if (directions.length) return directions;
+  if (!quest.objectivesText) {
+    // Some contact-only steps, such as collecting the Sparklematic's box,
+    // have completion dialogue and a reward but no objective text.
+    const [reward] = quest.rewardItems;
+    const name = reward && items[reward.id]?.name;
+    return !quest.objectives.length && quest.rewardItems.length === 1 && !reward.choice && name && quest.end?.name
+      ? [`Claim ${name} from ${quest.end.name}.`] : [];
+  }
+  const summary = quest.objectivesText.replace(/\$B|\r\n?/gi, "\n").replace(/\$(\d+)oa\b/g, (token, index) =>
+    quest.objectives.find(o => o.i === Number(index))?.amount?.toString() ?? token).trim();
+  return summary && !summary.includes("$") ? [summary] : [];
+}
+
 try {
   const { loadDataset } = await server.ssrLoadModule("/src/core/data.ts");
   const { QUEST_OVERRIDES } = await server.ssrLoadModule("/src/core/foreverData.ts");
@@ -113,7 +129,7 @@ try {
         maxRep: [q.maxRepGate, record?.maxRepGate].filter(g => g?.[1] != null),
         skill: q.requiredSkill, skillValue: q.requiredSkillValue, spell: q.requiredSpell,
         repeatable: record?.schedule === "repeatable" || undefined,
-        instructions: [...new Set(q.objectives.map(o => o.instruction).filter(Boolean))],
+        instructions: dungeonInstructions(q, data.items),
         start, finish };
     }
   }

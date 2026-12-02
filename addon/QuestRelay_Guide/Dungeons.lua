@@ -140,10 +140,14 @@ local function blocked(q, c)
   local need = {}
   for _,id in ipairs(q.all or {}) do if not c.done[id] then need[#need+1] = questName(id) end end
   for _,group in ipairs(q.any or {}) do
-    local satisfied, names = false, {}
+    local satisfied, names, seen = false, {}, {}
     for _,id in ipairs(group) do
       if c.done[id] then satisfied = true; break end
-      names[#names+1] = questName(id)
+      local name = questName(id)
+      if not seen[name] then
+        seen[name] = true
+        names[#names+1] = name
+      end
     end
     if not satisfied then need[#need+1] = table.concat(names," or ") end
   end

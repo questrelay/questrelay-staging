@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.47"
+QuestRelay.VERSION = "0.0.48"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1135,20 +1135,34 @@ end
 
 -- The quest log through the API this client actually populates. Forever and retail
 -- expose C_QuestLog; older builds only have the QuestLog table and the globals.
-function QuestRelay:QuestLogCount()
+function QuestRelay:QuestLogCount(needQuestCount)
   if C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
-    local ok, count = pcall(C_QuestLog.GetNumQuestLogEntries)
-    if ok and type(count) == "number" then return count end
+    local ok, count, quests = pcall(C_QuestLog.GetNumQuestLogEntries)
+    if ok and type(count) == "number" and (not needQuestCount or type(quests) == "number") then return count, quests end
   end
   if QuestLog and QuestLog.GetNumQuestLogEntries then
-    local ok, count = pcall(QuestLog.GetNumQuestLogEntries)
-    if ok and type(count) == "number" then return count end
+    local ok, count, quests = pcall(QuestLog.GetNumQuestLogEntries)
+    if ok and type(count) == "number" and (not needQuestCount or type(quests) == "number") then return count, quests end
   end
   if GetNumQuestLogEntries then
-    local ok, count = pcall(GetNumQuestLogEntries)
-    if ok and type(count) == "number" then return count end
+    local ok, count, quests = pcall(GetNumQuestLogEntries)
+    if ok and type(count) == "number" and (not needQuestCount or type(quests) == "number") then return count, quests end
   end
   return 0
+end
+
+-- The first log count includes headings; only the second is the number of
+-- accepted quests. Client rules set the cap (e.g. 40 on Forever).
+function QuestRelay:QuestLogFull()
+  local _, held = self:QuestLogCount(true)
+  if type(held) ~= "number" or (issecretvalue and issecretvalue(held)) then return false end
+  local cap = Constants and Constants.QuestLogConsts and Constants.QuestLogConsts.MAXIMUM_NUM_QUESTS_LOG_CAN_ACCEPT
+  if not cap and C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept then
+    local ok, value = pcall(C_QuestLog.GetMaxNumQuestsCanAccept)
+    if ok and type(value) == "number" and not (issecretvalue and issecretvalue(value)) and value > 0 then cap = value end
+  end
+  cap = cap or MAX_QUESTS
+  return type(cap) == "number" and not (issecretvalue and issecretvalue(cap)) and cap > 0 and held >= cap
 end
 
 function QuestRelay:QuestLogInfo(index)

@@ -29,6 +29,24 @@ local function rows(name)
   return byId
 end
 do
+  local shaman = {race=6, class=7, side="Horde", level=38, done={}, held={}, skills={}, rep={}, bags={}}
+  local function aid()
+    for _, row in ipairs(QuestRelay:DungeonChecklist("Razorfen Kraul", shaman)) do
+      if row.id==79360 then return row end
+    end
+  end
+  local locked = assert(aid())
+  assert(locked.detail=="Complete Call of Air", "alternative versions of the same rite need one readable name")
+  shaman.done[1532] = true
+  local ready = assert(aid())
+  assert(ready.status=="Pick up" and table.concat(ready.instructions," "):find("Charlga Razorflank",1,true))
+  assert(ready.start.name=="Rau Cliffrunner" and not ready.finish.inside)
+  local quests=QuestRelay.DungeonData.quests
+  assert(table.concat(quests[96394].instructions," "):find("15 Enraged Apparitions, 10 Tormented Souls",1,true))
+  assert(not table.concat(quests[6981].instructions," "):find("$B",1,true))
+  assert(quests[2952].instructions[1]:find("Sparklematic-Wrapped Box",1,true))
+end
+do
   c.race, c.side = 1, "Alliance"
   local truman = assert(rows("Ruins of Lordaeron")[95250])
   assert(truman.start.kind == "npc" and truman.start.id == 265701 and truman.start.inside)
@@ -234,4 +252,12 @@ function QuestRelay:CurrentStep() return nil end
 function QuestRelay:Steps() return {} end
 QuestRelay:ShowDungeonChecklist()
 assert(f.dungeon and f.preview:IsVisible() and f.previewModel.map and #f.previewModel.pins==0)
+function QuestRelay:ClassID() return 7 end
+function QuestRelay:RaceID() return 6 end
+function UnitFactionGroup() return "Horde" end
+C_QuestLog.IsQuestFlaggedCompleted=function(id) return id==1532 end
+QuestRelay:ShowDungeonChecklist("Razorfen Kraul")
+if not questRow(79360) then section("Pick up"):RunScript("OnClick") end
+questRow(79360):RunScript("OnClick")
+assert(hasText("Defeat Charlga Razorflank") and hasText("Rau Cliffrunner"))
 print("Dungeon readiness passed for both factions, live quest state, givers and level requirements")

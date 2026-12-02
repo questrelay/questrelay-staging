@@ -441,7 +441,7 @@ end
 function QuestRelay:AutoQuestGossip()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   local autoTurnIn = QuestRelayDB.settings.autoTurnIn ~= false
-  local autoAccept = QuestRelayDB.settings.autoAccept ~= false
+  local autoAccept = QuestRelayDB.settings.autoAccept ~= false and not self:QuestLogFull()
   if not autoTurnIn and not autoAccept then return end
 
   if C_GossipInfo and C_GossipInfo.GetActiveQuests and C_GossipInfo.SelectActiveQuest and autoTurnIn then
@@ -515,7 +515,7 @@ function QuestRelay:AutoQuestDetail()
   if not questOffer(self, questId, true) then return end
   if QuestGetAutoAccept and QuestGetAutoAccept() then
     if AcknowledgeAutoAcceptQuest then AcknowledgeAutoAcceptQuest() end
-  else
+  elseif not self:QuestLogFull() then
     AcceptQuest()
   end
 end
@@ -755,7 +755,7 @@ end
 function QuestRelay:UseQuestStarter(step)
   local itemId = tonumber(step and step.item)
   if not itemId or itemId <= 0 then return false end
-  if not QuestRelayDB or QuestRelayDB.settings.autoAccept == false then return false end
+  if not QuestRelayDB or QuestRelayDB.settings.autoAccept == false or self:QuestLogFull() then return false end
   if IsShiftKeyDown and IsShiftKeyDown() then return false end
   if InCombatLockdown and InCombatLockdown() then return false end
   local now = GetTime and GetTime() or 0
