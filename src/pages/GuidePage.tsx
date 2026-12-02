@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { GuideStepList } from "../components/GuideStepList";
+import { auctionShoppingList } from "../core/shoppingTrips";
+import { AuctionSupplies } from "../components/AuctionSupplies";
 import { FarmStanding } from "../components/FarmStanding";
 import { QuestRewardCard } from "../components/QuestRewardCard";
 import { LevelCurveChart, XpBreakdown } from "../components/GuideCharts";
@@ -52,6 +54,7 @@ export function GuidePage({ id }: { id: string }) {
   const [tab, setTab] = useState<GuideTab>("overview");
   const [initialMapMode, setInitialMapMode] = useState<"atlas" | "zone">("atlas");
   const guide = guides.find((g) => g.id === id);
+  const auctionItems = useMemo(() => auctionShoppingList(guide?.steps ?? []), [guide]);
   const profile = guide && syncedProfile && sameCharacterIdentity(syncedProfile, guide.character) ? syncedProfile : null;
   const progress = guide ? progressMap[guide.id] ?? createProgress(guide, profile) : undefined;
   const cls = guide && dataset ? classInfo(dataset, guide.character.class) : undefined;
@@ -185,6 +188,7 @@ export function GuidePage({ id }: { id: string }) {
               <Stat label="Total XP" value={formatXp(guide.summary.totalXp)} hint={`Solo · ${guide.summary.zones.length} zones`} tone="gold" />
             </div>
 
+            <AuctionSupplies items={auctionItems} dataset={dataset} />
             <div className="guide-progress-card">
               <div className="guide-progress-main">
                 <div className="guide-progress-head">
@@ -272,8 +276,9 @@ export function GuidePage({ id }: { id: string }) {
               <Card className="reputation-card">
                 <div className="card-head">
                   <div><span className="eyebrow">Reputation</span><h2>Projected standings</h2></div>
-                  <Badge tone="green">{reputations.filter((r) => r.reached).length} / {reputations.length} reached</Badge>
+                  <Badge tone={auctionItems.length ? "gold" : "green"}>{reputations.filter((r) => r.reached).length} / {reputations.length} {auctionItems.length ? "projected" : "reached"}</Badge>
                 </div>
+                <AuctionSupplies items={auctionItems} dataset={dataset} />
                 <div className="reputation-results">
                   {reputations.map((result) => {
                     const current = profile?.reputations?.find((reputation) => reputation.id === result.factionId);
@@ -290,7 +295,7 @@ export function GuidePage({ id }: { id: string }) {
                               {current ? `Current ${reputationStanding(current.standing).label}${current.standing < 8 ? ` (${reputationPointsLabel(current)})` : ""} · ` : ""}Target {standingLabel(result.target)} · projected {standingLabel(result.standing)}
                             </span>
                           </div>
-                          <Badge tone={result.reached ? "green" : "red"}>{result.reached ? "Reached" : "Not reached"}</Badge>
+                          <Badge tone={result.reached ? (auctionItems.length ? "gold" : "green") : "red"}>{result.reached ? (auctionItems.length ? "Projected" : "Reached") : "Not reached"}</Badge>
                         </div>
                         <ProgressBar
                           value={shortfall === 0 ? 1 : gain / Math.max(1, result.targetPoints - opening)}

@@ -144,7 +144,7 @@ try {
       if (card.kind === "fly" && card.fareCopper != null && !addonStep.detail?.includes(
         card.fareCopper === 0 ? "Free flight" : `Base fare ${formatMoney(card.fareCopper)}`)) report("addon export lost the flight fare");
       if (character.moneyCopper != null) {
-        copper -= (card.vendorCopper ?? 0) + (card.fareCopper ?? 0);
+        copper -= (card.vendorCopper ?? 0) + (card.fareCopper ?? 0) + Number(card.auctionPurchase === true);
         if (copper < 0) report("bookings, purchases or training exceeded the purse at this step");
       } else if (card.vendorCopper != null) {
         copper = Math.max(0, copper - card.vendorCopper);
@@ -250,6 +250,7 @@ try {
       if (card.kind === "turnin" || inline) {
         const count = inline ? card.deliveryCount ?? 1 : 1;
         if (!Number.isSafeInteger(count) || count < 1) report("invalid delivery count");
+        if (card.handInCopper !== q.rewardMoney) report("saved hand-in amount differs from the catalog payout");
         copper += (q.rewardMoney ?? 0) * count;
         if (copper < 0) report("quest hand-in fees exceed available quest income and starting money");
         if (!inline && !q.instantTurnIn && !held.has(q.id)) report("hand-in before acceptance");

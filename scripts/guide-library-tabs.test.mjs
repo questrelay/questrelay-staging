@@ -275,21 +275,21 @@ test("empty guide and backup files report the selected file and preserve the lib
   }
 });
 
-async function previewReplacement(page, candidate = guide) {
+async function previewReplacement(page, candidate = guide, steps = [
+  { ...candidate.steps[0], kind: "turnin", questId: 617, title: "Turn in Akiris by the Bundle" },
+  { ...candidate.steps[1], questId: 572, title: "Accept Mok'thardin's Enchantment" },
+]) {
   // Give the UI a reproducible new route whose step IDs collide with the old route.
   await page.addInitScript(guide => {
     window.Worker = class {
       postMessage(msg) {
         if (msg.initial) setTimeout(() => this.onmessage?.({ data: { type: "initial", score: {},
-          guide: { ...guide, id: "candidate", character: msg.request.character, steps: [
-            { ...guide.steps[0], kind: "turnin", questId: 617, title: "Turn in Akiris by the Bundle" },
-            { ...guide.steps[1], questId: 572, title: "Accept Mok'thardin's Enchantment" },
-          ] },
+          guide: { ...guide, character: msg.request.character },
         } }), 0);
       }
       terminate() {}
     };
-  }, candidate);
+  }, { ...candidate, id: "candidate", steps });
   await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
   await page.reload();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -318,6 +318,28 @@ test("a timed regeneration that expires waiting for another tab preserves the sa
   await other.evaluate(() => window.releaseSave());
   await wizard.getByText("A timed hand-in can no longer be reached. Updating the route for review.").waitFor({ timeout: 8000 });
   assert.deepEqual(await other.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))), [guide]);
+});
+
+test("the preview and saved guide identify auction-dependent projections and supplies", async t => {
+  const [page] = await twoTabs(t);
+  const candidate = { ...guide, steps: [{ ...guide.steps[0], kind: "collect", title: "Buy Golden Rod at the auction house",
+    auctionPurchase: true, shoppingItem: { id: 11128, quantity: 1, bagTarget: 1 } }],
+    summary: { ...guide.summary, reachedLevel: 47,
+      reputations: [{ factionId: 2586, name: "Azeroth Commerce Authority", target: "friendly", targetPoints: 3000,
+        earned: 3000, standing: "friendly", reached: true }] } };
+  await previewReplacement(page, candidate, candidate.steps);
+  await page.getByText(/1\/1 reputation goals projected/).waitFor();
+  async function checkSupplies() {
+    await page.getByText("Auction purchases depend on live listings", { exact: true }).click();
+    await page.getByRole("list", { name: "Planned auction purchases" }).getByText("1 × Golden Rod").waitFor();
+  }
+  await checkSupplies();
+  await page.getByRole("button", { name: "Apply & save" }).click();
+  await page.getByRole("heading", { name: guide.name, exact: true }).waitFor();
+  await checkSupplies();
+  await page.getByRole("tab", { name: "Insights", exact: true }).click();
+  await page.getByText("Projected", { exact: true }).waitFor();
+  await checkSupplies();
 });
 
 test("the search preview identifies each unmet route setting before saving", async t => {

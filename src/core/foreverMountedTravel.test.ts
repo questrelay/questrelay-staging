@@ -95,9 +95,11 @@ it("keeps the Grom'gol pickup reachable when the character cannot afford the Boo
   const paid = await route(fare), poor = await route(0);
   expect(paid.steps[0]).toMatchObject({ flightTo: 20, fareCopper: 630 });
   expect(decodeGuide(encodeGuide(paid)).steps[0].detail).toContain("Base fare");
-  expect(poor.steps[0]).toMatchObject({ kind: "accept", questId: q.id });
+  const pickup = poor.steps.findIndex(s => s.kind === "accept" && s.questId === q.id);
+  expect(pickup).toBeGreaterThanOrEqual(0);
+  expect(poor.steps.slice(0, pickup + 1).some(s => (s.fareCopper ?? 0) > 0)).toBe(false);
   expect(poor.steps.some(s => s.kind === "turnin" && s.questId === q.id)).toBe(true);
-  expect(paid.steps[1].time).toBeLessThan(poor.steps[0].time!);
+  expect(paid.steps[1].time).toBeLessThan(poor.steps[pickup].time!);
 });
 
 it("uses the free Plaguewood flight only if this character saw Eastwall offered on the native taxi menu", async () => {

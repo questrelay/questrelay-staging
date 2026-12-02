@@ -123,6 +123,10 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
             quest.dungeonVendorKit.items.some(id => !stock.has(id))) return problem("dungeon ritual tools are missing");
       }
     }
+    if (s.auctionPurchase && player.moneyCopper != null) {
+      if (copper < 1) return problem("no copper available for an auction purchase");
+      copper -= 1;
+    }
     if (s.vendorCopper != null) {
       const purchase = s.shoppingItem;
       if (!purchase?.quantity || s.vendorCopper !== vendorPurchaseCopper(world.items[purchase.id], purchase.quantity, s.npcId))

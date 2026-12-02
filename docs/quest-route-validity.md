@@ -6,12 +6,12 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 60,985 scenarios and replayed 85,810 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 60,985 scenarios and replayed 85,452 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,809 |
-| Starting with the needed materials | 556 |
+| Starting at pickup with the required character eligibility | 3,800 |
+| Starting with the needed materials | 565 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
 | Starting with an explicit client-ready hand-in | 180 |
@@ -30,6 +30,12 @@ Lotwil's introduction in the Badlands awards zero XP. Completing it opens Lucien
 For *Keeping Pace*, speak to Zamek and trigger the diversion. Open the plans in Rizzle's western hut while he investigates, and accept *Rizzle's Schematics* there. The guide keeps the diversion open even when the client already marks *Keeping Pace* ready. After leaving the hut without the follow-up, the planner needs a current quest-log entry to verify that the player obtained it. [Keeping Pace](https://www.wowhead.com/forever/quest=1190/keeping-pace#comments)
 
 In Azshara, *Meeting with the Master* is a repeatable teleport from Sanath Lim-yo to the path up to Archmage Xylem. Xylem's pickup and hand-in cards explain how to get there from below the cliffs. The service itself awards zero XP. [Meeting with the Master](https://www.wowhead.com/forever/quest=3503/meeting-with-the-master)
+
+## Quest gold on Forever
+
+The Scrimshank Redemption pays 66 silver in Gadgetzan. A character who arrives penniless can use the payout for a subsequent flight. Ripple Delivery pays 1 gold 1 silver in Orgrimmar. New guides save the amount per hand-in so their replay retains the original budget. Forever gives the listed quest money at level 60 and disables the Classic Era XP-to-gold conversion. [Blizzard's explanation](https://us.forums.blizzard.com/en/wow/t/gold-at-60-for-quests/2405161/165)
+
+The [payout manifest](../scripts/forever-quest-money.csv) corrects 716 amounts against matching positive rewards in at least two server-query builds collected after the hotfix. Of those, 240 amounts also have matching recorded player turn-ins. The remaining 476 have server-query evidence alone. The review preserves hand-in fees and excludes missing or conflicting money values. [Server queries and turn-in receipts](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf)
 
 ## Hammerfall and The Hammer May Fall
 

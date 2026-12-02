@@ -8,6 +8,8 @@ import { missingRequiredDungeons } from "../core/planner";
 import { formatDuration, formatNumber, standingLabel } from "../core/guide";
 import { GenerationRoutePreview } from "./GenerationRoutePreview";
 import { RouteReputationComparison } from "./RouteReputationComparison";
+import { auctionShoppingList } from "../core/shoppingTrips";
+import { AuctionSupplies } from "./AuctionSupplies";
 import { Button, Card, ProgressBar } from "./ui";
 import { CheckCircle2, Circle, Loader2, Pause, Play, X } from "lucide-react";
 
@@ -282,6 +284,7 @@ export function GenerationView({
   const minutes = best ? best.summary.estimatedMinutes : (progress?.minutes ?? 0);
   const quests = best ? best.summary.questCount : (progress?.questsScanned ?? 0);
   const standings = best?.summary.reputations ?? [];
+  const auctionItems = useMemo(() => auctionShoppingList(best?.steps ?? []), [best]);
   const unfinished = useMemo(() => {
     if (!best) return [];
     const { reachedLevel, targetLevel, reputations } = best.summary;
@@ -317,7 +320,7 @@ export function GenerationView({
             {best
               ? `${formatDuration(minutes)} · level ${level} · ${formatNumber(quests)} quests · ${formatNumber(best.summary.stepCount)} steps`
               : (progress?.message ?? "Opening the map of Forever…")}
-            {standings.length > 0 && ` · ${standings.filter(r => r.reached).length}/${standings.length} reputation goals reached`}
+            {standings.length > 0 && ` · ${standings.filter(r => r.reached).length}/${standings.length} reputation goals ${auctionItems.length ? "projected" : "reached"}`}
           </p>
           {searching && (
             <div className="search-status" role="status" aria-live="polite">
@@ -354,6 +357,8 @@ export function GenerationView({
             <p className="muted small generation-note">
               {partial ? (
                 paused ? "Search is paused. This route still has unmet goals." : "Some selected goals are still open. Save this partial route now, or let the search continue."
+              ) : auctionItems.length ? (
+                "The route uses auction purchases. Check the listed materials before saving."
               ) : paused ? (
                 "Search is paused. Resume it, or take the current best route."
               ) : (
@@ -365,8 +370,9 @@ export function GenerationView({
             </p>
           )}
           {best && !searching && (
-            <p className="muted small generation-note">Search finished after {runs} route{runs === 1 ? "" : "s"}. {partial ? "The best route found still has unmet goals." : "All selected level, dungeon and reputation goals are covered."}</p>
+            <p className="muted small generation-note">Search finished after {runs} route{runs === 1 ? "" : "s"}. {partial ? "The best route found still has unmet goals." : auctionItems.length ? "The projected route meets the selected goals if its auction purchases are available and affordable." : "All selected level, dungeon and reputation goals are covered."}</p>
           )}
+          <AuctionSupplies items={auctionItems} dataset={dataset} />
           {partial && (
             <details className="generation-goals">
               <summary>{unfinished.length} unfinished {unfinished.length === 1 ? "goal" : "goals"}</summary>

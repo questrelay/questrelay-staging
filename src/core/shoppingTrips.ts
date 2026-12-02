@@ -1,6 +1,27 @@
 import type { CharacterProfile, Dataset, GuideStep, Quest } from "./types";
 import { carriedQuestId, questMaterialCosts } from "./questInventory";
 
+export type AuctionSupply = { id: number; quantity: number } | { name: string; quantity: number };
+
+/** Older guides sometimes recorded just the title on a shopping step. */
+export function auctionShoppingList(steps: readonly GuideStep[]): AuctionSupply[] {
+  const supplies = new Map<number | string, AuctionSupply>();
+  for (const step of steps) {
+    if (step.kind !== "collect") continue;
+    const item = step.shoppingItem;
+    const legacy = step.title.endsWith(" at the auction house") ?
+      step.title.match(/^Buy (.+?)(?: ×([\d,]+))? at the auction house$/) : null;
+    if (!step.auctionPurchase && !legacy) continue;
+    const key = item?.id ?? legacy?.[1];
+    if (!key) continue;
+    const quantity = item?.quantity ?? Number(legacy?.[2]?.replaceAll(",", "") ?? 1);
+    const existing = supplies.get(key);
+    if (existing) existing.quantity += quantity;
+    else supplies.set(key, typeof key === "number" ? { id: key, quantity } : { name: key, quantity });
+  }
+  return [...supplies.values()];
+}
+
 interface Errand {
   quest: Quest;
   costs: Map<number, number>;

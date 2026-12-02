@@ -680,6 +680,11 @@ code {
 .generation-map > .card-head { flex: none; }
 .generation-map .map-shell, .generation-map .map-placeholder { flex: 1; min-height: 0; }
 .generation .error-card { grid-column: 1 / -1; }
+.auction-supplies { margin: 8px 0; color: var(--text-soft); font-size: 13px; }
+.auction-supplies summary { color: var(--gold); cursor: pointer; }
+.auction-supplies p { margin: 6px 0; }
+.auction-supplies ul { margin: 0; padding-left: 20px; max-height: 10rem; overflow-y: auto; }
+
 .generation-copy h1 { margin: 7px 0 8px; }
 .phase-list { display: flex; flex-direction: column; gap: 8px; margin: 20px 0; }
 .phase { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }

@@ -68,6 +68,7 @@ import reviewed_pickpockets
 import reviewed_escorts
 import forever_direct_exchanges
 import forever_quest_xp
+import forever_quest_money
 import forever_chain_gates
 import forever_couriers
 import forever_client_starters
@@ -1454,6 +1455,7 @@ def main() -> None:
         packet_levels = {(int(row["quest"]), int(row["minimum"])): int(row["level"]) for row in csv.DictReader(source)}
     direct_exchanges = forever_direct_exchanges.load()
     recorded_xp = forever_quest_xp.load()
+    recorded_money = forever_quest_money.load()
     zone_levels: dict[int, list[int]] = defaultdict(list)
     zone_quest_count: Counter[int] = Counter()
 
@@ -1852,6 +1854,7 @@ def main() -> None:
         if q.get("instantTurnIn") and (r["special_flags"] or 0) & 1:
             q["repeatableExchange"] = True
         forever_quest_xp.apply(q, r["xp_observed"], questxp, recorded_xp)
+        forever_quest_money.apply(q, recorded_money)
         for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
             quests.append(variant)
             zone = variant["zone"]

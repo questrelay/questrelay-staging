@@ -799,6 +799,8 @@ export interface GuideStep {
   reputationFarm?: { faction: number; gain: number; seconds: number };
   /** Number of quest hand-ins represented by a single delivery card. */
   deliveryCount?: number;
+  /** Copper awarded or charged per hand-in when the route was generated. */
+  handInCopper?: number;
   /** Exported camp spawn positions, related factions and local alternative estimate. */
   farmInfo?: string;
   /** Absolute standing that completes this farm step in game. */
@@ -849,6 +851,8 @@ export interface GuideStep {
   minCombatLevel?: number;
   /** A purchase or component collection completes at this carried quantity. */
   shoppingItem?: { id: number; bagTarget: number; quantity?: number; perObjectiveCredit?: number };
+  /** Purchase depends on a live auction listing with an unknown price. */
+  auctionPurchase?: true;
   /** Copper paid at the trainer for an Apprentice Riding objective. */
   ridingFee?: number;
   /** Undiscounted copper reserved for this vendor purchase. */

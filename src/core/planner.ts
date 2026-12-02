@@ -1305,9 +1305,10 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
   if ((full.kind === "transport" || full.kind === "fly") && full.arrival) {
     full.arrival = { ...full.arrival, mapID: state.dataset.zoneById.get(full.arrival.zone)?.map?.id };
   }
-  if (step.kind === "turnin" && step.questId) {
-    const payment = -(state.dataset.questById.get(step.questId)?.rewardMoney ?? 0);
-    if (payment > 0) full.detail = [full.detail, `Pay ${formatMoney(payment)}`].filter(Boolean).join(" · ");
+  if (step.questId && (step.kind === "turnin" || step.deliveryCount != null)) {
+    full.handInCopper = state.dataset.questById.get(step.questId)?.rewardMoney;
+    if (step.kind === "turnin" && full.handInCopper != null && full.handInCopper < 0)
+      full.detail = [full.detail, `Pay ${formatMoney(-full.handInCopper)}`].filter(Boolean).join(" · ");
   }
   if (at.z != null && at.zone === step.zone && at.x === step.x && at.y === step.y) full.z = at.z;
   if (state.pendingWalkMinutes) {
@@ -1319,6 +1320,12 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
     state.pendingRide = undefined;
     state.pendingWalkFrom = undefined;
     state.pendingWalkMinutes = 0;
+  }
+  if (full.auctionPurchase) {
+    // Each requested auction purchase needs at least one copper. This is a
+    // feasibility bound, not a listing price; keep the actual cost unknown.
+    if (state.character.moneyCopper != null) state.moneyCopper -= 1;
+    full.detail = [full.detail, "Check live listings and prices"].filter(Boolean).join(" · ");
   }
   if (full.vendorCopper != null) {
     state.moneyCopper = Math.max(0, state.moneyCopper - full.vendorCopper);
@@ -1473,7 +1480,7 @@ function budgetRouteFlights(state: PlannerState): void {
   const net = steps.map(s => {
     const handIn = s.questId != null && (s.kind === "turnin" || (s.kind === "reputation" && (s.deliveryCount != null || state.repSources.has(s.questId))));
     const reward = handIn ? state.dataset.questById.get(s.questId!)?.rewardMoney ?? 0 : 0;
-    return reward * (s.deliveryCount ?? 1) - (s.ridingFee ?? 0) - (s.vendorCopper ?? 0);
+    return reward * (s.deliveryCount ?? 1) - (s.ridingFee ?? 0) - (s.vendorCopper ?? 0) - Number(!!s.auctionPurchase);
   });
   let required = 0;
   const reserve = new Array<number>(steps.length);
@@ -2511,6 +2518,7 @@ function canWorkQuest(state: PlannerState, quest: Quest, level = state.level, mo
   if (!canPickUpQuest(state, quest, level, mode, dungeon)) return false;
   const objectives = questWork(state, quest, level, mode, dungeon);
   if (!objectives) return false;
+  let remainingCopper = state.moneyCopper;
   return objectives.every(o => {
     if (o.type === "talk" && !canSpeakToNpc(state, o.target)) return false;
     if (o.supplierQuest && o.exchangeInput && (state.bagItems.get(o.exchangeInput.id) ?? 0) < Math.ceil(o.amount * o.exchangeInput.perItem)) return false;
@@ -2523,7 +2531,9 @@ function canWorkQuest(state: PlannerState, quest: Quest, level = state.level, mo
     if (dungeon && !o.locations.length && canDoUnmappedInstanceObjective(state.dataset, dungeon, o, level,
       quest.level, state.character.race, state.character.reputations, state.character.professions, state.character)) return true;
     if (!market && o.locations.length && !o.locations.some(p => p.source === "vendor")) return true;
-    return objectiveDestination(state, o, state.position, quest).location != null;
+    const { location, purchase } = objectiveDestination(state, o, state.position, quest, remainingCopper);
+    remainingCopper -= purchase?.copper ?? Number(purchase?.kind === "auction");
+    return location != null;
   });
 }
 
@@ -2674,7 +2684,7 @@ function farmXp(state: PlannerState, mobLevel: number, kills: number): number {
   return Math.round(earned);
 }
 
-function objectiveDestination(state: PlannerState, objective: QuestObjective, from: Point, quest: Quest): ObjectiveDestination {
+function objectiveDestination(state: PlannerState, objective: QuestObjective, from: Point, quest: Quest, remainingCopper = state.moneyCopper): ObjectiveDestination {
   const questLevel = quest.level;
   if (objective.leadFollower && state.inLog.has(quest.id) &&
       (!located(state.character) || from.zone !== state.character.zone || !objective.locations.some(p => p.zone === from.zone))) {
@@ -2706,19 +2716,31 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
   }
   if (objective.type !== "item" || objective.target == null) return { location: bestObjectiveLocation(objective, from, spawnTravel(state)) };
   const item = state.dataset.items[objective.target];
+  // A paid hand-in still needs its fee after the materials are acquired.
+  const suppliesBudget = remainingCopper + Math.min(0, quest.rewardMoney ?? 0);
   const canBuy = !objective.itemAction && canShopForQuestItem(state.dataset, objective.target, !!objective.locations.length);
   let best: ObjectiveDestination = { location: null };
   let bestMinutes = Infinity;
+  let nearbyVendor: ObjectiveDestination | undefined;
+  let vendorMinutes = Infinity;
   function consider(point: Location, workMinutes: number, purchase?: ObjectiveDestination["purchase"]) {
     // Even an instant journey could not improve on the current source.
-    if (best.location && workMinutes >= bestMinutes) return;
+    const compareFundedVendor = best.purchase?.kind === "auction" && purchase?.kind === "vendor" &&
+      purchase.copper != null && state.character.moneyCopper != null;
+    const cutoff = bestMinutes + (compareFundedVendor ? AUCTION_PURCHASE_MINUTES : 0);
+    if (best.location && workMinutes > cutoff) return;
     const minutes = journeyMinutes(state, from, point) + workMinutes;
     if (!best.location || minutes < bestMinutes) {
       best = { location: point, workMinutes, purchase };
       bestMinutes = minutes;
+    } else if (compareFundedVendor && minutes <= cutoff && minutes < vendorMinutes) {
+      // Allow up to the estimated 30-second shopping interaction to avoid an
+      // unverified listing when a known, affordable vendor is nearly as close.
+      nearbyVendor = { location: point, workMinutes, purchase };
+      vendorMinutes = minutes;
     }
   }
-  if (canBuy) {
+  if (canBuy && (state.character.moneyCopper == null || suppliesBudget > 0)) {
     const auction = nearestAuctionHouse(state.dataset, state.character, from, state.prefs.excludedZones,
       point => journeyMinutes(state, from, point), state.reputation);
     if (auction) consider(auction.location, AUCTION_PURCHASE_MINUTES, { kind: "auction", name: auction.house.name });
@@ -2729,7 +2751,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
       if (!canBuyQuestItem(item, objective.amount, state.character.reputations, state.reputation, state.merchantsFavor) || !canSpeakToNpc(state, point.sourceId)) continue;
       const copper = vendorPurchaseCopper(item, objective.amount, point.sourceId);
       const unverifiedPrice = !!item?.vendorCopperSellers && copper == null;
-      if (state.character.moneyCopper != null && (unverifiedPrice || (copper != null && copper > state.moneyCopper))) continue;
+      if (state.character.moneyCopper != null && (unverifiedPrice || (copper != null && copper > suppliesBudget))) continue;
       const name = state.dataset.npcs[point.sourceId]?.name ?? "the vendor";
       const maxCount = item?.sources.find(source => source.type === "vendor" && source.id === point.sourceId)?.maxCount;
       consider(point, AUCTION_PURCHASE_MINUTES, { kind: "vendor", name, maxCount, copper, unverifiedPrice });
@@ -2738,6 +2760,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
       consider(point, sourceWorkMinutes(state, questLevel, objective.amount, point, objective.target));
     }
   }
+  if (best.purchase?.kind === "auction" && nearbyVendor) best = nearbyVendor;
   if (best.location) {
     const point = best.location;
     best.xp = point.source === "fight" && objective.summonQuest
@@ -3051,7 +3074,7 @@ function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInpu
     if (missing <= 0) return true;
     if (record.readyOnly) return false;
     const sources = state.dataset.items[item.id]?.sources;
-    if (canShopForQuestItem(state.dataset, item.id, !!sources?.length) &&
+    if ((state.character.moneyCopper == null || state.moneyCopper > 0) && canShopForQuestItem(state.dataset, item.id, !!sources?.length) &&
         nearestAuctionHouse(state.dataset, state.character, state.position, state.prefs.excludedZones, undefined, state.reputation)) return true;
     const objective = quest.objectives.find(o => o.type === "item" && o.target === item.id);
     if (objective?.farmTool && !ownedFarmTool(objective, state.bagItems, state.character)) return false;
@@ -3492,6 +3515,7 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
         quest.name, !purchase && usesEstimatedDropRate(location, quantity) ? estimatedDropNote : undefined].filter(Boolean).join(" · "),
       zone: location.zone, x: location.x, y: location.y, questId: quest.id, questName: quest.name,
       shoppingItem: { id: item.id, quantity, bagTarget }, xp: xp || undefined,
+      ...(purchase?.kind === "auction" && { auctionPurchase: true }),
       ...(purchase?.kind === "vendor" ? { npcId: location.sourceId, npcName: purchase.name, vendorCopper: purchase.copper } : {}),
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
     });
@@ -5644,6 +5668,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
       objectiveIndex: objective.i,
       shoppingItem,
+      ...(purchase?.kind === "auction" && { auctionPurchase: true }),
       ...(ridingFee != null ? { ridingFee } : {}),
       ...(purchase?.copper != null ? { vendorCopper: purchase.copper } : {}),
       objectiveRefs: (objective.containerContents ?? [objective]).map(o => ({ questId: quest.id, index: o.i, name: objective.componentOf ?? o.name ?? undefined })),

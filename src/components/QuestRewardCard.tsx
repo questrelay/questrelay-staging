@@ -18,7 +18,7 @@ export function QuestRewardCard({ dataset, step, level, xpLimit = Infinity }: { 
   const { quest, recorded } = entry;
   const xp = level >= 60 ? 0 : recorded?.xp ?? (step.kind === "turnin" ? step.xp ?? 0 : undefined)
     ?? (quest ? Math.round(quest.xp * questXpFactor(level, quest.level)) : 0);
-  const money = recorded?.money ?? quest?.rewardMoney ?? 0;
+  const money = (entry.id === step.questId ? step.handInCopper : undefined) ?? recorded?.money ?? quest?.rewardMoney ?? 0;
   const items = quest?.rewardItems ?? [];
 
   return (

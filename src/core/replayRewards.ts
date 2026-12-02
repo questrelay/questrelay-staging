@@ -114,7 +114,7 @@ export function replayRewards(recordedSteps: GuideStep[], dataset: Dataset, star
       const count = deliveryCount(step, dataset.questById.get(step.questId));
       if (count) {
         const fallback = summaries.get(i);
-        add(step.questId, i, count, step.xp ?? fallback?.xp ?? 0, fallback?.money, step.questName || fallback?.name);
+        add(step.questId, i, count, step.xp ?? fallback?.xp ?? 0, step.handInCopper ?? fallback?.money, step.questName || fallback?.name);
       }
     }
   });
