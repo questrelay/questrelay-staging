@@ -1582,30 +1582,39 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     let best: { inn: Inn; walkAfter: number; transfers?: GuideStep[]; visit?: InnVisit } | undefined;
     const consider = (inn: Inn, visit?: InnVisit) => {
       const detour = visit ? HEARTH_BIND_MINUTES + visit.walk + visit.returnWalk : 0;
-      if (inn.zone !== destination.zone || clock + detour < readyAt || detour + HEARTH_USE_MINUTES >= bestCost) return;
-      const walk = sameZoneWalk(state.dataset, inn, destination) / 420;
+      if (regionOf(inn.zone) !== regionOf(destination.zone) || clock + detour < readyAt || detour + HEARTH_USE_MINUTES >= bestCost) return;
+      const sameMap = inn.zone === destination.zone;
+      const walk = sameMap ? sameZoneWalk(state.dataset, inn, destination) / 420 : Infinity;
       let onward = walk;
       let transfers: GuideStep[] | undefined;
-      if (walk > 0.6 && localStations(state.dataset, inn.zone).length >= 2) {
+      if (!sameMap || (walk > 0.6 && localStations(state.dataset, inn.zone).length >= 2)) {
         const journey = chooseJourney(travelState, inn, destination);
-        if (journey.legs && journey.minutes < walk && detour + HEARTH_USE_MINUTES + journey.minutes < bestCost) {
+        // A city's coordinates use a different map from the surrounding zone.
+        // Require a known connection and replay any lift, portal or flight.
+        if ((journey.legs || (!sameMap && journey.walk.terrainYards !== undefined)) &&
+            journey.minutes < walk && detour + HEARTH_USE_MINUTES + journey.minutes < bestCost) {
           const actual = materializeJourney(state, travelState.flights, inn, destination, level ?? state.level, 0);
-          if (actual.steps.length && actual.minutes < walk) {
+          if (actual.minutes < walk && !actual.steps.some(s => s.manualTransfer)) {
             onward = actual.minutes;
-            transfers = actual.steps;
+            if (actual.steps.length && actual.pendingWalkMinutes) {
+              // A discovery at the flight master can precede an ordinary walk.
+              // Flush that walk so its coordinates and minutes survive the splice.
+              addStep(actual, { kind: "travel", title: `Walk to ${zoneName(state.dataset, destination.zone)}`,
+                zone: destination.zone, x: destination.x, y: destination.y, z: destination.z, journeyDestination: destination });
+            }
+            if (actual.steps.length) transfers = actual.steps;
           }
         }
       }
       const cost = detour + HEARTH_USE_MINUTES + onward;
       if (cost + 1e-8 < bestCost && minutes - cost >= minimumSaving) {
         bestCost = cost;
-        best = { inn, walkAfter: transfers ? 0 : walk, transfers, visit };
+        best = { inn, walkAfter: transfers ? 0 : onward, transfers, visit };
       }
     };
     if (bound) consider(bound);
-    for (const inn of state.dataset.innByZone.get(destination.zone) ?? []) {
-      const visit = visits.get(inn.id);
-      if (visit && inn.id !== bound?.id) consider(inn, visit);
+    for (const visit of visits.values()) {
+      if (visit.inn.id !== bound?.id) consider(visit.inn, visit);
     }
     if (!best) return false;
     if (best.visit) {

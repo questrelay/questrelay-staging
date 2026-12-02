@@ -66,3 +66,50 @@ it("does not use a landing until the later quest step that discovers it", async 
   expect(steps.slice(0, 2).map(s => s.kind)).toEqual(["hearth", "accept"]);
   expect(steps.findIndex(s => s.kind === "talk" && s.flightTo === 20)).toBeGreaterThan(1);
 });
+
+function runRegionalQuest(quest: Quest, faction: number, character: Partial<CharacterProfile>) {
+  const dataset = { ...catalog, quests: [quest], questById: new Map([[quest.id, quest]]), repeatables: [], mobReputation: [], dungeons: [] };
+  return planRoute(dataset, {
+    character: { name: "Traveler", class: 1, race: 6, level: 48, xp: 0, source: "addon", professions: [], questsDone: [],
+      bagItems: { 6948: 1 }, questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }],
+      reputations: [{ id: faction, name: "Faction", value: 2950, standing: 4, min: 0, max: 3000 }], ...character },
+    preferences: { ...defaultPreferences(48), dungeons: [], mandatoryDungeons: [], reputationGoals: [{ factionId: faction, target: "friendly" }] },
+  });
+}
+
+it.each([
+  { race: 6, quest: 747, faction: 81, hearth: "Thunder Bluff", zone: 1497, x: 63.42, y: 48.6, onward: "lift" },
+  { race: 4, quest: 486, faction: 69, hearth: "Darnassus", zone: 1519, x: 60.34, y: 75.08, onward: "walk" },
+])("uses the inn in $hearth to reach its surrounding zone via the real $onward", async example => {
+  const quest = catalog.questById.get(example.quest)!;
+  const character = { race: example.race, zone: example.zone, x: example.x, y: example.y, hearth: example.hearth };
+  for (const origin of [{ x: example.x, y: example.y }, { x: undefined, y: undefined }]) {
+    const route = await runRegionalQuest(quest, example.faction, { ...character, ...origin });
+    const baseline = await runRegionalQuest(quest, example.faction, { ...character, ...origin, hearth: "", bagItems: {} });
+    const cast = route.steps[0];
+    expect(cast).toMatchObject({ kind: "hearth", time: 0.5 });
+    expect(route.steps.some(s => s.kind === "turnin" && s.questId === quest.id)).toBe(true);
+    expect(route.steps.some(s => s.manualTransfer || /zeppelin|boat/i.test(s.title))).toBe(false);
+    if (example.onward === "lift") expect(route.steps[1].title).toMatch(/lift/i);
+    else expect(cast.journeyDestination).toMatchObject({ zone: quest.end!.zone, x: quest.end!.x, y: quest.end!.y });
+    const fromInn = await runRegionalQuest(quest, example.faction, { ...character, hearth: "", bagItems: {}, zone: cast.zone, x: cast.x, y: cast.y });
+    expect(route.summary.estimatedMinutes).toBeCloseTo(0.5 + fromInn.summary.estimatedMinutes);
+    expect(route.summary.estimatedMinutes).toBeLessThan(baseline.summary.estimatedMinutes - 5);
+  }
+});
+
+it("counts the walk from a newly learned flight master after hearthing", async () => {
+  const source = catalog.questById.get(772)!;
+  // A hand-in beside the Thunder Bluff master, expressed in Mulgore coordinates.
+  const point = { zone: 215, x: 39.5, y: 36 };
+  const quest = { ...source, end: { ...source.end!, ...point, locations: [point] } };
+  const flightPoints = { known: [], unavailable: [22] };
+  const route = await runRegionalQuest(quest, 81, { zone: 1497, hearth: "Thunder Bluff", flightPoints });
+  const [cast, discovery, walk] = route.steps;
+  expect(route.steps.map(s => s.kind)).toEqual(["hearth", "talk", "travel", "turnin"]);
+  expect(discovery.flightTo).toBe(22);
+  expect(walk).toMatchObject({ ...point, walkFrom: { zone: 215 }, journeyDestination: point });
+  expect(walk.time! - discovery.time!).toBeCloseTo(walk.travelMinutes!);
+  const fromInn = await runRegionalQuest(quest, 81, { zone: cast.zone, x: cast.x, y: cast.y, flightPoints, bagItems: {} });
+  expect(route.summary.estimatedMinutes).toBeCloseTo(0.5 + fromInn.summary.estimatedMinutes);
+});
