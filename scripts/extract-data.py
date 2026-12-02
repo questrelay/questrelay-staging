@@ -2039,9 +2039,10 @@ def main() -> None:
         if area in BATTLEGROUND_AREAS:
             continue
         areas = dungeon_areas.get(area, {area})
+        outdoor_quests = reviewed_instance_objectives.OUTDOOR_DUNGEON_QUESTS.get(area, ())
         dq = []
         for q in quests:
-            if q.get("area") in areas or reviewed_instance_objectives.OUTDOOR_DUNGEON_QUESTS.get(q["id"]) in areas:
+            if q.get("area") in areas or q["id"] in outdoor_quests:
                 dq.append(q)
             elif q["start"] and q["start"].get("area") in areas:
                 dq.append(q)
@@ -2053,7 +2054,9 @@ def main() -> None:
                 dq.append(q)
         if not dq:
             continue
-        levels = sorted(q["level"] for q in dq)
+        # Outdoor class turn-ins can cluster at one level. Keep the entry and
+        # timing estimates anchored to quests originally filed in the instance.
+        levels = sorted(q["level"] for q in dq if q["id"] not in outdoor_quests)
         if not levels or min(levels) > 60:
             continue
         if len(levels) >= 5:

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { currentStep } from "../core/guide";
-import type { CharacterProfile, Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
+import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
 import { FarmStanding } from "./FarmStanding";
 import { Badge, SearchInput } from "./ui";
 import {
@@ -44,6 +44,7 @@ type Filter = "all" | "quests" | "travel" | "extras";
 
 export function GuideStepList({
   guide,
+  questById,
   progress,
   profile,
   onToggle,
@@ -51,6 +52,7 @@ export function GuideStepList({
   compact = false,
 }: {
   guide: Guide;
+  questById: Dataset["questById"];
   progress: GuideProgress;
   profile: CharacterProfile | null;
   onToggle: (stepId: string, done: boolean) => void;
@@ -62,16 +64,32 @@ export function GuideStepList({
   const done = useMemo(() => new Set(progress.completed), [progress.completed]);
   const current = currentStep(guide, progress);
 
+  const entries = useMemo(() => guide.steps.map(step => {
+    const ids = new Set<number>();
+    if (step.questId) ids.add(step.questId);
+    const terms = [step.title, step.detail, step.zoneName, step.npcName, step.questName];
+    for (const ref of step.objectiveRefs ?? []) {
+      ids.add(ref.questId);
+      terms.push(ref.name);
+    }
+    for (const reward of step.questRewards ?? []) {
+      ids.add(reward.id);
+      terms.push(reward.name);
+    }
+    for (const id of ids) terms.push(questById.get(id)?.name);
+    return { step, ids, text: terms.join(" ").toLowerCase() };
+  }), [guide.steps, questById]);
+
   const steps = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return guide.steps.filter((step) => {
-      if (filter === "quests" && !step.questId) return false;
+    const questId = /^#?\d+$/.test(q) ? Number(q.replace(/^#/, "")) : undefined;
+    return entries.filter(({ step, ids, text }) => {
+      if (filter === "quests" && !ids.size) return false;
       if (filter === "travel" && step.kind !== "travel" && step.kind !== "fly" && step.kind !== "transport" && step.kind !== "hearth") return false;
       if (filter === "extras" && !["dungeon", "profession", "train", "reputation", "note"].includes(step.kind)) return false;
-      if (!q) return true;
-      return `${step.title} ${step.detail ?? ""} ${step.zoneName}`.toLowerCase().includes(q);
-    });
-  }, [filter, guide.steps, query]);
+      return !q || (questId !== undefined && ids.has(questId)) || text.includes(q);
+    }).map(entry => entry.step);
+  }, [entries, filter, query]);
 
   let lastZone = 0;
   return (

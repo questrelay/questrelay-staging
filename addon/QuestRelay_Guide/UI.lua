@@ -489,6 +489,8 @@ local function trackerData(self, guide, step)
   data.kind = string.upper(step.kind or "step") .. (step.optional and "  ·  optional" or "")
   local needed, actual = self:CombatLevelWait(step)
   if needed then data.kind = string.format("Level %d needed  ·  You are level %d", needed, actual) end
+  local logNotice = self:PickupLogNotice(step)
+  if logNotice then data.kind = data.kind .. "  ·  " .. logNotice .. ". Turn in a quest to free a slot." end
   if step.shoppingItem then data.kind = data.kind .. "  ·  " .. self:ShoppingProgressText(step) end
   data.title = self:DisplayStepTitle(step, "Next step")
   data.standing = self:FarmStandingText(step)

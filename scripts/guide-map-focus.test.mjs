@@ -33,6 +33,33 @@ async function openGuide(context) {
   return page;
 }
 
+test("quest search finds shared objectives and the dungeon run that earns the quest reward", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const saved = { ...guide, steps: [
+    { ...guide.steps[0], kind: "collect", title: "Collect supplies", questId: 4449, questName: "Caught!",
+      objectiveRefs: [{questId:4449,index:2,name:"Silk Cloth"},{questId:617,index:1,name:"Akiris Reed"}] },
+    { ...guide.steps[1], kind: "dungeon", title: "Run Razorfen Kraul", dungeonId:491,
+      questRewards:[{ id:79360,name:"Elemental Aid",xp:100,money:0 }] },
+    { ...guide.steps[0], id:"walk", title:"Walk to the inn", kind:"travel" },
+  ] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
+  await page.getByRole("tab", {name:/^Steps/}).click();
+  const rows = page.getByRole("region", {name:"Route steps"});
+  const search = page.getByPlaceholder("Find a step or quest…");
+  await page.getByRole("button", {name:"Quests",exact:true}).click();
+  await rows.getByText("Run Razorfen Kraul", {exact:true}).waitFor({timeout:5000});
+  assert.equal(await rows.getByText("Walk to the inn", {exact:true}).count(), 0);
+  for (const lookup of ["Akiris by the Bundle", "Silk Cloth", "#617", "Caught!"]) {
+    await search.fill(lookup);
+    await rows.getByText("Collect supplies", {exact:true}).waitFor();
+    assert.equal(await rows.getByText("Run Razorfen Kraul", {exact:true}).count(), 0);
+  }
+  await search.fill("Elemental Aid");
+  await rows.getByRole("button", {name:"Run Razorfen Kraul",exact:true}).click();
+});
+
 test("neutral goals and legacy negative starting standings use the actual route gain", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

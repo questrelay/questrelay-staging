@@ -1,12 +1,13 @@
 import type { Dataset, EntityRef, ItemRecord, Quest, QuestObjective } from "./types";
 import { GENERATED_QUEST_OVERRIDES } from "./foreverQuestOverrides.generated";
 
-// Tradeable recipe outputs used by the Badlands hand-ins and A Broken Trap.
+// Tradeable recipe outputs used by quest hand-ins.
 // The item IDs and professions match ForeverArtisan's SeedRecipes and the
 // AtlasLootClassic_Crafting recipe lists. A spell-name match alone can also
 // describe a quest item, so it cannot establish this purchase alternative.
 export const MARKET_CRAFTS: ReadonlyMap<number, string> = new Map([
   [2841, "Mining"], // Bronze Bar, made with Smelt Bronze (2659)
+  [3575, "Mining"], // Iron Bar, made with Smelt Iron (3307)
   [12359, "Mining"], // Thorium Bar, made with Smelt Thorium (16153)
   [2868, "Blacksmithing"], // Patterned Bronze Bracers
   [3823, "Alchemy"],       // Lesser Invisibility Potion

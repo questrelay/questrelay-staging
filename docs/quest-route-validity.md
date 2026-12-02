@@ -6,20 +6,20 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 61,291 scenarios and replayed 83,653 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,291 scenarios and replayed 84,730 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,781 |
-| Starting with the needed materials | 586 |
+| Starting at pickup with the required character eligibility | 3,805 |
+| Starting with the needed materials | 564 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 185 |
-| No hand-in in the tested scenarios | 209 |
+| Starting with an explicit client-ready hand-in | 184 |
+| No hand-in in the tested scenarios | 208 |
 
-The 209 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
+The 208 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,352 steps covering 1,561 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,075 steps covering 1,544 distinct quests. It found zero violations of the checked rules.
 
 ## Hammerfall and The Hammer May Fall
 
@@ -88,6 +88,8 @@ Two off-map destinations illustrate the limit of a zone pin. VMaNGOS places Mist
 ## Dungeon loot that requires an encounter
 
 For the Horde shaman quest *Elemental Aid*, completing one version of *Call of Air* unlocks the run to Razorfen Kraul. Orgrimmar, Thunder Bluff, and the Windshaper Skyborne trainer each offer a version. Both factions collect Charlga Razorflank’s Tattered Note during the run and return it to their outdoor quest giver. A shaman who already has the note can hand it in without another run. Windshaper Skyborne shamans can continue to *Storm, Earth, and Fire* after *Eyes on the Sky*. [Horde quest and trainer alternatives](https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/zones/kalimdor/thousand%20needles.lua#L162-L175) · [Forever shaman races](https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/.config/constants/races.lua#L15-L23) · [Alliance quest](https://www.wowhead.com/forever/quest=96264/elemental-aid)
+
+Both factions can collect Atal'ai Haze in the Sunken Temple. Alliance characters return it to Muigin in Un'Goro Crater, and Horde characters return it to Larion there. Class quests can also send players into the temple for items before an outdoor hand-in. Warriors can collect Roogug's Vial of Phlogiston in Razorfen Kraul alongside the outdoor parts of their armor quests. In Scholomance, a shaman uses the supplied Divination Scryer to summon Death Knight Darkreaver. [Haze of Evil](https://www.wowhead.com/forever/quest=4143/haze-of-evil) · [Zapper Fuel](https://www.wowhead.com/forever/quest=4146/zapper-fuel) · [Vial of Phlogiston](https://www.wowhead.com/forever/item=6841/vial-of-phlogiston) · [The Darkreaver Menace](https://www.wowhead.com/forever/quest=8258/the-darkreaver-menace)
 
 For *Blueleaf Tubers*, both factions collect the crate, manual and command stick from Mebok’s tables in Ratchet before entering Razorfen Kraul. The dungeon step explains how to summon the gopher, command it to dig and loot six tubers. A character carrying some supplies only collects what is missing. [Forever quest instructions](https://www.wowhead.com/forever/quest=1221/blueleaf-tubers)
 

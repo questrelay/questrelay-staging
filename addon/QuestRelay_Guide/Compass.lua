@@ -522,6 +522,9 @@ function QuestRelay:RefreshCompass()
     end
   end
 
+  local logNotice = self:PickupLogNotice(step)
+  if logNotice then detail = detail and (detail .. "  ·  " .. logNotice) or logNotice end
+
   local scroll = self.CompassScroll
   local offset = frame.displayedStep == step and scroll:GetVerticalScroll() or 0
   frame.displayedStep = step

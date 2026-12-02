@@ -88,6 +88,11 @@ def apply(quest, row, spawns):
                        actionItems=[13156], locations=points(spawns, "npc", 8529, "fight"))
             if row["source_item_id"] == 13156:
                 quest["itemOnAccept"] = quest["requiredParcel"] = 13156
+        elif qid == 8258 and target == 18880:
+            if row["source_item_id"] == 18746:
+                quest["itemOnAccept"] = 18746
+            obj.update(actionItems=[18746],
+                       instruction="Use the Divination Scryer in the Great Ossuary in Scholomance. Defeat the spirits and Death Knight Darkreaver, then loot his head.")
         elif qid == 7647:
             if row["source_item_id"] == 18804:
                 quest["itemOnAccept"] = 18804
@@ -106,7 +111,7 @@ def apply(quest, row, spawns):
                 obj.update(actionItems=[tool], actionTitle="Summon with the Brazier of Beckoning and defeat " + obj["name"])
 
 
-AFFECTED = {qid for qid, _ in EXCHANGES.keys() | ASSEMBLIES.keys()} | MANUAL.keys() | VALTHALAK.keys() | {1045, 1089, 4041, 5206, 7647}
+AFFECTED = {qid for qid, _ in EXCHANGES.keys() | ASSEMBLIES.keys()} | MANUAL.keys() | VALTHALAK.keys() | {1045, 1089, 4041, 5206, 7647, 8258}
 
 if __name__ == "__main__":
     import argparse

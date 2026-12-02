@@ -10,11 +10,22 @@ The area identifies the instance. No indoor coordinates are inferred.
 # https://www.wowhead.com/forever/dungeon-journal/city-of-dalaran
 DALARAN_RESIDENTS = {246016, 246017, 246020, 246600, 246664, 247001, 247003, 247126}
 
-# Elemental Aid has outdoor contacts for each faction, but both quest texts
-# require the Tattered Note from Charlga Razorflank in Razorfen Kraul.
-# https://www.wowhead.com/forever/quest=79360/elemental-aid
-# https://www.wowhead.com/forever/quest=96264/elemental-aid
-OUTDOOR_DUNGEON_QUESTS = {79360: 491, 96264: 491}
+# Outdoor quest contacts with required work in a specific instance. Membership
+# leaves the outdoor pickup and hand-in intact, including a carried quest item.
+# IDs have matching Forever quest/item tooltips and the Classic quest text or
+# encounter source. A marketable material alone does not establish membership.
+OUTDOOR_DUNGEON_QUESTS = {
+    491: {1701, 1838, 79360, 96264},  # Roogug's vial and Charlga's note.
+    796: {1951},  # Rituals of Power, in the Monastery library.
+    1337: {1956},  # Obsidian Sentinel's power source.
+    1477: {4143, 4146, 8232, 8236, 8253, 8257, 8413, 8418, 8422, 8425, 9053},
+    1583: {5306, 6821},  # Vosh'gajin and Pyroguard Emberseer.
+    2017: {5305, 5307},  # The Crimson Hammersmith and Black Guard Swordsmith.
+    2057: {8258},  # Death Knight Darkreaver in the Great Ossuary.
+    2557: {7581},  # Whole Dire Maul or the Warpwood Quarter selection.
+    10027: {7581},
+    2717: {6822, 6824},  # Duke Hydraxis's kills and four boss hands.
+}
 
 # These item/source combinations have documented loot inside the instance.
 # Some source IDs also occur outside. Preserve those independent sightings.

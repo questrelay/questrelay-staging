@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.48"
+QuestRelay.VERSION = "0.0.49"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1162,7 +1162,18 @@ function QuestRelay:QuestLogFull()
     if ok and type(value) == "number" and not (issecretvalue and issecretvalue(value)) and value > 0 then cap = value end
   end
   cap = cap or MAX_QUESTS
-  return type(cap) == "number" and not (issecretvalue and issecretvalue(cap)) and cap > 0 and held >= cap
+  if type(cap) == "number" and not (issecretvalue and issecretvalue(cap)) and cap > 0 and held >= cap then
+    return true, held, cap
+  end
+  return false
+end
+
+function QuestRelay:PickupLogNotice(step)
+  if step.kind ~= "accept" or self:IsBrowsing() or self:IsDone(step.id) then return end
+  local full, held, cap = self:QuestLogFull()
+  if full and not self:QuestLogIndex(step.questName, step.quest) then
+    return string.format("Quest log full (%d/%d)", held, cap)
+  end
 end
 
 function QuestRelay:QuestLogInfo(index)
