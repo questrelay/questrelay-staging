@@ -6,15 +6,15 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 60,987 scenarios and replayed 84,162 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 60,981 scenarios and replayed 84,210 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,807 |
+| Starting at pickup with the required character eligibility | 3,809 |
 | Starting with the needed materials | 555 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 183 |
+| Starting with an explicit client-ready hand-in | 181 |
 | No hand-in in the tested scenarios | 216 |
 
 The 216 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
@@ -23,13 +23,23 @@ Four timed escorts now reach a hand-in from pickup in the replay. The guide walk
 
 The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 43,693 steps covering 1,471 distinct quests. It found zero violations of the checked rules.
 
+## Zero-XP quests that help with another task
+
+Lotwil's introduction in the Badlands awards zero XP. Completing it opens Lucien's 3,450-XP delivery of Cog #5 and, when the character can fight the guardian, Lotwil's 4,850-XP follow-up. The planner prices the trip to the introduction together with the delivery it unlocks. [Forever reward records](recorded-quest-xp.md)
+
+For *Keeping Pace*, speak to Zamek and trigger the diversion. Open the plans in Rizzle's western hut while he investigates, and accept *Rizzle's Schematics* there. The guide keeps the diversion open even when the client already marks *Keeping Pace* ready. After leaving the hut without the follow-up, the planner needs a current quest-log entry to verify that the player obtained it. [Keeping Pace](https://www.wowhead.com/forever/quest=1190/keeping-pace#comments)
+
+In Azshara, *Meeting with the Master* is a repeatable teleport from Sanath Lim-yo to the path up to Archmage Xylem. Xylem's pickup and hand-in cards explain how to get there from below the cliffs. The service itself awards zero XP. [Meeting with the Master](https://www.wowhead.com/forever/quest=3503/meeting-with-the-master)
+
 ## Hammerfall and The Hammer May Fall
 
-Tallow offers *The Hammer May Fall* until the player accepts Drum Fel’s first *Call to Arms*. Turning in *Call to Arms* permanently closes Tallow’s offer. Other Hammerfall quests can be done beforehand. When a guide visits Drum Fel’s camp before a planned pickup from Tallow, the first quest stop there reminds the player to wait. [Wowhead player reports](https://www.wowhead.com/forever/quest=676/the-hammer-may-fall#comments) · [Questie’s Forever quest rules](https://github.com/Questie/QuestieDB/blob/aa1d7e7294596cf50a6fd0946dfae0d969cb9623/src/corrections/Forever/legacy/classicQuestFixes.lua#L525-L531)
+Tallow offers *The Hammer May Fall* until the player accepts Drum Fel’s first *Call to Arms*. Turning in *Call to Arms* permanently closes Tallow’s offer. Other Hammerfall quests can be done beforehand. When a guide visits Hammerfall before the pickup from Tallow, the reminder appears on the first quest interaction with Drum Fel. If the guide only visits other nearby quest givers, it shows the reminder at the first such stop. [Wowhead player reports](https://www.wowhead.com/forever/quest=676/the-hammer-may-fall#comments) · [Questie’s Forever quest rules](https://github.com/Questie/QuestieDB/blob/aa1d7e7294596cf50a6fd0946dfae0d969cb9623/src/corrections/Forever/legacy/classicQuestFixes.lua#L525-L531)
 
 During sync and regeneration, a partial addon export can omit earlier turn-ins. Quest Relay carries forward confirmed completions for the same character when the catalog verifies that the quest permanently closes an introduction. This includes the first *Call to Arms*. An earlier acceptance alone leaves the player free to abandon the quest and return to Tallow.
 
 All three stages share the title *Call to Arms*. If an older export lists that title as completed, every possible stage establishes that the character turned in the first Witherbark hunt. If both earlier turn-ins are known, an active *Call to Arms* belongs to the third stage. When the quest log returns a translated title, a fresh addon export checks the same entry for its numeric quest ID.
+
+The original addon sometimes copied a quest ID from a later guide step with the same title. If an original-format export pairs the last *Call to Arms* ID with all three Witherbark objectives from the first stage, the planner keeps the stage unresolved. Abandoning the first hunt then leaves Tallow's offer available.
 
 The addon checks the unfinished guide before it accepts a ready quest or claims a reward at an NPC. For example, bringing eight Painted Gnoll Armbands to Deputy Rainer leaves *Westbrook Garrison Needs Help!* open until its planned hand-in. The same rule protects the Horde introduction *Sergra Darkthorn* when the player already has the beaks for *Plainstrider Menace*.
 

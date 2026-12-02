@@ -1,11 +1,11 @@
 import { version as appVersion } from "../../package.json";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
-import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep } from "./types";
+import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, QuestLogEntry } from "./types";
 import { makeId, sanitizeProfile, stepTravelDetail } from "./guide";
 import { checkedWalkPath } from "./addonWalks";
 import { checkedFarmInfo } from "./addonFarms";
 import type { QuestItemRequirements } from "./questItems";
-import { carriedQuestId, mandatoryQuestHistory, questsNamed } from "./questInventory";
+import { carriedQuestId, mandatoryQuestHistory, questObjectiveProgress, questsNamed } from "./questInventory";
 import { readGuideFile } from "./guideFile";
 
 /** LibDeflate's printable alphabet, used by the addon to decode the string. */
@@ -431,7 +431,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.55";
+export const GUIDE_ADDON_VERSION = "0.0.56";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide
@@ -475,6 +475,29 @@ export function crlf(text: string): string {
   return text.replace(/\r?\n/g, "\r\n");
 }
 
+// The original export had no version field. Later exporters added fields and removed
+// the title-based ID guess. Only examine the exact original layout for a contradiction.
+const firstProfileFields = new Set("name realm race class level xp xpMax rested zone zoneName x y hearth questsDone questLog professions reputations source updatedAt".split(" "));
+
+function conflictingLegacyQuestId(dataset: Dataset, entry: QuestLogEntry, owner: Partial<CharacterProfile>): number | undefined {
+  if (!entry.questId || !Number.isSafeInteger(entry.questId) || entry.questId < 1 || !entry.objectives?.length ||
+      Object.keys(entry).length !== 3 || !Object.hasOwn(entry, "title")) return;
+  const matches = questsNamed(dataset, entry.title, owner);
+  if (matches.length < 2 || !matches.some(q => q.id === entry.questId)) return;
+  // The old client could return objectives by guessed ID or by native log slot.
+  // Require every counted slot row to identify one different stage without using quest history.
+  const fromRows = carriedQuestId(dataset, { title: entry.title, objectives: entry.objectives }, { race: owner.race, class: owner.class });
+  if (!fromRows || fromRows === entry.questId) return;
+  const stage = dataset.questById.get(fromRows);
+  if (stage?.objectives.length !== entry.objectives.length) return;
+  for (const objective of stage.objectives) {
+    const row = questObjectiveProgress(entry.objectives, stage, objective);
+    const count = row?.text.match(/\b(\d+)\s*\/\s*(\d+)\b/);
+    if (!count || Number(count[2]) !== objective.amount || Number(count[1]) > objective.amount) return;
+  }
+  return entry.questId;
+}
+
 /** Parse the SavedVariables JSON string the addon writes, or a pasted profile JSON. */
 export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
   let value = text.trim();
@@ -499,15 +522,15 @@ export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
     }
   }
   const owner = { race: parsed.race, class: parsed.class, questsDone: [...questsDone] };
-  const questLog = (parsed.questLog ?? []).map((q) => ({
-    title: String(q.title ?? "Unknown quest"),
-    questId: carriedQuestId(dataset, { ...q, title: String(q.title ?? "") }, owner),
-    failed: q.failed,
-    readyForTurnIn: q.readyForTurnIn,
-    timeLeftSeconds: q.timeLeftSeconds,
-    timeLeftVerified: q.timeLeftVerified,
-    objectives: q.objectives,
-  }));
+  const fields = Object.keys(parsed);
+  const legacyLayout = parsed.source === "addon" && parsed.zone === null && fields.length === firstProfileFields.size &&
+    fields.every(field => firstProfileFields.has(field));
+  const questLog = (parsed.questLog ?? []).map((q) => {
+    const title = String(q.title ?? "Unknown quest");
+    const reportedQuestId = legacyLayout ? conflictingLegacyQuestId(dataset, q, owner) : undefined;
+    if (reportedQuestId) return { ...q, title, questId: undefined, reportedQuestId };
+    return { ...q, title, questId: carriedQuestId(dataset, { ...q, title }, owner) };
+  });
   if (sharedCompletions.length && dataset.meta.permanentBreadcrumbTargets?.length) {
     const carried = questLog.map(q => q.questId ? [q.questId] :
       questsNamed(dataset, q.title, owner).filter(match => !match.instantTurnIn).map(match => match.id));

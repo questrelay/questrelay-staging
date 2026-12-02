@@ -244,15 +244,17 @@ do
   local trip = {id="journey",kind="travel",quest=0}
   local shared = questCard("shared","collect")
   shared.objectives = {{quest=5321,index=1},{quest=938,index=1}}
-  QuestRelayGuides = {escort={name="escort",steps={shared,accept,escort,trip,handin}}}
+  local oldShared = questCard("old-shared","collect")
+  oldShared.detail = "For The Sleeper Has Awakened and Mist"
+  QuestRelayGuides = {escort={name="escort",steps={shared,oldShared,accept,escort,trip,handin}}}
   QuestRelayActive = "escort"
   local state = QuestRelay:State()
-  state.done = {shared=true,accept=true,escort=true,journey=true}
+  state.done = {shared=true,["old-shared"]=true,accept=true,escort=true,journey=true}
   state.current = handin.id
   local failed, held = true, true
   C_QuestLog.GetInfo = function() return held and {title=name,questID=5321,isFailed=failed} or nil end
   QuestRelay:CheckCurrentObjectives()
-  assert(QuestRelay:CurrentStep()==accept and state.done.shared and not state.done.escort and not state.done.journey,
+  assert(QuestRelay:CurrentStep()==accept and state.done.shared and state.done["old-shared"] and not state.done.escort and not state.done.journey,
     "a failed follower clears its own prior credit and direct onward trip, preserving shared work")
   held=false
   QuestRelay:CheckCurrentObjectives()

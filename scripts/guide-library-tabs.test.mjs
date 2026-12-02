@@ -590,6 +590,18 @@ test("a legacy Call to Arms completion keeps Tallow's offer closed after a newer
   assert.equal(saved.updatedAt, recent.updatedAt);
 });
 
+test("abandoning the first hunt after a conflicting original addon export leaves Tallow available", async t => {
+  const [page] = await twoTabs(t);
+  const original = JSON.parse(await readFile(new URL("../tests/fixtures/legacy-guessed-quest-profile.json", import.meta.url), "utf8"));
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.profile")));
+  await importGameProfile(page, original);
+  await page.reload();
+  assert.equal((await stored()).questLog[0].reportedQuestId, 679);
+  const recent = { ...original, zone: 267, bagItems: {}, questsDone: [655], questLog: [], updatedAt: "2026-12-01T12:00:00Z" };
+  await importGameProfile(page, recent);
+  assert.deepEqual((await stored()).questsDone, [655]);
+});
+
 test("the guide wizard uses the retained imported snapshot and still permits manual level edits", async t => {
   const [page] = await twoTabs(t);
   const latest = { ...guide.character, realm: "Forever", level: 49, xp: 1000,

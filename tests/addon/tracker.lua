@@ -732,6 +732,20 @@ do
   assert(state.done.wings and state.done.boat and state.done.cutlass and not state.done.shared,
     "a completed parent no longer needs its own offering")
 end
+do
+  local distraction = { id="diversion", kind="turnin", quest=1191 }
+  local plans = { id="plans", kind="turnin", quest=1190 }
+  function QuestRelay:Steps() return { distraction, plans } end
+  QuestRelayDB.completedQuestIds = { [1191]=true }
+  state.done, state.turnedIn = {}, nil
+  eventFrame:RunScript("OnEvent", "QUEST_TURNED_IN", 1137)
+  assert(not state.done.diversion and not state.done.plans)
+  eventFrame:RunScript("OnEvent", "QUEST_TURNED_IN", 1191)
+  assert(state.done.diversion and not state.done.plans, "only the current diversion has occurred")
+  state.done, state.turnedIn = {}, nil
+  eventFrame:RunScript("OnEvent", "QUEST_TURNED_IN", 1190)
+  assert(state.done.diversion and state.done.plans, "reaching the plans also proves that the diversion is no longer needed")
+end
 print("tracker layout tests passed")
 -- A single real hand-in must never clear all later deliveries of a repeatable quest.
 do

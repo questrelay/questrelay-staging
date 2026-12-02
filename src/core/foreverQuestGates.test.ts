@@ -14,8 +14,8 @@ beforeAll(async () => {
   finally { vi.unstubAllGlobals(); }
 });
 
-it("protects Tallow's optional introduction on the first Hammerfall visit in a newly generated guide", async () => {
-  const quests = [638, 655, 676, 677, 678, 679, 680].map(id => world.questById.get(id)!);
+it("protects Tallow's introduction at Drum Fel or an earlier Hammerfall stop in a newly generated guide", async () => {
+  const quests = [638, 655, 676, 677, 678, 679, 680, 92707].map(id => world.questById.get(id)!);
   const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
   const visit = scope.questById.get(638)!;
   const camp = visit.end!;
@@ -31,6 +31,14 @@ it("protects Tallow's optional introduction on the first Hammerfall visit in a n
   const cue = "Turn in The Hammer May Fall before accepting Drum Fel's Call to Arms.";
   expect(fresh.steps.filter(s => s.detail?.includes(cue)).map(s => s.questId)).toEqual([638]);
   expect(decodeGuide(encodeGuide(fresh)).steps.find(s => s.questId === 638)?.detail).toContain(cue);
+
+  const giant = scope.questById.get(92707)!;
+  const twoContacts = await route({ questLog: [...character.questLog, { questId: giant.id, title: giant.name, readyForTurnIn: true }],
+    bagItems: Object.fromEntries(giant.objectives.filter(o => o.type === "item").map(o => [o.target!, o.amount])) });
+  const visits = twoContacts.steps.filter(s => s.kind === "turnin");
+  expect(visits.slice(0, 2).map(s => s.questId)).toEqual([638, 92707]);
+  const exported = decodeGuide(encodeGuide(twoContacts));
+  expect(exported.steps.filter(s => s.detail?.includes(cue)).map(s => s.questId)).toEqual([92707]);
 
   for (const patch of [
     { questsDone: [677] },

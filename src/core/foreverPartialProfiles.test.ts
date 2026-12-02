@@ -1,4 +1,5 @@
 import { beforeAll, expect, it, vi } from "vitest";
+import oldProfile from "../../tests/fixtures/legacy-guessed-quest-profile.json";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { parseProfile } from "./addon";
 import { loadDataset } from "./data";
@@ -352,4 +353,30 @@ it("allows a repeatable same-title quest to be held again", () => {
   expect(parse([1878]).questLog[0].questId).toBe(1878); // Its repeat turn-in requires the initial bounty.
   expect(parse([1707, 1878]).questLog[0].questId).toBe(1878);
   expect(parse([]).questLog[0].questId).toBeUndefined();
+});
+
+// The 0.0.1 addon emitted this profile when the client omitted the native ID:
+// the last matching title in the guide was #679, while the log slot held #677.
+it("keeps a guessed last-stage ID from closing Tallow after abandoning the first Call to Arms", async () => {
+  const older = parseProfile(JSON.stringify(oldProfile), world);
+  const later = parseProfile(JSON.stringify({ ...oldProfile, questLog: [], questsDone: [655], updatedAt: "2026-12-01T12:00:00Z" }), world);
+  const current = latestSnapshot(older, later, world);
+  expect((await route([676, 677, 678, 679], current)).steps.some(s => s.questId === 676 && s.kind === "accept")).toBe(true);
+  expect(current.questsDone).toEqual([655]);
+  expect(older.questLog[0]).toMatchObject({ reportedQuestId: 679, objectives: oldProfile.questLog[0].objectives });
+  expect(older.questLog[0].questId).toBeUndefined();
+  const reread = parseProfile(JSON.stringify(older), world);
+  expect(reread.questLog).toEqual(older.questLog);
+  expect((await route([676, 677, 678, 679], reread)).steps.some(s => [677, 678, 679].includes(s.questId!))).toBe(false);
+});
+
+it("preserves modern native IDs and positive legacy evidence on otherwise ambiguous quest stages", () => {
+  const original = oldProfile.questLog[0];
+  const lateRows = ["Boulderfist Shaman slain: 0/15", "Boulderfist Lord slain: 0/10"].map(text => ({ text, done: false }));
+  for (const patch of [{ playerGuid: "Player-1-A" }, { questLog: [{ ...original, readyForTurnIn: false }] },
+    { questLog: [{ ...original, objectives: lateRows }] }, { questLog: [{ ...original, objectives: [] }] },
+    { questLog: [{ ...original, objectives: original.objectives.slice(0, 1) }] }]) {
+    expect(parseProfile(JSON.stringify({ ...oldProfile, ...patch }), world).questLog[0].questId).toBe(679);
+  }
+  expect(parseProfile(JSON.stringify({ ...oldProfile, questsDone: [677] }), world).questsDone).toContain(677);
 });

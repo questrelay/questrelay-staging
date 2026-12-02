@@ -114,6 +114,7 @@ try {
     if (q.unresolvedRequirements?.length) flags.push("unresolved-requirement");
     if (q.liveOffer) flags.push("live-offer");
     if (q.liveTurnIn) flags.push("live-hand-in");
+    if (q.offeredAtTurnIn) flags.push("temporary-offer-at-hand-in-" + q.offeredAtTurnIn);
     if (q.turnInHelpers?.length) flags.push("hand-in-helpers-" + q.turnInHelpers.join("+"));
     if (q.rewardMoney < 0) flags.push("turn-in-fee");
     if (q.requiredSkill) flags.push("profession");

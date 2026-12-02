@@ -1,0 +1,40 @@
+{
+  "name": "Oldwarrior",
+  "realm": "Forever",
+  "race": 6,
+  "class": 1,
+  "level": 40,
+  "xp": 600,
+  "xpMax": 50000,
+  "rested": 0,
+  "zone": null,
+  "zoneName": "Hillsbrad Foothills",
+  "x": 61.87,
+  "y": 19.57,
+  "hearth": "Hammerfall",
+  "questsDone": [],
+  "questLog": [
+    {
+      "title": "Call to Arms",
+      "questId": 679,
+      "objectives": [
+        {
+          "text": "Witherbark Axe Thrower slain: 2/10",
+          "done": false
+        },
+        {
+          "text": "Witherbark Headhunter slain: 0/10",
+          "done": false
+        },
+        {
+          "text": "Witherbark Witch Doctor slain: 0/8",
+          "done": false
+        }
+      ]
+    }
+  ],
+  "professions": [],
+  "reputations": [],
+  "source": "addon",
+  "updatedAt": "2026-11-20T12:00:00Z"
+}

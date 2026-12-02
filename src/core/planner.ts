@@ -1396,16 +1396,22 @@ function addHammerfallReminder(dataset: Dataset, steps: GuideStep[]): void {
   if (pickup <= 0) return;
   const drumFel = dataset.questById.get(677)?.start;
   if (!located(drumFel)) return;
+  let contactIndex = -1;
   for (let i = 0; i < pickup; i++) {
     const step = steps[i];
-    if (!step.npcId || (step.kind !== "turnin" && step.kind !== "accept") ||
-        !located(step) || !sameQuestCamp(dataset, step, drumFel)) continue;
-    const hint = "Turn in The Hammer May Fall before accepting Drum Fel's Call to Arms.";
-    // Keep the reminder with the contact line that the in-game compass displays.
-    const [contact, ...details] = (step.detail ?? "").split(" · ");
-    steps[i] = { ...step, detail: [contact ? `${contact}. ${hint}` : hint, ...details].join(" · ") };
-    return;
+    if (!step.npcId || (step.kind !== "turnin" && step.kind !== "accept")) continue;
+    if (step.npcId === drumFel.id) {
+      contactIndex = i;
+      break;
+    }
+    if (contactIndex < 0 && located(step) && sameQuestCamp(dataset, step, drumFel)) contactIndex = i;
   }
+  if (contactIndex < 0) return;
+  const step = steps[contactIndex];
+  const hint = "Turn in The Hammer May Fall before accepting Drum Fel's Call to Arms.";
+  // Keep the reminder with the contact line that the in-game compass displays.
+  const [contact, ...details] = (step.detail ?? "").split(" · ");
+  steps[contactIndex] = { ...step, detail: [contact ? `${contact}. ${hint}` : hint, ...details].join(" · ") };
 }
 
 function finishTravel(state: PlannerState): string | undefined {
@@ -2805,6 +2811,10 @@ function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInpu
       [...state.inLog].some(id => (state.importedDeadlines.get(id) ??
         (state.dataset.questById.get(id)?.timeLimit ? Infinity : 0)) > state.minutes))) return false;
     if (quest.liveOffer) return false;
+    if (quest.offeredAtTurnIn) {
+      const last = state.steps.at(-1);
+      if (last?.kind !== "turnin" || last.questId !== quest.offeredAtTurnIn) return false;
+    }
     if (quest.requiredSpell && (quest.requiredSpell > 0 ? !state.knownSpells.has(quest.requiredSpell) : state.knownSpells.has(-quest.requiredSpell))) return false;
     if (quest.unavailableSpells?.some(id => state.knownSpells.has(id) || !state.character.checkedSpells?.includes(id))) return false;
     if (quest.excludedArtisanSkills?.some(id => state.character.professions.some(p => p.id === id && (!p.max || p.max >= 300)))) return false;
@@ -4101,6 +4111,26 @@ function chainValue(dataset: Dataset, done: Set<number>, questId: number): numbe
   return best;
 }
 
+/** Rank an unrewarded introduction by a paid quest it actually unlocks. */
+function levelingLeadInRate(state: PlannerState, quest: Quest): number {
+  const children = (state.dataset.children.get(quest.id) ?? []).map(id => state.dataset.questById.get(id))
+    .filter((child): child is Quest => !!child && child.xp > 0 && !state.done.has(child.id) &&
+      state.index.eligibleQuestIds.has(child.id) && !pickupPrerequisitesMet(state, child));
+  if (!children.length) return 0;
+  const trial = forkPlannerState(state);
+  addQuest(trial, quest);
+  if (!trial.done.has(quest.id)) return 0;
+  let best = 0;
+  for (const child of children) {
+    if (!isQuestAvailable(trial, child) || !canWorkQuest(trial, child) || !timedQuestFits(trial, child)) continue;
+    const dungeon = trial.index.dungeonFor(child);
+    if (dungeon && !trial.prefs.dungeons.includes(dungeon.id)) continue;
+    const value = questValue(trial, child);
+    if (value.start && value.end) best = Math.max(best, value.xp / Math.max(0.6, trial.minutes - state.minutes + value.minutes));
+  }
+  return best;
+}
+
 function conflictsWithLog(state: PlannerState, quest: Quest): boolean {
   if (quest.replacesStarterFor != null) {
     const target = quest.replacesStarterFor;
@@ -4137,15 +4167,6 @@ function isQuestAvailable(state: PlannerState, quest: Quest, deferred = false, s
   if (!questZone) return false;
   if (done.has(quest.id) && !quest.replacesStarterFor && !summoning) return false;
   if (!reputationQuestAllowed(state, quest, false, undefined, summoning)) return false;
-  if (!summoning && quest.xp <= 0 && !isClassQuest(quest) &&
-      !quest.rewardItems.some(item => !item.choice && state.index.questMaterials.has(item.id))) {
-    if (!quest.objectives.length) return false;
-    // An immediate exchange such as 200 shells for 200 arrows cannot level the
-    // character. Keep exchanges that unlock work or advance a chosen goal.
-    if (quest.requestItemsNpc && quest.rewardMoney <= 0 && !state.inLog.has(quest.id) &&
-        !state.dataset.children.get(quest.id)?.length && !isProfessionQuest(quest) &&
-        !reputationGainFor(state, quest) && !state.index.hasQuestKillAwards(quest)) return false;
-  }
   if (!hasRace(quest, state.character.race) || !hasClass(quest, state.character.class)) return false;
   if (!deferred && quest.level > level + 5) return false;
   if (!deferred && quest.level < level - 11) {
@@ -4161,6 +4182,15 @@ function isQuestAvailable(state: PlannerState, quest: Quest, deferred = false, s
   if (state.prefs.excludedZones.includes(quest.zone)) return false;
   if (isClassQuest(quest) && !state.prefs.includeClassQuests) return false;
   if (isProfessionQuest(quest) && !state.prefs.professions.includes(quest.requiredSkill ?? -1)) return false;
+  if (!summoning && quest.xp <= 0 && !isClassQuest(quest) &&
+      !quest.rewardItems.some(item => !item.choice && state.index.questMaterials.has(item.id))) {
+    if (!quest.objectives.length && !reputationGainFor(state, quest) && !levelingLeadInRate(state, quest)) return false;
+    // An immediate exchange such as 200 shells for 200 arrows cannot level the
+    // character. Keep exchanges that unlock work or advance a chosen goal.
+    if (quest.requestItemsNpc && quest.rewardMoney <= 0 && !state.inLog.has(quest.id) &&
+        !state.dataset.children.get(quest.id)?.length && !isProfessionQuest(quest) &&
+        !reputationGainFor(state, quest) && !state.index.hasQuestKillAwards(quest)) return false;
+  }
   return true;
 }
 
@@ -4175,6 +4205,10 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
   if (q.routeRestriction) reasons.push(q.routeRestriction);
   if (q.unresolvedRequirements?.length) reasons.push(`Unresolved quest work: ${q.unresolvedRequirements.join(", ")}`);
   if (q.liveOffer && !held) reasons.push(q.liveOffer);
+  if (q.offeredAtTurnIn && !held && (state.steps.at(-1)?.kind !== "turnin" || state.steps.at(-1)?.questId !== q.offeredAtTurnIn)) {
+    const parent = state.dataset.questById.get(q.offeredAtTurnIn);
+    reasons.push(`The temporary giver offers this quest during the hand-in for ${parent?.name ?? q.offeredAtTurnIn}.`);
+  }
   if (q.liveTurnIn) reasons.push(q.liveTurnIn);
   if (state.index.summonHelpers.has(id)) reasons.push("Only offered during its parent encounter");
   if (q.replacesStarterFor) reasons.push(`Replacement for missing starter of quest ${q.replacesStarterFor}`);
@@ -4305,7 +4339,7 @@ function buildCandidates(state: PlannerState): Candidate[] {
     }
     if (!value.start || !Number.isFinite(value.minutes)) continue;
     const chain = chainValue(state.dataset, state.done, quest.id);
-    let score = value.xp / Math.max(0.6, value.minutes);
+    let score = !value.xp && !quest.objectives.length ? levelingLeadInRate(state, quest) : value.xp / Math.max(0.6, value.minutes);
     score *= 1 + Math.min(0.45, chain / 6000);
     const reputationGain = reputationGainFor(state, quest);
     if (reputationGain > 0) {
@@ -5258,7 +5292,15 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
       if (trial.steps.length === before || trial.steps.at(-1)?.questId !== id || trial.steps.at(-1)?.kind !== "turnin") return;
     }
     addQuest(trial, quest, true);
-    return trial.done.has(quest.id) ? trial : undefined;
+    if (!trial.done.has(quest.id)) return;
+    for (const id of trial.dataset.children.get(quest.id) ?? []) {
+      const child = trial.dataset.questById.get(id);
+      if (child?.offeredAtTurnIn === quest.id && trial.index.eligibleQuestIds.has(id) && !trial.inLog.has(id) &&
+          isQuestAvailable(trial, child, true) && canPickUpQuest(trial, child)) {
+        addPickup(trial, child, undefined, child.objectivesText ?? "Accept while the quest giver is here.");
+      }
+    }
+    return trial;
   }
   if (state.ready.has(quest.id) || !quest.objectives.some(o => o.supplierQuest || o.summonQuest)) return;
   const supplies = quest.objectives.flatMap(o => {

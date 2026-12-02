@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.55"
+QuestRelay.VERSION = "0.0.56"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1434,13 +1434,19 @@ end
 
 local actionKinds = { kill = true, collect = true, use = true, talk = true, explore = true }
 
+-- Older shared cards name their quests in the first part of the detail.
+function QuestRelay:StepOnlyForQuest(step, id)
+  if step.quest ~= id then return false end
+  for _, ref in ipairs(step.objectives or {}) do
+    if ref.quest ~= id then return false end
+  end
+  return step.objectives ~= nil or not (step.detail or ""):match("^For .- and ")
+end
+
 -- Keep a mixed quest stop usable even when one of its contributions has failed.
 function QuestRelay:QuestAttemptNotice(step, entries)
   if not step.questName or step.shoppingItem or not (actionKinds[step.kind] or step.kind == "accept" or step.kind == "turnin") then return end
-  if #entries > 1 or (not step.objectives and (step.detail or ""):match("^For .- and ")) then return end
-  for _, ref in ipairs(step.objectives or {}) do
-    if ref.quest ~= step.quest then return end
-  end
+  if #entries > 1 or not self:StepOnlyForQuest(step, step.quest) then return end
   local first = entries[1]
   if not first and (step.kind == "accept" or step.kind == "turnin") then
     local info, index, failed = self:QuestLogEntry(step.questName, step.quest)
@@ -1457,8 +1463,10 @@ function QuestRelay:QuestAttemptNotice(step, entries)
     end
   else
     local state = follower and self:State()
-    if first.failed or (state and state.interruptedFollower == step.quest) then
+    if first.failed then
       return "Quest failed", "Restart " .. step.questName, "Abandon the failed quest and accept it again."
+    elseif state and state.interruptedFollower == step.quest then
+      return "Quest failed", "Restart " .. step.questName, "Accept the quest again to start a new attempt."
     end
   end
 end

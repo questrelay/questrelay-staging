@@ -150,6 +150,23 @@ def apply(q, row):
         # The two real Method=0 interactions must run before the swap, in this order.
         q["turnInHelpers"] = [403, 308]
         q["end"]["instruction"] = "Switch the barrels in the basement while Jarven is away."
+    if qid == 1190:
+        # Keeping Pace is marked ready before Rizzle leaves his normally guarded plans.
+        q["turnInHelpers"] = [1191]
+        q["end"]["instruction"] = "Open the plans on the floor of the western hut while Rizzle investigates the explosion. If he returns, ask Zamek to distract him again."
+    if qid == 1191:
+        # Both Forever quest packets report Method 0. Classic's reward script
+        # starts Zamek's run; the parent must remain active until the plans open.
+        q.update(instantTurnIn=True, activeParent=1190)
+        q["end"]["instruction"] = "Tell Zamek to start the diversion, then go straight to Rizzle's hut."
+    if qid == 1194:
+        # The same triggered object offers the follow-up before Rizzle returns.
+        q["offeredAtTurnIn"] = 1190
+    for side in ("start", "end"):
+        ref = q.get(side)
+        if ref and ref["type"] == "npc" and ref["id"] == 8379:
+            # Meeting with the Master casts teleport spell 12510 on the player.
+            ref["instruction"] = "If you are below the cliffs, speak to Sanath Lim-yo at 28.1, 50.1 and choose Meeting with the Master. Follow the uphill path to Xylem's tower."
     if qid in PERSONAL_BRANCH:
         q["preAny"] = [PERSONAL_BRANCH[qid]]
         q["breadcrumb"] = [p for p in q["breadcrumb"] if p != PERSONAL_BRANCH[qid]]

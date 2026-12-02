@@ -400,7 +400,9 @@ export function applyProfile(
   for (const id of failedFollowers) {
     let trip: string[] | undefined;
     for (const step of guide.steps) {
-      const own = step.questId === id && !step.objectiveRefs?.some(ref => ref.questId !== id);
+      const own = step.questId === id && (step.objectiveRefs?.length
+        ? step.objectiveRefs.every(ref => ref.questId === id)
+        : !step.group && !/^For [^·]* and /.test(step.detail ?? ""));
       if (own && ["accept", "collect", "explore"].includes(step.kind)) {
         completed.delete(step.id);
         trip = step.kind === "explore" ? [] : undefined;
@@ -462,7 +464,9 @@ export function applyProfile(
     const parent = summonParents.get(step.questId);
     if (parent) {
       const exclusivelyForSummon = !step.objectiveRefs?.some(ref => ref.questId !== step.questId);
-      if (exclusivelyForSummon && (doneIds.has(parent) || readyIds.has(parent))) completed.add(step.id);
+      // A quest can already be marked ready while its turn-in contact is still hidden.
+      const contactHelper = dataset.questById.get(parent)?.turnInHelpers?.includes(step.questId);
+      if (exclusivelyForSummon && (doneIds.has(parent) || (readyIds.has(parent) && !contactHelper))) completed.add(step.id);
       continue;
     }
     if (step.shoppingItem) {
@@ -653,6 +657,8 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     ambiguousCompletedQuestIds: profile.ambiguousCompletedQuestIds?.length
       ? [...new Set(profile.ambiguousCompletedQuestIds.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,
     questLog: (profile.questLog ?? []).map((q) => ({ title: q.title, questId: q.questId,
+      ...(!q.questId && q.reportedQuestId && Number.isSafeInteger(q.reportedQuestId) && q.reportedQuestId > 0
+        ? { reportedQuestId: q.reportedQuestId } : {}),
       ...(q.failed === true ? { failed: true } : {}),
       ...(typeof q.timeLeftSeconds === "number" && Number.isFinite(q.timeLeftSeconds) && q.timeLeftSeconds >= 0
         ? { timeLeftSeconds: Math.floor(q.timeLeftSeconds), ...(q.timeLeftVerified === true ? { timeLeftVerified: true } : {}) } : {}),

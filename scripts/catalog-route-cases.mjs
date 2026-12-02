@@ -5,7 +5,10 @@ import starterLevels from "../src/core/questStarterLevels.json" with { type: "js
 function questScope(data, quest) {
   const relatives = new Map([[quest.id, quest]]);
   for (const q of relatives.values()) {
-    const ids = [q.activeParent, q.pickupWhileActive, q.replacesStarterFor, ...(q.pickupChoice ?? []), ...(q.turnInHelpers ?? [])];
+    const ids = [q.activeParent, q.pickupWhileActive, q.offeredAtTurnIn, q.replacesStarterFor, ...(q.pickupChoice ?? []), ...(q.turnInHelpers ?? [])];
+    if (!q.xp && !q.objectives.length && !q.activeParent) {
+      for (const child of data.children.get(q.id) ?? []) if (data.questById.get(child)?.xp > 0) ids.push(child);
+    }
     for (const o of q.objectives) ids.push(o.supplierQuest, o.summonQuest);
     for (const id of ids) {
       const relative = data.questById.get(id);
@@ -65,7 +68,7 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
       const quest = applyOverrides(catalog, { race, class: cls }).questById.get(original.id);
       const record = catalog.repeatables.find(r => r.id === quest.id);
       const start = Math.max(1, Math.min(60, quest.maxLevel ?? 60, Math.max(quest.level >= 60 ? 59 : quest.level, quest.minLevel, record?.minLevel ?? 0)));
-      const parents = new Set([quest.activeParent, quest.pickupWhileActive].filter(Boolean));
+      const parents = new Set([quest.activeParent, quest.pickupWhileActive, quest.offeredAtTurnIn].filter(Boolean));
       const parentLog = [...parents].map(id => ({ questId: id, title: data.questById.get(id)?.name ?? "" }));
       const done = new Set();
       function assumePredecessors(q, delivery) {

@@ -353,6 +353,8 @@ export interface Quest {
   pickupChoice?: number[];
   /** Ordered interactions that make the turn-in contact appear, even when the log says ready. */
   turnInHelpers?: number[];
+  /** This temporary contact offers the quest at the parent's turn-in. */
+  offeredAtTurnIn?: number;
   inGroup: number[];
   breadcrumb: number[];
   classReqs: ClassRequirementLink[];
@@ -598,6 +600,8 @@ export interface Dataset {
 export interface QuestLogEntry {
   title: string;
   questId?: number;
+  /** An early addon guessed this ID by title, and the native log slot describes a different stage. */
+  reportedQuestId?: number;
   /** The client reports that this attempt failed and must be restarted. */
   failed?: boolean;
   /** Seconds remaining when the addon captured this timed quest. */

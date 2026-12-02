@@ -70,7 +70,7 @@ end
 -- acceptance must replay the escort, even if the old attempt reached turn-in.
 local function interruptedFollower(self, step)
   local id = step.quest
-  if not (self.FollowerQuests and self.FollowerQuests[id]) then return false end
+  if not (self.FollowerQuests and self.FollowerQuests[id]) or not self:StepOnlyForQuest(step, id) then return false end
   local live, _, failed = self:QuestLogEntry(step.questName, id)
   local state = self:State()
   if not state or (state.turnedIn and state.turnedIn[id]) then return false end
@@ -82,8 +82,7 @@ local function interruptedFollower(self, step)
   state.interruptedFollower = id
   local first, trip
   for _, card in ipairs(self:Steps()) do
-    local own = card.quest == id
-    for _, ref in ipairs(card.objectives or {}) do if ref.quest ~= id then own = false break end end
+    local own = self:StepOnlyForQuest(card, id)
     if own and (card.kind == "accept" or card.kind == "collect" or card.kind == "explore") then
       state.done[card.id] = nil
       first = first or card
