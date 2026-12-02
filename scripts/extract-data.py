@@ -2663,6 +2663,7 @@ def main() -> None:
     write_json(out / "maps.json", maps)
     write_json(out / "flight.json", flight)
     write_json(out / "inns.json", inns)
+    subprocess.run(["node", str(HERE / "mount-stations.mjs"), str(HERE / "forever-ground-mount-cells.bin"), str(out)], check=True)
 
     # Copy the map images once. They are static art shipped with the data.
     copied = 0

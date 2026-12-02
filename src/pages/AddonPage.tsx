@@ -11,6 +11,7 @@ import {
   saveTextFile,
 } from "../core/desktop";
 import { DATA_ADDON_TOC, GUIDE_ADDON_VERSION, crlf, guideToLua, parseProfile } from "../core/addon";
+import { groundTravelPace } from "../core/guide";
 import { prepareAddonGuides } from "../core/addonWalks";
 import { questItemRequirements } from "../core/questItems";
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTitle, Tabs } from "../components/ui";
@@ -227,6 +228,7 @@ export function AddonPage() {
               <div><span>Reputation</span><strong>{profile.reputations?.length ?? 0} factions</strong></div>
               <div><span>Bag contents</span><strong>{profile.bagItems
                 ? `${Object.keys(profile.bagItems).length} item types` : "Awaiting bag scan"}</strong></div>
+              <div><span>Ground travel</span><strong>{groundTravelPace(dataset, profile)}</strong></div>
               <div><span>Flight points</span><strong>{profile.flightPoints
                 ? `${profile.flightPoints.known.length} known · ${profile.flightPoints.unavailable.length} unavailable`
                 : "Awaiting flight map"}</strong></div>

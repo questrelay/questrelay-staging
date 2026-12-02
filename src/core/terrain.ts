@@ -1,3 +1,4 @@
+import type { GroundMountTerrain } from "./groundMountTerrain";
 import type { Location, Zone } from "./types";
 import { BLOCKED, BoundedCache, CELL_YARDS, LARGE, ORIGIN, SURFACE, SWIM, TerrainIndex } from "./terrainGraph";
 import type { TileInfo } from "./terrainGraph";
@@ -45,8 +46,8 @@ const pierDoor = [
  * measured component disconnection is Infinity. Missing coverage, an ambiguous
  * floor or an unmapped connection leaves the caller to estimate the journey. */
 export class TerrainRouter {
-  private index: TerrainIndex;
-  private search: TerrainSearch;
+  protected readonly index: TerrainIndex;
+  protected readonly search: TerrainSearch;
   private readonly endpoints = new WeakMap<Location, TerrainEndpoint>();
   private snaps = new BoundedCache<string | number, Floor | null>(32768);
   private nearAreas = new BoundedCache<number, number[]>(4096);
@@ -54,7 +55,8 @@ export class TerrainRouter {
   private auberdineDoor?: ReturnType<TerrainRouter["ends"]> | null;
   private distances = new Map<number | string, number | null>();
   private paths = new BoundedCache<string, Location[] | null>(96);
-  constructor(buffer: ArrayBuffer, private zones: ReadonlyMap<number, Zone>) {
+  private straightRides = new BoundedCache<string | number, boolean>(32768);
+  constructor(buffer: ArrayBuffer, private zones: ReadonlyMap<number, Zone>, private mounts?: GroundMountTerrain) {
     this.index = new TerrainIndex(buffer);
     this.search = new TerrainSearch(this.index);
   }
@@ -115,7 +117,8 @@ export class TerrainRouter {
 
   /** Check the directed floor links on a short, dry line. The shortcut also
    * crosses tile boundaries where the two endpoints straddle the same road. */
-  private straight(a: Floor, b: Floor) {
+  protected straight(a: Floor, b: Floor, riding = false) {
+    if (riding && (!(a.flags & SURFACE) || (a.flags & (SWIM | BLOCKED)) || !this.clearStraightCell(a.tile.map, a.row, a.col))) return false;
     const height = Math.abs(b.row - a.row), width = Math.abs(b.col - a.col), span = Math.max(width, height);
     if (span === 0) return floorKey(a) === floorKey(b);
     if (span > 96) return false;
@@ -134,6 +137,7 @@ export class TerrainRouter {
       if (!(ordinal === 0 && (data.masks[floor] & (1 << dir))) && !data.extras.get(floor)?.includes(dir * 8 + ordinal)) return false;
       floor = base + ordinal;
       if (floor >= nextData.offsets[cell + 1] || nextData.flags[floor] & (BLOCKED | SWIM)) return false;
+      if (riding && (!(nextData.flags[floor] & SURFACE) || !this.clearStraightCell(t.map, nr, nc))) return false;
       row = nr; col = nc; t = next; data = nextData;
     }
     return true;
@@ -152,7 +156,7 @@ export class TerrainRouter {
     return endpoint;
   }
 
-  private ends(from: Location, to: Location) {
+  protected ends(from: Location, to: Location) {
     const start = this.endpoint(from), end = this.endpoint(to);
     if (start?.floor && end?.floor && start.world.map === end.world.map) {
       return { a: start.floor, b: end.floor, p: start.world, q: end.world };
@@ -242,8 +246,7 @@ export class TerrainRouter {
     const ends = this.ends(from, to);
     if (!ends) return;
     const { a, b, p, q } = ends;
-    const packed = floorKey(a) * (32768 * this.index.tiles.length) + floorKey(b);
-    const key = Number.isSafeInteger(packed) ? packed : floorKey(a) + "/" + floorKey(b);
+    const key = this.distanceKey(a, b);
     let distance = this.distances.get(key);
     if (distance === undefined) {
       if (!this.index.canReach(p.map, a.area, b.area)) distance = Infinity;
@@ -263,6 +266,38 @@ export class TerrainRouter {
     }
     if (distance === direct) return planar(p, q) * ((a.flags & SWIM) ? 1.5 : 1);
     return distance * CELL_YARDS / 10 + offset(p, a) * ((a.flags & SWIM) ? 1.5 : 1) + offset(q, b) * ((b.flags & SWIM) ? 1.5 : 1);
+  }
+
+  groundMountBonus(spells: readonly number[], clientBuild?: number) { return this.mounts?.speedBonus(spells, clientBuild) ?? 0; }
+
+  private clearStraightCell(map: number, row: number, col: number) {
+    // The player's exact endpoints may be off the sampled cell centers.
+    for (let r = row - 1; r <= row + 1; r++) for (let c = col - 1; c <= col + 1; c++) {
+      if (!this.mounts?.permits(map, r, c)) return false;
+    }
+    return true;
+  }
+
+  private distanceKey(a: Floor, b: Floor) {
+    const packed = floorKey(a) * (32768 * this.index.tiles.length) + floorKey(b);
+    return Number.isSafeInteger(packed) ? packed : floorKey(a) + "/" + floorKey(b);
+  }
+
+  rideableYards(from: Location, to: Location): number {
+    if (!this.mounts?.matchesWalkGraph || from.zone !== to.zone) return 0;
+    const ends = this.ends(from, to);
+    if (!ends) return 0;
+    const { a, b, p, q } = ends, key = this.distanceKey(a, b);
+    if (!this.distances.has(key)) this.distance(from, to);
+    const distance = this.distances.get(key);
+    if (distance === undefined || distance === null || !Number.isFinite(distance)) return 0;
+    if (distance !== direct) return this.mounts.stationApproach(floorKey(a), floorKey(b));
+    let allowed = this.straightRides.get(key);
+    if (allowed === undefined) {
+      allowed = this.straight(a, b, true);
+      this.straightRides.set(key, allowed);
+    }
+    return allowed ? planar(p, q) : 0;
   }
 
   path(from: Location, to: Location): Location[] | undefined {

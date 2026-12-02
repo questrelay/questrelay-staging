@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { CharacterProfile } from "../core/types";
 import { classInfo, raceClassAllowed, raceInfo } from "../core/data";
 import { parseProfile } from "../core/addon";
-import { emptyCharacter } from "../core/guide";
+import { emptyCharacter, groundTravelPace } from "../core/guide";
 import { sameCharacter, useApp } from "../state";
 import { Badge, Button, Field, Stepper, TextInput } from "./ui";
 import { CharacterSelect } from "./CharacterSelect";
@@ -101,7 +101,7 @@ export function CharacterEditor({
 
       {pasting && (
         <div className="inline-import">
-          <p className="muted small">In game, type <code>/qr profile</code> and paste the text here. It includes your level, quests, position and professions.</p>
+          <p className="muted small">In game, type <code>/qr profile</code> and paste the text here. Export outdoors on dry land to include your usable ground mounts.</p>
           <textarea className="text-area" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPROFILE:{...}" />
           <div className="row end">
             <Button size="sm" variant="ghost" onClick={() => setPasting(false)}>Cancel</Button>
@@ -119,10 +119,10 @@ export function CharacterEditor({
         </Field>
         <Field label="Class" htmlFor="character-class">
           <CharacterSelect kind="class" value={character.class} options={classes}
-            onChange={(id) => onChange({ ...character, class: id })} />
+            onChange={(id) => { if (id !== character.class) onChange({ ...character, class: id, usableMountSpells: undefined }); }} />
         </Field>
         <Field label="Start level">
-          <Stepper value={character.level} min={1} max={Math.max(1, targetLevel - 1)} onChange={(level) => onChange({ ...character, level, xp: 0 })} />
+          <Stepper value={character.level} min={1} max={Math.max(1, targetLevel - 1)} onChange={(level) => onChange({ ...character, level, xp: 0, usableMountSpells: level < character.level ? undefined : character.usableMountSpells })} />
         </Field>
         {showTarget && (
           <Field label="Target level">
@@ -141,6 +141,7 @@ export function CharacterEditor({
           </>
         )}
         <span className="muted small">Last known location: {characterLocation(character) ?? "Unknown"}</span>
+        <span className="muted small">Ground travel: {groundTravelPace(dataset, character)}</span>
         {character.hearth && <span className="muted small">Hearth: {character.hearth}</span>}
       </div>
     </div>

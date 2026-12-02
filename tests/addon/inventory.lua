@@ -283,3 +283,46 @@ do
   UnitClass, C_TradeSkillUI, GetNumSkillLines, GetSkillLineInfo = savedClass, savedTrade, savedNum, savedLine
   ExpandSkillHeader, CollapseSkillHeader = savedOpen, savedClose
 end
+
+-- A collected mount from the player's other faction is insufficient.
+assert(QuestRelay:UsableMountSpells() == nil)
+local spell = {18990, 23249, 6654, 458, 472, 5784, 13819}
+local secret = {}
+issecretvalue = function(v) return v == secret end
+C_MountJournal = {
+  GetMountIDs = function() return {1, 2, 3, 4, 5, 6, 7} end,
+  GetMountInfoByID = function(id)
+    if id == 6 then error("unavailable mount row") end
+    return "Mount", spell[id], 1, false, id ~= 2, 0, false, true, 1, id == 4, id ~= 3
+  end,
+  GetMountUsabilityByID = function(id, checkIndoors)
+    assert(checkIndoors and id ~= 2 and id ~= 3 and id ~= 4)
+    if id == 7 then return secret end
+    return id ~= 5
+  end,
+}
+GetBuildInfo = function() return "1.60.1", "71139", "date", 11601 end
+IsOutdoors = function() return true end
+IsSwimming = function() return false end
+IsFlying = function() return false end
+IsInInstance = function() return false, "none" end
+UnitOnTaxi = function(unit) assert(unit == "player"); return false end
+local spells, mountBuild = QuestRelay:UsableMountSpells()
+assert(mountBuild == 71139)
+for _, api in ipairs({"IsOutdoors", "IsSwimming", "IsFlying", "IsInInstance", "UnitOnTaxi"}) do
+  local saved = _G[api]
+  _G[api] = function() return api ~= "IsOutdoors" end
+  assert(QuestRelay:UsableMountSpells() == nil, "movement state: " .. api)
+  _G[api] = saved
+  local onGround, build = QuestRelay:UsableMountSpells()
+  assert(onGround and onGround[1] == 18990 and build == 71139, "return to dry ground: " .. api)
+end
+assert(#spells == 1 and spells[1] == 18990)
+local profile = { usableMountSpells = spells, usableMountBuild = mountBuild, questsDone = {}, questLog = {}, professions = {}, reputations = {} }
+function QuestRelay:BuildProfile() return profile end
+assert(QuestRelay:ProfileJSON():find('"usableMountSpells":[18990]', 1, true))
+assert(QuestRelay:ProfileJSON():find('"usableMountBuild":71139', 1, true))
+C_MountJournal.GetMountUsabilityByID = nil
+profile.usableMountSpells = QuestRelay:UsableMountSpells()
+assert(not QuestRelay:ProfileJSON():find('"usableMountSpells"', 1, true))
+print("character-specific mount eligibility and addon JSON passed")

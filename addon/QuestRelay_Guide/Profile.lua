@@ -568,6 +568,43 @@ function QuestRelay:MerchantsFavor()
   if type(amount) == "number" and amount >= 0 and amount == math.floor(amount) then return amount end
 end
 
+-- The collection is account-wide. Only export entries the journal confirms
+-- this character can actually summon, including the current indoor restriction.
+function QuestRelay:UsableMountSpells()
+  local journal = C_MountJournal
+  if not (journal and journal.GetMountIDs and journal.GetMountInfoByID and journal.GetMountUsabilityByID) then return end
+  local function known(value)
+    return not issecretvalue or not issecretvalue(value)
+  end
+  local function observed(api, expected, ...)
+    if type(api) ~= "function" then return false end
+    local ok, result = pcall(api, ...)
+    return ok and known(result) and result == expected
+  end
+  if not observed(IsOutdoors, true) or not observed(IsSwimming, false) or not observed(UnitOnTaxi, false, "player")
+    or not observed(IsFlying, false) or not observed(IsInInstance, false) then return end
+  if type(GetBuildInfo) ~= "function" then return end
+  local buildRead, _, build = pcall(GetBuildInfo)
+  if not buildRead or not known(build) then return end
+  build = tonumber(build)
+  if not build or build <= 0 or build ~= math.floor(build) then return end
+  local ok, ids = pcall(journal.GetMountIDs)
+  if not ok or not known(ids) or type(ids) ~= "table" then return end
+  local spells = {}
+  for _, id in ipairs(ids) do
+    if known(id) and type(id) == "number" then
+      local read, _, spell, _, _, usable, _, _, _, _, hidden, collected = pcall(journal.GetMountInfoByID, id)
+      if read and known(spell) and type(spell) == "number" and known(usable) and usable == true
+        and known(hidden) and hidden == false and known(collected) and collected == true then
+        local checked, mayUse = pcall(journal.GetMountUsabilityByID, id, true)
+        if checked and known(mayUse) and mayUse == true then spells[#spells + 1] = spell end
+      end
+    end
+  end
+  table.sort(spells)
+  return spells, build
+end
+
 function QuestRelay:BuildProfile()
   local zoneName, x, y, zone = self:PlayerPos()
   local level = UnitLevel("player") or 1
@@ -581,6 +618,7 @@ function QuestRelay:BuildProfile()
   if not okReputations or type(reputations) ~= "table" then reputations = {} end
   local bagsOk, bagItems, bagFreeSlots, bagStackSizes = pcall(self.BagItems, self)
   local knownSpells, checkedSpells = self:KnownQuestSpells()
+  local mountSpells, mountBuild = self:UsableMountSpells()
   local profile = {
     name = UnitName("player") or "Character",
     realm = GetRealmName and GetRealmName() or nil,
@@ -602,6 +640,7 @@ function QuestRelay:BuildProfile()
     questsDone = self:CompletedQuestIds(),
     knownSpells = knownSpells,
     checkedSpells = checkedSpells,
+    usableMountSpells = mountSpells, usableMountBuild = mountBuild,
     questLog = self:QuestLog(),
     professions = self:Professions(),
     bagItems = bagsOk and bagItems or nil,
@@ -674,6 +713,8 @@ function QuestRelay:ProfileJSON()
   if profile.equippedGear then parts[#parts + 1] = '"equippedGear":[' .. table.concat(profile.equippedGear, ",") .. "]," end
   appendCounts("bagStackSizes", profile.bagStackSizes)
   if profile.bagFreeSlots then parts[#parts + 1] = '"bagFreeSlots":' .. profile.bagFreeSlots .. "," end
+  if profile.usableMountBuild then parts[#parts + 1] = '"usableMountBuild":' .. profile.usableMountBuild .. "," end
+  if profile.usableMountSpells then parts[#parts + 1] = '"usableMountSpells":[' .. table.concat(profile.usableMountSpells, ",") .. "]," end
   if profile.knownSpells then parts[#parts + 1] = '"knownSpells":[' .. table.concat(profile.knownSpells, ",") .. "]," end
   if profile.checkedSpells then parts[#parts + 1] = '"checkedSpells":[' .. table.concat(profile.checkedSpells, ",") .. "]," end
 

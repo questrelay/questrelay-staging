@@ -434,7 +434,7 @@ end
 
 -- Generated details mix directions with estimates and planning notes, separated by middots.
 -- Keep a useful action or source on the compass. The guide panel keeps the full text.
-local directionWords = { From = true, To = true, Walk = true, Follow = true, Loot = true,
+local directionWords = { From = true, To = true, Walk = true, Ride = true, Follow = true, Loot = true,
   Gather = true, Use = true, Buy = true, Kill = true, Craft = true }
 
 local function compassHint(step)

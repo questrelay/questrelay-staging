@@ -177,7 +177,7 @@ stand(1414, .1, .5)
 target(boat, .3, .5)
 stand(1414, .9, .99)
 p, _, _, reason = QuestRelay:WalkingTarget(boat)
-assert(not p and reason == "Off walking path", "the player who left the landing walk was reported as still riding")
+assert(not p and reason == "Off ground path", "the player who left the landing walk was reported as still riding")
 local island = {id = "isle", kind = "travel", walkPath = "2521:10000,10000;10000,25000;40000,25000"}
 stand(2521, .1, .1)
 target(island, .1, .25)

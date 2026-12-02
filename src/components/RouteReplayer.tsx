@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Dataset, Guide, GuideStep } from "../core/types";
 import { replayRewards, type ReplayItem } from "../core/replayRewards";
-import { formatDuration, formatXp } from "../core/guide";
+import { formatDuration, formatXp, stepTravelDetail } from "../core/guide";
 import { Badge, Button, Card, EmptyState, ProgressBar, Select, Stat } from "./ui";
 import { ChevronLeft, ChevronRight, Map as MapIcon, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
 
@@ -174,7 +174,7 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
               <div>
                 <span className="eyebrow">{kindLabel(current.kind)} · step {index + 1}</span>
                 <h2>{current.title}</h2>
-                <p className="muted small">{current.detail}</p>
+                <p className="muted small">{stepTravelDetail(current)}</p>
                 <span className="muted small">
                   {current.zoneName} · level {current.level ?? guide.character.level}
                   {current.time != null ? ` · at ${formatDuration(current.time)}` : ""}

@@ -566,7 +566,7 @@ function QuestRelay:ShowProfileWindow()
   self:ShowTextWindow(
     "Character profile",
     text,
-    "In Quest Relay, open the Addon page and paste this under Character profile.",
+    "Paste this on the Addon page under Character profile. Export outdoors on dry land to include usable mounts.",
     function() return QuestRelay:ProfileJSON() end
   )
 end
@@ -689,7 +689,7 @@ function QuestRelay:PrintHelp()
   self:Print("|cffe3bc64/qr settings|r open the addon settings window")
   self:Print("|cffe3bc64/qr tracker|r hide or show Blizzard's quest tracker")
   self:Print("|cffe3bc64/qr pins|r show or hide the numbered pins on the world map")
-  self:Print("|cffe3bc64/qr route|r show or hide walking paths on the world map")
+  self:Print("|cffe3bc64/qr route|r show or hide ground paths on the world map")
   self:Print("|cffe3bc64/qr fly|r take the guide's flight automatically at the flight master")
   self:Print("|cffe3bc64/qr auto|r accept, turn in and pick rewards automatically")
   self:Print("|cffe3bc64/qr upgrade|r prefer gear upgrades over vendor value")
@@ -700,7 +700,7 @@ function QuestRelay:PrintHelp()
   self:Print("|cffe3bc64/qr debug|r print what the compass reads (position, bearing)")
   self:Print("|cffe3bc64/qr minimap|r reset the minimap button position")
   self:Print("|cffe3bc64/qr way|r set a waypoint to the current step")
-  self:Print("|cffe3bc64/qr rejoin|r find a walking path back to the current objective")
+  self:Print("|cffe3bc64/qr rejoin|r find a ground path back to the current objective")
   self:Print("|cffe3bc64/qr markers|r show or hide markers over guide NPCs")
   self:Print("|cffe3bc64/qr nameplates|r turn friendly NPC nameplates on or off")
   self:Print("|cffe3bc64/qr junk|r sell grey items automatically at vendors")
@@ -772,7 +772,7 @@ SlashCmdList["QUESTRELAY"] = function(message)
   elseif command == "route" then
     QuestRelayDB.settings.mapRoute = not (QuestRelayDB.settings.mapRoute ~= false)
     QuestRelay:RefreshMapPins()
-    QuestRelay:Print(QuestRelayDB.settings.mapRoute ~= false and "World-map walking paths on." or "World-map walking paths off.")
+    QuestRelay:Print(QuestRelayDB.settings.mapRoute ~= false and "World-map ground paths on." or "World-map ground paths off.")
   elseif command == "fly" or command == "autofly" then
     QuestRelayDB.settings.autoFly = not (QuestRelayDB.settings.autoFly ~= false)
     QuestRelay:Print(QuestRelayDB.settings.autoFly ~= false and "Automatic flight on." or "Automatic flight off.")

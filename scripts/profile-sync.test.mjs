@@ -1,5 +1,6 @@
 // Exercise the desktop UI with synthetic responses from the native SavedVariables reader.
 import assert from "node:assert/strict";
+import { readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { firefox } from "playwright";
 import { preview } from "vite";
@@ -10,6 +11,35 @@ before(async () => {
   browser = await firefox.launch();
 });
 after(async () => { await browser?.close(); await server?.close(); });
+
+test("route workers use the same mounted travel costs as the character preview", async () => {
+  const filename = (await readdir(new URL("../dist/assets/", import.meta.url))).find(name => name.startsWith("planner.worker-") && name.endsWith(".js"));
+  assert.ok(filename);
+  const page = await browser.newPage();
+  try {
+    await page.goto(server.resolvedUrls.local[0]);
+    const generate = (spells, expectedBonus) => page.evaluate(({ filename, spells, expectedBonus }) => new Promise((resolve, reject) => {
+      const worker = new Worker(new URL("assets/" + filename, document.baseURI), { type: "module" });
+      worker.onerror = event => { worker.terminate(); reject(new Error(event.message)); };
+      worker.onmessage = ({ data }) => {
+        if (data.type !== "error" && data.type !== "initial") return;
+        worker.terminate();
+        resolve(data.type === "error" ? data.message : data.guide.summary.estimatedMinutes);
+      };
+      worker.postMessage({ type: "start", initial: true, terrainAvailable: true, groundMountBonus: expectedBonus,
+        dataRoot: new URL("data/forever", document.baseURI).href, request: {
+          character: { source: "addon", race: 6, class: 1, level: 49, xp: 0, zone: 17, x: 44.46, y: 59.1,
+            questsDone: [], questLog: [], professions: [], usableMountBuild: 71139, usableMountSpells: spells },
+          preferences: { targetLevel: 50, professions: [], preferredZones: [], excludedZones: [], dungeons: [],
+            mandatoryDungeons: [], reputationGoals: [], includeClassQuests: true },
+        } });
+    }), { filename, spells, expectedBonus });
+    assert.match(String(await generate([], 60)), /mount/i);
+    assert.match(String(await generate([18990], 0)), /mount/i);
+    assert.equal(typeof await generate([18990], 60), "number");
+    assert.equal(typeof await generate([], 0), "number");
+  } finally { await page.close(); }
+});
 
 const disk = { name: "Diskwarrior", level: 49, race: 6, class: 1 };
 const pasted = { name: "Pastedmage", level: 35, race: 1, class: 8 };

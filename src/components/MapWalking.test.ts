@@ -105,7 +105,7 @@ describe("terrain on the guide maps", () => {
   it("keeps the step pins when the selected walking path is unavailable", () => {
     path.mockReturnValue(undefined);
     const svg = draw([step("pass", point(3, 10, 40), { walkFrom: point(3, 50, 30) })], "pass");
-    expect(svg).toContain("Walking path unavailable");
+    expect(svg).toContain("Ground path unavailable");
     expect(svg).toContain("translate(80, 240)");
     expect(svg).not.toContain("<polyline ");
   });

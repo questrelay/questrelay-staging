@@ -360,6 +360,8 @@ Outputs:
   reputation catalogs; see `NOTICE.md`.
 - `maps/*.webp`
 - `terrain.bin` contains the outdoor walking graph used by the desktop and web planners.
+- `ground-mounts.bin` adds ground-riding estimates for characters whose addon confirms a usable mount.
+  For coverage and extraction instructions, see [ground mount travel](docs/ground-mount-travel.md).
 - `LICENSE` (GPL-3.0 text for the data)
 
 The extraction script lives in this repository. The source data and its license

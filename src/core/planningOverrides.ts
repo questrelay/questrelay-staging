@@ -1,4 +1,4 @@
-import { bestLocation, raceInfo, travelEstimate } from "./data";
+import { bestLocation, characterMountBonus, raceInfo, travelEstimate } from "./data";
 import { applyCommonQuestOverrides, QUEST_OVERRIDES } from "./foreverData";
 import type { CharacterProfile, Dataset, EntityRef, Quest } from "./types";
 
@@ -61,6 +61,8 @@ function correctQuestStarter(dataset: Dataset, quest: Quest, character: Characte
  */
 export function applyPlanningOverrides(dataset: Dataset, character: CharacterProfile, excludedZones: readonly number[] = []): Dataset {
   dataset = applyCommonQuestOverrides(dataset);
+  const groundMountBonus = characterMountBonus(dataset, character) || undefined;
+  if (groundMountBonus !== dataset.groundMountBonus) dataset = { ...dataset, groundMountBonus };
   const faction = raceInfo(dataset, character.race)?.faction;
   const side = faction === "Horde" ? 2 : faction === "Alliance" ? 1 : 3;
   const innSide = faction === "Horde" ? "H" : faction === "Alliance" ? "A" : "";

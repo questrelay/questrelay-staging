@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { currentStep, stepQuestIds } from "../core/guide";
+import { currentStep, stepQuestIds, stepTravelDetail } from "../core/guide";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
 import { FarmStanding } from "./FarmStanding";
 import { Badge, SearchInput } from "./ui";
@@ -86,7 +86,7 @@ export function GuideStepList({
 
   const entries = useMemo(() => guide.steps.map(step => {
     const ids = stepQuestIds(step);
-    const terms = [step.title, step.detail, step.zoneName, step.npcName, step.questName];
+    const terms = [step.title, stepTravelDetail(step), step.zoneName, step.npcName, step.questName];
     for (const ref of step.objectiveRefs ?? []) terms.push(ref.name);
     for (const reward of step.questRewards ?? []) terms.push(reward.name);
     for (const id of ids) terms.push(questById.get(id)?.name);
@@ -176,7 +176,7 @@ export function GuideStepList({
                       onClick={(event) => { event.stopPropagation(); onSelect(step); }}>{step.title}</button> : step.title}</strong>
                     {step.optional && <Badge tone="neutral">optional</Badge>}
                   </div>
-                  {step.detail && <span className="step-detail">{step.detail}</span>}
+                  {(step.detail || step.rideApproach) && <span className="step-detail">{stepTravelDetail(step)}</span>}
                 </div>
                 <div className="step-meta">
                   {step.xp ? <span className="xp-chip">{step.xp.toLocaleString()} XP</span> : null}

@@ -1,3 +1,4 @@
+import { GroundMountTerrain } from "./groundMountTerrain";
 import type {
   CharacterProfile,
   Dataset,
@@ -91,11 +92,20 @@ async function readJson<T>(name: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function loadGroundMountTerrain() {
+  try {
+    const response = await fetch(`${dataRoot()}/ground-mounts.bin`);
+    if (response.ok) return new GroundMountTerrain(await response.arrayBuffer());
+  } catch { /* The walking graph remains usable without the optional mask. */ }
+}
+
 async function loadWalkingTerrain(zones: Promise<Zone[]>): Promise<TerrainRouter | undefined> {
   try {
-    const [response, areas] = await Promise.all([fetch(`${dataRoot()}/terrain.bin`), zones]);
+    const [response, areas, mounts] = await Promise.all([fetch(`${dataRoot()}/terrain.bin`), zones, loadGroundMountTerrain()]);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return new TerrainRouter(await response.arrayBuffer(), new Map(areas.map(z => [z.id, z])));
+    const bytes = await response.arrayBuffer();
+    await mounts?.verifyWalkGraph(bytes);
+    return new TerrainRouter(bytes, new Map(areas.map(z => [z.id, z])), mounts);
   } catch (error) {
     console.warn("Could not load outdoor walking terrain", error);
     return undefined;
@@ -247,7 +257,7 @@ export function dungeonForArea(dataset: Dataset, area: number): Dungeon | undefi
   return dataset.dungeonById.get(area) ?? dataset.dungeons.find(dungeon => dungeon.areas.includes(area));
 }
 
-type PartialPoint = { zone?: number | null; x?: number | null; y?: number | null };
+type PartialPoint = { zone?: number | null; x?: number | null; y?: number | null; walkOnly?: boolean };
 
 export function located(point?: PartialPoint | null): point is Location {
   return point?.zone != null && point.x != null && point.y != null;
@@ -312,6 +322,7 @@ export interface TravelEstimate {
   sameZone: boolean;
   zoneChanged: boolean;
   terrainYards?: number;
+  usesGroundMount?: boolean;
 }
 
 /** A city-only snapshot can still rule out walking across a known terrain barrier. */
@@ -326,9 +337,31 @@ export function terrainWalkDistance(dataset: Dataset, from: PartialPoint | null,
   return undefined;
 }
 
+/** Apply the mount only to one continuous, certified stretch of the walking route.
+ * One three-second mounting cast and a conservative 1.5 s dismount/interaction
+ * allowance are paid per leg. Physical distances and reachability stay separate. */
+export function terrainTravelMinutes(dataset: Pick<Dataset, "groundMountBonus" | "terrain">, from: PartialPoint | null, to: PartialPoint | null, yards: number) {
+  const bonus = dataset.groundMountBonus;
+  const transitionYards = 4.5 * 7;
+  if (!bonus || to?.walkOnly || !Number.isFinite(yards) || yards * bonus / (100 + bonus) <= transitionYards ||
+    !located(from) || !located(to)) return yards / 420;
+  const ride = Math.min(yards, dataset.terrain?.rideableYards?.(from, to) ?? 0);
+  const savedYards = ride * bonus / (100 + bonus) - transitionYards;
+  return (yards - Math.max(0, savedYards)) / 420;
+}
+
+export function characterMountBonus(dataset: Dataset, character: CharacterProfile): number {
+  if (character.source !== "addon" || !character.usableMountSpells?.length) return 0;
+  return dataset.terrain?.groundMountBonus?.(character.usableMountSpells, character.usableMountBuild) ?? 0;
+}
+
 /** Distance for two known positions in the same zone, including the fallback for missing terrain. */
 export function sameZoneWalk(dataset: Dataset, from: Location, to: Location): number {
   return dataset.terrain?.distance(from, to) ?? zoneDistance(dataset, to.zone, from, to);
+}
+
+export function sameZoneGroundMinutes(dataset: Dataset, from: Location, to: Location): number {
+  return terrainTravelMinutes(dataset, from, to, sameZoneWalk(dataset, from, to));
 }
 
 /** Either objective at a shared marker must be reachable when the player does it first. */
@@ -351,15 +384,17 @@ export function worldDistance(dataset: Pick<Dataset, "zoneById">, from: Location
 /** The fallback is used when an endpoint lacks coordinates or terrain coverage. */
 export function travelEstimate(
   dataset: Dataset,
-  from: { zone?: number | null; x?: number | null; y?: number | null } | null,
-  to: { zone?: number | null; x?: number | null; y?: number | null } | null,
+  from: PartialPoint | null,
+  to: PartialPoint | null,
 ): TravelEstimate {
   if (!to?.zone) return { minutes: 5, sameZone: false, zoneChanged: false };
   if (!from?.zone) return { minutes: 6, sameZone: false, zoneChanged: true };
   const terrainYards = terrainWalkDistance(dataset, from, to);
   if (terrainYards !== undefined) {
     const sameZone = from.zone === to.zone;
-    return { minutes: terrainYards / 420 + 0.3, sameZone, zoneChanged: !sameZone, terrainYards };
+    const moving = terrainTravelMinutes(dataset, from, to, terrainYards);
+    return { minutes: moving + 0.3, sameZone, zoneChanged: !sameZone, terrainYards,
+      ...(moving < terrainYards / 420 && { usesGroundMount: true }) };
   }
   if (from.zone === to.zone && from.x != null && from.y != null && to.x != null && to.y != null) {
     const yards = zoneDistance(dataset, to.zone, { x: from.x, y: from.y }, { x: to.x, y: to.y });

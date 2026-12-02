@@ -1022,8 +1022,8 @@ function QuestRelay:CreateSettingsWindow()
   local map = self.SettingsPages.map
   checkbox(map, 0, "Show the minimap button", "showMinimap", function() QuestRelay:UpdateMinimapButton() end)
   checkbox(map, -30, "Numbered pins on the world map", "mapPins", function() QuestRelay:RefreshMapPins() end)
-  checkbox(map, -60, "Walking paths on the world map", "mapRoute", function() QuestRelay:RefreshMapPins() end)
-  checkbox(map, -90, "Walking path on the minimap", "minimapRoute", function() QuestRelay:RefreshMinimapWalk() end)
+  checkbox(map, -60, "Ground paths on the world map", "mapRoute", function() QuestRelay:RefreshMapPins() end)
+  checkbox(map, -90, "Ground path on the minimap", "minimapRoute", function() QuestRelay:RefreshMinimapWalk() end)
   checkbox(map, -120, "Farm areas on the world map", "worldFarmAreas", function() QuestRelay:RefreshMapPins() end)
   checkbox(map, -150, "Farm areas on the minimap", "minimapFarmAreas", function() QuestRelay:RefreshMinimapWalk() end)
 

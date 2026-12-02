@@ -1,0 +1,127 @@
+import { beforeAll, expect, it, vi } from "vitest";
+import { readFile } from "node:fs/promises";
+import { fetchForeverFixture } from "../../tests/foreverFixture";
+import { decodeGuide, encodeGuide, encodeGuideText, guideToLua, parseProfile } from "./addon";
+import { loadDataset, travelEstimate } from "./data";
+import { defaultPreferences, emptyCharacter, stepTravelDetail } from "./guide";
+import { GroundMountTerrain } from "./groundMountTerrain";
+import { TerrainRouter } from "./terrain";
+import { planRoute } from "./planner";
+import { FlightRoutes } from "./flightRoutes";
+import { applyPlanningOverrides } from "./planningOverrides";
+import type { CharacterProfile, Dataset } from "./types";
+
+let data: Dataset;
+beforeAll(async () => {
+  vi.stubGlobal("fetch", fetchForeverFixture);
+  try { data = await loadDataset(); } finally { vi.unstubAllGlobals(); }
+});
+
+function imported(spells?: number[]): CharacterProfile {
+  return parseProfile(JSON.stringify({ ...emptyCharacter(6, 1, 49), name: "Rider", usableMountSpells: spells, usableMountBuild: 71139 }), data);
+}
+
+it("uses the Forever speed of a mount confirmed usable on this character", () => {
+  expect(applyPlanningOverrides(data, imported([18990])).groundMountBonus).toBe(60);
+  expect(applyPlanningOverrides(data, imported([18990, 23249])).groundMountBonus).toBe(100);
+  expect(applyPlanningOverrides(data, imported([458])).groundMountBonus).toBe(60);
+  for (const char of [imported(), imported([]), imported([33388, 33391]), imported([25953]), { ...imported([18990]), usableMountBuild: 71140 },
+    { ...imported([18990]), usableMountBuild: undefined },
+    { ...imported([18990]), source: "manual" as const },
+    { ...imported(), knownSpells: [33391], bagItems: { 15290: 1 } }]) {
+    expect(applyPlanningOverrides(data, char).groundMountBonus ?? 0).toBe(0);
+  }
+});
+
+it("prices a real Southsea Freebooters route from Camp Taurajo with the same quest work", async () => {
+  const quest = data.questById.get(887)!;
+  const scope = { ...data, quests: [quest], questById: new Map([[quest.id, quest]]),
+    dungeons: [], repeatables: [], mobReputation: [] };
+  const station = data.flightPoints.find(p => p.id === 77)!;
+  const brigand = quest.objectives.find(o => o.target === 3381)!.locations[0];
+  const route = (character: CharacterProfile) => planRoute(scope, {
+    character: { ...character, zone: station.zone, x: station.x, y: station.y, questLog: [{ questId: 887, title: quest.name }] },
+    preferences: { ...defaultPreferences(49), reputationGoals: [{ factionId: 470, target: "exalted" }] },
+  });
+  const foot = await route(imported()), mount = await route(imported([18990]));
+  expect(foot.steps[0]).toMatchObject({ kind: "fly", title: "Fly to Ratchet" });
+  expect(mount.steps[0]).toMatchObject({ kind: "kill", x: brigand.x, y: brigand.y });
+  const rideCue = "Ride the outdoor stretch on the way to this stop.";
+  expect(mount.steps[0].rideApproach).toBe(true);
+  expect(stepTravelDetail(mount.steps[0])).toContain(rideCue);
+  expect(encodeGuideText(mount)).toContain(rideCue);
+  expect(decodeGuide(encodeGuide(mount)).steps[0].detail).toContain(rideCue);
+  expect(guideToLua([mount], mount.id)).toContain(rideCue);
+  expect(foot.steps.some(step => stepTravelDetail(step).includes(rideCue))).toBe(false);
+  expect(mount.steps.filter(s => s.kind === "kill" || s.kind === "turnin").map(s => s.title))
+    .toEqual(foot.steps.filter(s => s.kind === "kill" || s.kind === "turnin").map(s => s.title));
+  const ride = applyPlanningOverrides(data, imported([18990]));
+  const walkEstimate = travelEstimate(data, station, brigand);
+  const mountedEstimate = travelEstimate(ride, station, brigand);
+  expect(mountedEstimate.terrainYards).toBe(walkEstimate.terrainYards);
+  expect(walkEstimate.minutes).toBeCloseTo(5.7955, 3);
+  expect(mountedEstimate.minutes).toBeCloseTo(4.3009, 3);
+  expect(ride.terrain?.rideableYards?.(station, brigand)).toBe(1758);
+});
+
+it("preserves swimming, interior, lift and instance travel estimates", () => {
+  const mount = applyPlanningOverrides(data, imported([18990]));
+  const legs = [
+    [{ zone: 33, x: 24, y: 84 }, { zone: 33, x: 25, y: 83 }],
+    [{ zone: 17, x: 62.05, y: 39.41 }, { zone: 17, x: 62.55, y: 38.41 }],
+    [{ zone: 1638, x: 31.75, y: 65.87, z: 69 }, { zone: 1638, x: 31.32, y: 62.69, z: 130 }],
+    [{ zone: 1581, x: 30, y: 41 }, { zone: 1581, x: 32, y: 43 }],
+  ];
+  for (const [from, to] of legs) {
+    expect(mount.terrain?.rideableYards?.(from, to)).toBe(0);
+    expect(travelEstimate(mount, from, to)).toEqual(travelEstimate(data, from, to));
+  }
+  expect(data.terrain?.distance(legs[2][0], legs[2][1])).toBe(Infinity);
+});
+
+it("uses riding time on the overland connection from Gadgetzan to the Steamwheedle Port boat", () => {
+  const rider = applyPlanningOverrides(data, imported([18990]));
+  const foot = applyPlanningOverrides(data, imported([]));
+  const transfer = (world: Dataset) => new FlightRoutes(world).path(40, -1174070)?.find(leg => leg.kind === "walk");
+  expect(transfer(foot)?.minutes).toBeCloseTo(2.9144, 3);
+  expect(transfer(rider)?.minutes).toBeCloseTo(2.5118, 3);
+  expect(transfer(rider)?.usesGroundMount).toBe(true);
+  expect(transfer(foot)?.usesGroundMount).toBeFalsy();
+});
+
+it("keeps Tooga with the player on foot even when the road to Torta permits riding", async () => {
+  const q = data.questById.get(1560)!;
+  const scope = { ...data, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const station = data.flightById.get(40)!;
+  const destination = q.objectives[0].locations[0];
+  const rider = imported([18990]);
+  const costs = applyPlanningOverrides(scope, rider);
+  const freeTravel = travelEstimate(costs, station, { ...destination, walkOnly: false });
+  expect(freeTravel.usesGroundMount).toBe(true);
+  expect(travelEstimate(costs, station, destination)).toEqual(travelEstimate(data, station, destination));
+  const route = await planRoute(scope, { character: { ...rider, zone: station.zone, x: station.x, y: station.y,
+    updatedAt: new Date().toISOString(), questLog: [{ questId: q.id, title: q.name, timeLeftSeconds: 3600, timeLeftVerified: true }] },
+    preferences: defaultPreferences(50) });
+  const escort = route.steps.find(s => s.kind === "explore" && s.questId === q.id);
+  expect(escort?.title).toMatch(/Tooga/);
+  expect(escort?.rideApproach).toBeFalsy();
+  expect(route.steps.some(s => s.kind === "fly" || s.kind === "hearth")).toBe(false);
+});
+
+it("disables baked station keys for a different walking graph", async () => {
+  const file = await readFile("public/data/forever/ground-mounts.bin");
+  const actual = await readFile("public/data/forever/terrain.bin");
+  const mask = new GroundMountTerrain(Uint8Array.from(file).buffer);
+  const contents = Uint8Array.from(actual);
+  await mask.verifyWalkGraph(contents.buffer);
+  const terrain = new TerrainRouter(contents.buffer, data.zoneById, mask);
+  const station = data.flightPoints.find(p => p.id === 77)!;
+  const brigand = data.questById.get(887)!.objectives.find(o => o.target === 3381)!.locations[0];
+  expect(terrain.rideableYards(station, brigand)).toBe(1758);
+  const different = contents.slice();
+  different[0] ^= 1;
+  await mask.verifyWalkGraph(different.buffer);
+  expect(terrain.rideableYards(station, brigand)).toBe(0);
+  expect(terrain.groundMountBonus([18990], 71139)).toBe(0);
+  expect(terrain.rideableYards({ zone: 17, x: 42, y: 70 }, { zone: 17, x: 42.2, y: 70.3 })).toBe(0);
+});

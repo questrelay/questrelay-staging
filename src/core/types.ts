@@ -560,7 +560,9 @@ export interface FlightData {
 
 export interface Dataset {
   /** Outdoor walking distances in yards. Infinity means no mapped walking connection. */
-  terrain?: Pick<import("./terrain").TerrainRouter, "distance" | "path">;
+  terrain?: Pick<import("./terrain").TerrainRouter, "distance" | "path"> &
+    Partial<Pick<import("./terrain").TerrainRouter, "groundMountBonus" | "rideableYards">>;
+  groundMountBonus?: number;
   meta: DatasetMeta;
   zones: Zone[];
   quests: Quest[];
@@ -655,6 +657,10 @@ export interface CharacterProfile {
   moneyCopper?: number;
   merchantsFavor?: number;
   flightPoints?: FlightKnowledge;
+  /** Collected mount spells the game confirmed usable by this character at export. */
+  usableMountSpells?: number[];
+  /** Client build that confirmed mount eligibility. */
+  usableMountBuild?: number;
   /** Confirmed learned spells used by quest eligibility checks. */
   knownSpells?: number[];
   /** Spell IDs queried successfully, including spells the character does not know. */
@@ -746,6 +752,8 @@ export interface GuideStep {
   group?: string;
   /** Walking time included before this action when no travel card was needed. */
   travelMinutes?: number;
+  /** This approach was priced with a confirmed outdoor riding stretch. */
+  rideApproach?: boolean;
   /** A quest follower must accompany the player for this walk. */
   walkOnly?: boolean;
   /** Starting position of the walk to this action or boarding point. */

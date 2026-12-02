@@ -1,5 +1,5 @@
 import type { Dataset, FlightKnowledge, FlightPoint, FlightTransport } from "./types";
-import { worldDistance } from "./data";
+import { terrainTravelMinutes, worldDistance } from "./data";
 
 /** Legacy taxi APIs supply localized names. A name only identifies a station
  * when it matches exactly one entry in the character's faction network. */
@@ -43,6 +43,7 @@ interface TravelLeg {
   to: FlightPoint;
   kind: "taxi" | FlightTransport["kind"];
   minutes: number;
+  usesGroundMount?: boolean;
 }
 
 interface StationPath {
@@ -51,7 +52,7 @@ interface StationPath {
   legs?: TravelLeg[];
 }
 
-type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTransports" | "terrain"> &
+type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTransports" | "terrain" | "groundMountBonus"> &
   Partial<Pick<Dataset, "zoneById">>;
 
 /** Each variation uses the same faction-filtered network. Search once per
@@ -134,11 +135,11 @@ export class FlightRoutes {
       visited.add(current);
       const from = this.dataset.flightById.get(current);
       if (!from) continue;
-      const relax = (toId: number, kind: TravelLeg["kind"], duration: number) => {
+      const relax = (toId: number, kind: TravelLeg["kind"], duration: number, usesGroundMount = false) => {
         const minutes = currentMinutes + duration;
         if (minutes >= (best.get(toId)?.minutes ?? Infinity)) return;
         const to = this.dataset.flightById.get(toId);
-        if (to) best.set(toId, { minutes, lastLeg: { from, to, kind, minutes: duration } });
+        if (to) best.set(toId, { minutes, lastLeg: { from, to, kind, minutes: duration, ...(usesGroundMount && { usesGroundMount }) } });
       };
       // Keep catalog order for equal-cost routes, including taxi before transport.
       for (const edge of this.dataset.flightEdges.get(current) ?? []) {
@@ -158,7 +159,10 @@ export class FlightRoutes {
         if (edge.kind === "walk") {
           const to = this.dataset.flightById.get(edge.to);
           const yards = to && this.dataset.terrain?.distance(from, to);
-          if (yards !== undefined && Number.isFinite(yards)) relax(edge.to, "walk", yards / 420);
+          if (to && yards !== undefined && Number.isFinite(yards)) {
+            const duration = terrainTravelMinutes(this.dataset, from, to, yards);
+            relax(edge.to, "walk", duration, duration < yards / 420);
+          }
         } else {
           relax(edge.to, edge.kind, edge.minutes);
         }

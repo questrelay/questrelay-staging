@@ -17,8 +17,10 @@ import {
   raceInfo,
   raceMaskIncludes,
   terrainWalkDistance,
+  terrainTravelMinutes,
   travelEstimate,
   located,
+  sameZoneGroundMinutes,
   sameZoneWalk,
   sameQuestCamp,
   worldDistance,
@@ -113,6 +115,7 @@ interface PlannerState {
   /** Walking already charged to the clock, to be attached to the next action. */
   pendingWalkMinutes?: number;
   pendingWalkFrom?: Location;
+  pendingRide?: boolean;
   /** Quests whose optional introductions are being tried on this route. */
   pendingIntroductions?: ReadonlySet<number>;
   delayedQuestIds?: ReadonlySet<number>;
@@ -1285,6 +1288,8 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
   if (state.pendingWalkMinutes) {
     full.travelMinutes = state.pendingWalkMinutes;
     full.walkFrom = state.pendingWalkFrom;
+    if (state.pendingRide) full.rideApproach = true;
+    state.pendingRide = undefined;
     state.pendingWalkFrom = undefined;
     state.pendingWalkMinutes = 0;
   }
@@ -1410,7 +1415,7 @@ function polishRoute(state: PlannerState): void {
   if (steps.length < 8) return;
   const duration = steps.map((step, i) => step.time! - (steps[i - 1]?.time ?? 0));
   const order = steps.map((_, i) => i);
-  const changes = new Map<number, Pick<PlannerState, "steps" | "minutes" | "pendingWalkMinutes" | "pendingWalkFrom">>();
+  const changes = new Map<number, Pick<PlannerState, "steps" | "minutes" | "pendingWalkMinutes" | "pendingWalkFrom" | "pendingRide">>();
   const knowledge = flightKnowledgeAtSteps(state);
   let segment: LocalQuestBlock[] = [];
   const optimize = () => {
@@ -1510,7 +1515,7 @@ function polishRoute(state: PlannerState): void {
       clock += trip.minutes - (step.travelMinutes ?? 0);
     }
     clock += duration[index];
-    polished.push(trip ? { ...step, time: clock, travelMinutes: trip.pendingWalkMinutes, walkFrom: trip.pendingWalkFrom } :
+    polished.push(trip ? { ...step, time: clock, travelMinutes: trip.pendingWalkMinutes, walkFrom: trip.pendingWalkFrom, rideApproach: trip.pendingRide } :
       { ...step, time: clock });
   }
   state.steps = polished;
@@ -1579,8 +1584,8 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
   const recordVisit = (point: Location, level?: number) => {
     if (timers.size) return;
     for (const inn of state.dataset.innByZone.get(point.zone) ?? []) {
-      const walk = sameZoneWalk(state.dataset, point, inn) / 420;
-      const returnWalk = sameZoneWalk(state.dataset, inn, point) / 420;
+      const walk = sameZoneGroundMinutes(state.dataset, point, inn);
+      const returnWalk = sameZoneGroundMinutes(state.dataset, inn, point);
       const previous = visits.get(inn.id);
       if (Number.isFinite(walk + returnWalk) && (!previous || walk + returnWalk <= previous.walk + previous.returnWalk)) {
         // A bind detour is emitted as two walks. Only record visits for which
@@ -1623,7 +1628,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
       const detour = visit ? HEARTH_BIND_MINUTES + visit.walk + visit.returnWalk : 0;
       if (regionOf(inn.zone) !== regionOf(destination.zone) || clock + detour < readyAt || detour + HEARTH_USE_MINUTES >= bestCost) return;
       const sameMap = inn.zone === destination.zone;
-      const walk = sameMap ? sameZoneWalk(state.dataset, inn, destination) / 420 : Infinity;
+      const walk = sameMap ? sameZoneGroundMinutes(state.dataset, inn, destination) : Infinity;
       let onward = walk;
       let transfers: GuideStep[] | undefined;
       if (!sameMap || (walk > 0.6 && localStations(state.dataset, inn.zone).length >= 2)) {
@@ -1638,7 +1643,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
             if (actual.steps.length && actual.pendingWalkMinutes) {
               // A discovery at the flight master can precede an ordinary walk.
               // Flush that walk so its coordinates and minutes survive the splice.
-              addStep(actual, { kind: "travel", title: `Walk to ${zoneName(state.dataset, destination.zone)}`,
+              addStep(actual, { kind: "travel", title: `${actual.pendingRide ? "Travel" : "Walk"} to ${zoneName(state.dataset, destination.zone)}`,
                 zone: destination.zone, x: destination.x, y: destination.y, z: destination.z, journeyDestination: destination });
             }
             if (actual.steps.length) transfers = actual.steps;
@@ -1697,7 +1702,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     const walk = step.travelMinutes ?? 0;
     const elapsed = step.time! - before;
     if (walk && !step.walkOnly && located(step) && replaceTrip(step, walk, step.level)) {
-      append({ ...step, travelMinutes: undefined, walkFrom: undefined }, elapsed - walk);
+      append({ ...step, travelMinutes: undefined, walkFrom: undefined, rideApproach: undefined }, elapsed - walk);
     } else {
       append(step, elapsed);
     }
@@ -1730,7 +1735,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
 /** Replay just the travel instructions and elapsed time between two existing stops. */
 function materializeJourney(state: PlannerState, flights: FlightRoutes, from: Location, to: Location, level: number, stepId: number): PlannerState {
   const trip: PlannerState = { ...state, flights, position: from, level, stepId, steps: [], minutes: 0,
-    pendingWalkMinutes: undefined, pendingWalkFrom: undefined };
+    pendingWalkMinutes: undefined, pendingWalkFrom: undefined, pendingRide: undefined };
   moveTo(trip, to);
   return trip;
 }
@@ -1743,7 +1748,7 @@ function walkOrigin(point: Point): Location | undefined {
 /** Walking access is directional. A safe way down a ledge can be one-way. */
 function stationWalk(dataset: Dataset, point: Point, station: Location): number {
   const measured = terrainWalkDistance(dataset, point, station);
-  if (measured !== undefined) return Math.max(0.3, measured / 420);
+  if (measured !== undefined) return Math.max(0.3, terrainTravelMinutes(dataset, point, station, measured));
   if (point.zone === station.zone && located(point)) {
     return Math.max(0.3, zoneDistance(dataset, station.zone, point, station) / 420);
   }
@@ -1861,7 +1866,7 @@ function departureDiscovery(state: TransitState, from: Point) {
 }
 
 function chooseJourney(state: TransitState, from: Point, to: Location): Journey {
-  if (!state.flights.unavailable.size || from.estimated || !located(from) || from.zone === to.zone) return onwardJourney(state, from, to);
+  if (to.walkOnly || !state.flights.unavailable.size || from.estimated || !located(from) || from.zone === to.zone) return onwardJourney(state, from, to);
   // A confirmed missing stop is learned when physically passing the master.
   // Price the following journey from that floor with the new flight knowledge.
   const discovery = departureDiscovery(state, from);
@@ -1992,9 +1997,9 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
         } else if (leg.kind === "walk") {
           state.minutes += leg.minutes;
           if (index === legs.length - 1) state.minutes += stationWalk(state.dataset, leave, location);
-          addStep(state, { kind: "travel", title: `Walk to ${shortFlightName(leg.to.name)}`,
+          addStep(state, { kind: "travel", title: `${leg.usesGroundMount ? "Travel" : "Walk"} to ${shortFlightName(leg.to.name)}`,
             detail: `From ${shortFlightName(leg.from.name)}`, zone: leg.to.zone, x: leg.to.x, y: leg.to.y, z: leg.to.z,
-            walkFrom: walkOrigin(leg.from), arrival: walkOrigin(leg.to),
+            walkFrom: walkOrigin(leg.from), arrival: walkOrigin(leg.to), rideApproach: leg.usesGroundMount,
             journeyDestination: index === legs.length - 1 ? location : undefined });
           index++;
         } else {
@@ -2038,6 +2043,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
   // surrounding zone, for example) the next step's coordinates are enough.
   if (!estimate.zoneChanged || sameRegion) {
     state.pendingWalkFrom ??= origin;
+    if (estimate.usesGroundMount) state.pendingRide = true;
     state.pendingWalkMinutes = (state.pendingWalkMinutes ?? 0) + minutes;
     return;
   }
@@ -3503,6 +3509,7 @@ function chooseFarm(state: PlannerState, faction: number, remaining: number, off
     preview.minutes = 0;
     preview.steps.length = 0;
     preview.pendingWalkMinutes = 0;
+    preview.pendingRide = undefined;
     moveTo(preview, location);
     return preview.steps.some(s => s.manualTransfer) ? Infinity : preview.minutes;
   };
@@ -5889,6 +5896,7 @@ function shortestDungeonStops(state: PlannerState, original: DungeonStop[], dest
     preview.minutes = 0;
     preview.steps.length = 0;
     preview.pendingWalkMinutes = 0;
+    preview.pendingRide = undefined;
     moveTo(preview, to);
     return preview.steps.some(s => s.manualTransfer) ? Infinity : preview.minutes;
   }));

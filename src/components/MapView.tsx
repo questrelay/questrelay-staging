@@ -267,7 +267,7 @@ function WalkingOverlay({ dataset, paths, activeIndex, surface, zoneId, scale }:
     <polyline key={index} points={points} fill="none" stroke="#ffe9a6"
       strokeWidth={(active ? 4.5 : 2.5) * scale} opacity={active ? 1 : 0.7} strokeLinejoin="round"
       strokeLinecap="round" pointerEvents="none" className="walking-path">
-      <title>{active ? "Selected walking path" : "Nearby walking path"}</title>
+      <title>{active ? "Selected ground path" : "Nearby ground path"}</title>
     </polyline>
   ));
 }
@@ -536,8 +536,8 @@ export function AtlasMap({
       <div className="map-hint">Scroll to zoom · drag to pan</div>
       <div className="map-legend">
         {route.connections.length > 0 && <span><i className="map-key-order" /> Zone visit order</span>}
-        {[...walking.paths.values()].some(path => path?.length) && <span><i className="map-key-walk" /> Walking path</span>}
-        {walking.unavailable && <span>Walking path unavailable</span>}
+        {[...walking.paths.values()].some(path => path?.length) && <span><i className="map-key-walk" /> Ground path</span>}
+        {walking.unavailable && <span>Ground path unavailable</span>}
         {current?.manualTransfer && <span>Transfer route unknown</span>}
         <span><i className="dot gold" /> Start</span>
         <span><i className="dot blue" /> Finish</span>
@@ -681,8 +681,8 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
       <div className="map-hint">Scroll to zoom · drag to pan</div>
       <div className="map-legend">
         {orderLines.length > 0 && <span><i className="map-key-order" /> Step order</span>}
-        {[...walking.paths.values()].some(path => path?.length) && <span><i className="map-key-walk" /> Walking path</span>}
-        {walking.unavailable && <span>Walking path unavailable</span>}
+        {[...walking.paths.values()].some(path => path?.length) && <span><i className="map-key-walk" /> Ground path</span>}
+        {walking.unavailable && <span>Ground path unavailable</span>}
         {steps[focusIndex]?.manualTransfer && <span>Transfer route unknown</span>}
         <span><i className="dot gold" /> Accept / turn in</span>
         <span><i className="dot red" /> Kill</span>

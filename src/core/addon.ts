@@ -1,7 +1,7 @@
 import { version as appVersion } from "../../package.json";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep } from "./types";
-import { makeId, sanitizeProfile } from "./guide";
+import { makeId, sanitizeProfile, stepTravelDetail } from "./guide";
 import { checkedWalkPath } from "./addonWalks";
 import { checkedFarmInfo } from "./addonFarms";
 import type { QuestItemRequirements } from "./questItems";
@@ -195,7 +195,7 @@ export function encodeGuideText(guide: Guide): string {
       String(step.questId ?? 0),
       clean(step.questName ?? ""),
       clean(step.title),
-      clean(step.detail ?? ""),
+      clean(stepTravelDetail(step)),
       String(step.xp ?? 0),
       step.optional ? "1" : "0",
       String(step.flightTo ?? 0),
@@ -409,7 +409,7 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
         ? `rewards={${dungeonRewards.map((reward) => `{id=${luaNumber(reward.id)},name=${luaString(reward.name)},xp=${luaNumber(reward.xp)},money=${luaNumber(reward.money)}}`).join(",")}}, `
         : "";
       lines.push(
-        `      { id=${luaString(step.id)}, kind=${luaString(step.kind)}, zone=${luaNumber(step.zone)}, zoneName=${luaString(step.zoneName)}, x=${mapCoordinate(step.x) ?? "nil"}, y=${mapCoordinate(step.y) ?? "nil"}, quest=${luaNumber(step.questId)}, questName=${luaString(step.questName ?? "")}, npc=${luaNumber(step.npcId)}, npcName=${luaString(step.npcName ?? "")}, item=${luaNumber(step.sourceItem ?? 0)}, title=${luaString(step.title)}, detail=${luaString(step.detail ?? "")}, flightTo=${luaNumber(step.flightTo ?? 0)}, level=${guideLevel(step.level) ?? "nil"}, minCombatLevel=${guideLevel(step.minCombatLevel) ?? "nil"}, ${walkFields}${shoppingField}${killField}${groupField}${repField}${objectives}${rewards}xp=${luaNumber(step.xp)}, optional=${step.optional ? "true" : "false"}, done=${done.has(step.id) ? "true" : "false"} },`,
+        `      { id=${luaString(step.id)}, kind=${luaString(step.kind)}, zone=${luaNumber(step.zone)}, zoneName=${luaString(step.zoneName)}, x=${mapCoordinate(step.x) ?? "nil"}, y=${mapCoordinate(step.y) ?? "nil"}, quest=${luaNumber(step.questId)}, questName=${luaString(step.questName ?? "")}, npc=${luaNumber(step.npcId)}, npcName=${luaString(step.npcName ?? "")}, item=${luaNumber(step.sourceItem ?? 0)}, title=${luaString(step.title)}, detail=${luaString(stepTravelDetail(step))}, flightTo=${luaNumber(step.flightTo ?? 0)}, level=${guideLevel(step.level) ?? "nil"}, minCombatLevel=${guideLevel(step.minCombatLevel) ?? "nil"}, ${walkFields}${shoppingField}${killField}${groupField}${repField}${objectives}${rewards}xp=${luaNumber(step.xp)}, optional=${step.optional ? "true" : "false"}, done=${done.has(step.id) ? "true" : "false"} },`,
       );
     }
     lines.push("    },");
@@ -431,7 +431,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.52";
+export const GUIDE_ADDON_VERSION = "0.0.53";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide

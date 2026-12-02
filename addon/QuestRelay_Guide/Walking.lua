@@ -245,7 +245,7 @@ function QuestRelay:ActiveWalk(step, previewRadius)
   if previewRadius and previewRadius > CORRIDOR_YARDS then
     return selectWalk(self, state, pc, pn, pw, previewRadius, true)
   end
-  if state.landed then return nil, nil, nil, "Off walking path" end
+  if state.landed then return nil, nil, nil, "Off ground path" end
 end
 
 -- Pick the walking leg belonging to this action and phase. Approaching a

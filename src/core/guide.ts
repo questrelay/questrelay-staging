@@ -16,7 +16,7 @@ import type {
   CurrentStanding,
   StepKind,
 } from "./types";
-import { profileMapPosition, questXpFactor, xpForLevel } from "./data";
+import { characterMountBonus, profileMapPosition, questXpFactor, xpForLevel } from "./data";
 import { importedQuestTimer } from "./questTimers";
 import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
@@ -122,6 +122,17 @@ export function defaultPreferences(targetLevel = 60): PlanPreferences {
     includeClassQuests: true,
     allowGroupQuests: false,
   };
+}
+
+export function groundTravelPace(dataset: Dataset, character: CharacterProfile): string {
+  const bonus = characterMountBonus(dataset, character);
+  return bonus ? `+${bonus}% mount speed outdoors` : "Walking pace";
+}
+
+/** Keep route timing guidance out of the objective text used for quest matching. */
+export function stepTravelDetail(step: GuideStep): string {
+  if (step.rideApproach !== true) return step.detail ?? "";
+  return [step.detail, "Ride the outdoor stretch on the way to this stop."].filter(Boolean).join(" · ");
 }
 
 export function emptyCharacter(race = 1, classId = 1, level = 1): CharacterProfile {
@@ -609,6 +620,9 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     bagFreeSlots: profile.bagFreeSlots != null && Number.isSafeInteger(profile.bagFreeSlots) && profile.bagFreeSlots >= 0
       ? profile.bagFreeSlots : undefined,
     bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),
+    usableMountBuild: Number.isSafeInteger(profile.usableMountBuild) && profile.usableMountBuild! > 0 ? profile.usableMountBuild : undefined,
+    usableMountSpells: Array.isArray(profile.usableMountSpells)
+      ? [...new Set(profile.usableMountSpells.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,
     knownSpells: Array.isArray(profile.knownSpells)
       ? [...new Set(profile.knownSpells.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,
     checkedSpells: Array.isArray(profile.checkedSpells)

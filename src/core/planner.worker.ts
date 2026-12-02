@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { loadDataset, setDataRoot } from "./data";
+import { characterMountBonus, loadDataset, setDataRoot } from "./data";
 import { createRoutePlanner, RouteSearch, scoreRoute } from "./planner";
 import type { PlanProgress, PlanRequest } from "./types";
 
@@ -11,6 +11,7 @@ interface WorkerMessage {
   lane?: number;
   dataRoot?: string;
   terrainAvailable?: boolean;
+  groundMountBonus?: number;
 }
 
 const scope = self as unknown as {
@@ -44,6 +45,9 @@ scope.onmessage = async (event: MessageEvent) => {
     const dataset = await loadDataset();
     if (message.terrainAvailable !== undefined && message.terrainAvailable !== Boolean(dataset.terrain)) {
       throw new Error("Worker terrain coverage differs from the loaded guide data");
+    }
+    if (message.groundMountBonus !== undefined && message.groundMountBonus !== characterMountBonus(dataset, request.character)) {
+      throw new Error("Worker mount speed differs from the loaded character and travel data");
     }
     const search = new RouteSearch(message.seed ?? 1, message.lane ?? 0);
     const generate = createRoutePlanner(dataset, request);

@@ -1,3 +1,4 @@
+import { characterMountBonus } from "./data";
 import { betterRoute, createRoutePlanner, optimizeRoute, RouteSearch, scoreRoute, type OptimizeOptions, type RouteScore } from "./planner";
 import { routeTimerExpired } from "./questTimers";
 import type { Dataset, Guide, PlanProgress, PlanRequest } from "./types";
@@ -37,7 +38,7 @@ function newPlannerWorker() {
  * take longer than the entire variation-search budget. */
 const WORKER_START_TIMEOUT = 12_000;
 
-function firstWorkerRoute(request: PlanRequest, options: ParallelOptions, terrainAvailable: boolean, dataRoot?: string) {
+function firstWorkerRoute(request: PlanRequest, options: ParallelOptions, coverage: { dataRoot?: string; terrainAvailable: boolean; groundMountBonus: number }) {
   return new Promise<{ worker: Worker; guide: Guide; score: RouteScore }>((resolve, reject) => {
     const worker = newPlannerWorker();
     const startup = setTimeout(() => fail(new Error("The route worker did not start")), WORKER_START_TIMEOUT);
@@ -67,7 +68,7 @@ function firstWorkerRoute(request: PlanRequest, options: ParallelOptions, terrai
     options.signal?.addEventListener("abort", abort, { once: true });
     if (options.signal?.aborted) { abort(); return; }
     try {
-      worker.postMessage({ type: "start", initial: true, request, seed: options.startSeed ?? 1, lane: 0, dataRoot, terrainAvailable });
+      worker.postMessage({ type: "start", initial: true, request, seed: options.startSeed ?? 1, lane: 0, ...coverage });
       options.onWorkers?.(1);
     } catch (error) {
       fail(error);
@@ -91,9 +92,10 @@ export async function optimizeRouteParallel(
   }
   const dataRoot = typeof document === "undefined" ? undefined
     : new URL(`${import.meta.env.BASE_URL}data/forever`, document.baseURI).href;
+  const coverage = { dataRoot, terrainAvailable: Boolean(dataset.terrain), groundMountBonus: characterMountBonus(dataset, request.character) };
   let initial: Awaited<ReturnType<typeof firstWorkerRoute>>;
   try {
-    initial = await firstWorkerRoute(request, options, Boolean(dataset.terrain), dataRoot);
+    initial = await firstWorkerRoute(request, options, coverage);
   } catch (error) {
     if (options.signal?.aborted) throw error;
     console.warn("Could not compute the first route in a worker; using the local planner.", error);
@@ -248,7 +250,7 @@ export async function optimizeRouteParallel(
       try {
         starting.set(worker, setTimeout(() => workerFailed("Worker did not start"), WORKER_START_TIMEOUT));
         worker.postMessage({ type: "start", request, seed: (options.startSeed ?? 1) + index * 7919, lane: workers.size - 1,
-          dataRoot, terrainAvailable: Boolean(dataset.terrain) });
+          ...coverage });
       } catch (error) {
         workerFailed(error);
       }
