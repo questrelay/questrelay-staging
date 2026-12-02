@@ -19,6 +19,12 @@ it("explains Hammerfall against the starting snapshot, keeping active, permanent
   const lookup = (patch: Partial<CharacterProfile>, query = "#676") => catalogQuestMatches(world,
     { character: { ...emptyCharacter(6, 1, 46), ...patch }, preferences: defaultPreferences(60) }, query);
   const active = { questLog: [{ questId: 677, title: "Call to Arms" }] };
+  expect(lookup(active)[0].pickup).toBe("Quest giver · Tallow · Hillsbrad Foothills (61.9, 19.6)");
+  expect(lookup(active)[0].turnIn).toBe("Turn-in · Drum Fel · Arathi Highlands (74.2, 33.9)");
+  expect(lookup({}, "#677")[0]).toMatchObject({ pickup: "Pickup and turn-in · Drum Fel · Arathi Highlands (74.2, 33.9)", turnIn: undefined });
+  expect(lookup({}, "#92707")[0].pickup).toBe("Starts from Goliath's Wristguards");
+  expect(lookup({}, "#461")[0].pickup).toMatch(/^Quest object · Shallow Grave · Silverpine Forest/);
+  expect(lookup({}, "#461")[0].turnIn).toMatch(/^Turn-in · Dusty Shelf · Silverpine Forest/);
   expect(lookup(active)[0].reason).toMatch(/Call to Arms \(#677\) was already in the quest log/);
   expect(lookup({ questsDone: [679] })[0].reason).toMatch(/Turning in Call to Arms \(#677\) closed/);
   expect(lookup({ ambiguousCompletedQuestIds: [677] })[0].reason).toMatch(/uncertain/);

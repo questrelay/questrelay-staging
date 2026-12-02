@@ -152,7 +152,7 @@ export function DashboardPage() {
           </div>
           {current ? (
             <>
-                <FarmStanding target={current.reputationTarget} profile={profile} />
+                <FarmStanding target={current.reputationTarget} profile={profile} opening={guide.character} />
               <p className="current-detail">{current.detail ?? "Follow the route on the map."}</p>
               <div className="current-meta">
                 <span><MapPin size={14} /> {current.zoneName}</span>

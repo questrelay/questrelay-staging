@@ -209,7 +209,7 @@ export function GuidePage({ id }: { id: string }) {
                     <div>
                       <span className="eyebrow">Focused step</span>
                       <strong>{current.title}</strong>
-                      <FarmStanding target={current.reputationTarget} profile={profile} />
+                      <FarmStanding target={current.reputationTarget} profile={profile} opening={guide.character} />
                       <span className="muted small">{current.zoneName} · level {current.level ?? "—"}{current.xp ? ` · ${current.xp.toLocaleString()} XP` : ""}</span>
                     </div>
                     <div className="focus-step-actions">

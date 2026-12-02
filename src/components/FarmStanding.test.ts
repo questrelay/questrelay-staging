@@ -39,4 +39,18 @@ describe("current farm standing", () => {
     expect(render(undefined, [snapshot])).toBe("");
     expect(render(target, null)).toBe("");
   });
+
+  it("keeps the saved farm target visible when a different character is synced", () => {
+    const opening = { source: "addon" as const, updatedAt: "2026-10-02T00:00:00Z", reputations: [snapshot] };
+    const older = { ...opening, updatedAt: "2026-10-01T00:00:00Z", reputations: [{ ...snapshot, value: 3000 }] };
+    for (const profile of [null, older]) {
+      const text = renderToStaticMarkup(createElement(FarmStanding, { target, profile, opening }));
+      expect(text).toContain("At guide start Friendly 5,995");
+      expect(text).toContain("Target Honored");
+      expect(text).toContain("5 rep needed at start");
+    }
+    const manual = renderToStaticMarkup(createElement(FarmStanding, { target, profile: null, opening: { source: "manual" } }));
+    expect(manual).toContain("Target Honored");
+    expect(manual).not.toContain("rep left");
+  });
 });

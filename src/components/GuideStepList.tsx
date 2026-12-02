@@ -140,7 +140,7 @@ export function GuideStepList({
           <span>
             <small>Current step</small>
             <strong>{current.title}</strong>
-            <FarmStanding target={current.reputationTarget} profile={profile} />
+            <FarmStanding target={current.reputationTarget} profile={profile} opening={guide.character} />
           </span>
           <span className="current-zone">{current.zoneName}</span>
         </button>
@@ -193,10 +193,12 @@ export function GuideStepList({
         {catalog.length > 0 ? (
           <section className="catalog-matches" aria-label="Quest catalog matches">
             <h3>Outside this guide</h3>
-            {catalog.map(({ quest, reason }) => (
+            {catalog.map(({ quest, reason, pickup, turnIn }) => (
               <div key={quest.id}>
                 <strong>{quest.name} <small>#{quest.id}</small></strong>
                 <p>{reason}</p>
+                {pickup && <p className="small">{pickup}</p>}
+                {turnIn && <p className="small">{turnIn}</p>}
               </div>
             ))}
           </section>

@@ -58,6 +58,29 @@ async function openGuide(context) {
   return page;
 }
 
+test("a saved farm shows its opening standing and target when another character is synced", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const saved = { ...guide, character: { ...guide.character, source: "addon", realm: "Ember",
+    reputations: [{ id: 21, name: "Booty Bay", min: 3000, max: 9000, standing: 5, value: 8995 }] },
+    steps: [{ ...guide.steps[0], kind: "reputation", title: "Farm Booty Bay reputation",
+      reputationTarget: { faction: 21, name: "Booty Bay", points: 9000 } }] };
+  await page.addInitScript(g => {
+    localStorage.setItem("questrelay.v1.guides", JSON.stringify([g]));
+    localStorage.setItem("questrelay.v1.active", JSON.stringify(g.id));
+    localStorage.setItem("questrelay.v1.profile", JSON.stringify({ ...g.character, realm: "Ash",
+      reputations: [{ ...g.character.reputations[0], value: 3000 }] }));
+  }, saved);
+  for (const view of ["guide/" + saved.id, "dashboard"]) {
+    await page.goto(server.resolvedUrls.local[0] + "#/" + view);
+    await page.getByText(/Booty Bay · At guide start Friendly 5,995 · Target Honored · 5 rep needed at start/).waitFor({timeout: 5000});
+    if (view.startsWith("guide/")) {
+      await page.getByRole("tab", { name: /^Steps/ }).click();
+      await page.getByRole("button", { name: /Current step.*5 rep needed at start/i }).waitFor({timeout: 5000});
+    }
+  }
+});
+
 test("an exact quest search explains a closed Hammerfall pickup from the guide's starting log", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -74,6 +97,8 @@ test("an exact quest search explains a closed Hammerfall pickup from the guide's
     await result.waitFor({ timeout: 3000 });
     assert.match(await result.innerText(), /The Hammer May Fall/);
     assert.match(await result.innerText(), /Call to Arms \(#677\) was already in the quest log/i);
+    assert.match(await result.innerText(), /Quest giver · Tallow · Hillsbrad Foothills \(61\.9, 19\.6\)/);
+    assert.match(await result.innerText(), /Turn-in · Drum Fel · Arathi Highlands \(74\.2, 33\.9\)/);
     assert.equal(await page.getByRole("button", { name: "Collect 676 supplies", exact: true }).count(), 0);
   }
   await search.fill("#339");

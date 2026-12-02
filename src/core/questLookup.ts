@@ -3,7 +3,29 @@ import { formatStandingPoints } from "./guide";
 import { carriedQuestId, completedQuestHistory, questsNamed } from "./questInventory";
 import { questOfferRelations } from "./questOfferRelations";
 import { passesRepGate, startingReputation } from "./reputationSources";
-import type { Dataset, Guide, Quest } from "./types";
+import type { Dataset, EntityRef, Guide, Quest } from "./types";
+
+function contactLocation(data: Dataset, contact: EntityRef | null): string | undefined {
+  if (!contact?.name || contact.type === "item") return;
+  const place = contact.zone != null ? zoneName(data, contact.zone) : undefined;
+  const coords = contact.x != null && contact.y != null && [contact.x, contact.y].every(n => n >= 0 && n <= 100)
+    ? ` (${contact.x.toFixed(1)}, ${contact.y.toFixed(1)})` : "";
+  return place ? `${contact.name} · ${place}${coords}` : contact.name;
+}
+
+function questContacts(data: Dataset, quest: Quest) {
+  const start = contactLocation(data, quest.start), end = contactLocation(data, quest.end);
+  const turnIn = end && `Turn-in · ${end}`;
+  if (quest.sourceItem || quest.start?.type === "item") {
+    const item = (quest.sourceItem ? data.items[quest.sourceItem]?.name : undefined) ??
+      (quest.start?.type === "item" ? quest.start.name : undefined);
+    return { pickup: item && `Starts from ${item}`, turnIn };
+  }
+  if (start && start === end && quest.start?.id === quest.end?.id && quest.start?.type === quest.end?.type)
+    return { pickup: `Pickup and turn-in · ${start}`, turnIn: undefined };
+  const label = quest.start?.type === "npc" ? "Quest giver" : "Quest object";
+  return { pickup: start && `${label} · ${start}`, turnIn };
+}
 
 export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character" | "preferences">, query: string) {
   const text = query.trim();
@@ -71,5 +93,5 @@ export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character
       : "This exchange is repeatable. The starting quest history records an earlier turn-in.";
     return "This guide has no step for this quest.";
   }
-  return matches.map(quest => ({ quest, reason: status(quest) }));
+  return matches.map(quest => ({ quest, reason: status(quest), ...questContacts(data, quest) }));
 }
