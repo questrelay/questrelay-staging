@@ -22,7 +22,7 @@ function legacyInterior(step: GuideStep) {
   return step.kind === "dungeon" || step.detail?.startsWith("Inside ");
 }
 
-function sameMapPosition(a: Location, b: Location) {
+export function sameMapPosition(a: Location, b: Location) {
   return a.zone === b.zone && a.x === b.x && a.y === b.y && a.z === b.z;
 }
 

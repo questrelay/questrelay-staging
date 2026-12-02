@@ -412,6 +412,8 @@ export interface Dungeon {
   name: string;
   /** Client map type: 1 for a normal dungeon, 2 for a raid. Older data may omit it. */
   instanceType?: 1 | 2;
+  /** A profile inside this instance does not establish a single outdoor exit pin. */
+  multipleExitPoints?: boolean;
   aliases?: string[];
   areas: number[];
   levelMin: number;
@@ -779,6 +781,8 @@ export interface GuideStep {
   arrival?: Location & { mapID?: number };
   /** Final stop (including the walk from the last landing) on a journey's last card. */
   journeyDestination?: Location;
+  /** Portion of this journey's elapsed time spent traveling onward from its final station. */
+  landingWalkMinutes?: number;
   /** Neither the outdoor terrain nor the available transit network connects this leg. */
   manualTransfer?: boolean;
   /** Destination of a flight, or the master to visit on a discovery step. */

@@ -2088,6 +2088,20 @@ def main() -> None:
             "entrance": entrance,
             "map": map_by_area.get(area),
         }
+        # The entrance is a destination for an arriving party. The interior map
+        # alone cannot prove which exit the player will take on departure.
+        # VMaNGOS areatrigger_teleport: distinct interior triggers with outdoor targets.
+        if area in {
+            209,   # Shadowfang Keep: gate 194 and courtyard jump exits 2406-2411
+            1581,  # Deadmines: front 119 / back 121
+            1337,  # Uldaman: front 288 / back 882, both in Badlands
+            721,   # Gnomeregan: front 322 / workshop 525
+            796,   # Scarlet Monastery: four wings 602 / 604 / 606 / 608
+            2057,  # Scholomance: stairs 2568 / balcony 2547-2549
+            2100,  # Maraudon: Purple 3126 / Orange 3131
+            2557,  # Dire Maul: multiple portals 3190-3197
+        }:
+            dungeon["multipleExitPoints"] = True
         client_name = (r["client_name"] or "").strip()
         if r["instance_type"] is not None:
             dungeon["instanceType"] = r["instance_type"]

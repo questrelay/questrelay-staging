@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Dataset, Guide, GuideStep } from "../core/types";
 import { replayRewards, type ReplayItem } from "../core/replayRewards";
 import { formatDuration, formatXp, stepTravelDetail } from "../core/guide";
+import { hasMapPosition, sameMapPosition } from "../core/mapWalks";
 import { Badge, Button, Card, EmptyState, ProgressBar, Select, Stat } from "./ui";
 import { ChevronLeft, ChevronRight, Map as MapIcon, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
 
@@ -101,7 +102,13 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
     );
   }
 
-  const current = steps[Math.max(0, Math.min(index, steps.length - 1))];
+  const currentIndex = Math.max(0, Math.min(index, steps.length - 1));
+  const current = steps[currentIndex], previous = steps[currentIndex - 1];
+  const atTime = current.time == null ? undefined : current.time - (current.landingWalkMinutes ?? 0);
+  const includesOnwardWalk = current.landingWalkMinutes == null && hasMapPosition(current.arrival) &&
+    hasMapPosition(current.journeyDestination) && !sameMapPosition(current.arrival, current.journeyDestination);
+  const groundMinutes = current.travelMinutes ?? (hasMapPosition(previous?.journeyDestination) &&
+    hasMapPosition(current) && sameMapPosition(previous.journeyDestination, current) ? previous.landingWalkMinutes : undefined);
   const currentTotals = stepTotals[Math.min(index, steps.length - 1)];
   const currentRewards = rewardsByStep.get(index) ?? [];
   const nextReward = rewards.find((reward) => reward.stepIndex > index);
@@ -177,7 +184,9 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
                 <p className="muted small">{stepTravelDetail(current)}</p>
                 <span className="muted small">
                   {current.zoneName} · level {current.level ?? guide.character.level}
-                  {current.time != null ? ` · at ${formatDuration(current.time)}` : ""}
+                  {atTime != null ? ` · ${includesOnwardWalk ? "journey ends at" : "at"} ${formatDuration(atTime)}` : ""}
+                  {groundMinutes != null && groundMinutes > 0 &&
+                    ` · ${groundMinutes < 1 ? Math.max(1, Math.round(groundMinutes * 60)) + "s" : formatDuration(groundMinutes)} ground travel`}
                 </span>
               </div>
               <div className="replay-current-actions">

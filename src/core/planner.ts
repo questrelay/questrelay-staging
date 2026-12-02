@@ -64,6 +64,7 @@ import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampS
 import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes } from "./flightRoutes";
+import { sameMapPosition } from "./mapWalks";
 import { combineAuctionTrips } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
@@ -1231,7 +1232,8 @@ function characterAtOutdoorStart(dataset: Dataset, character: CharacterProfile):
   if (entrance?.zone == null || !dataset.zoneById.has(entrance.zone)) return character;
   if (dungeons.some(dungeon => dungeon.entrance.zone !== entrance.zone)) return character;
   // Several wings can report the same name. Use their common zone when the exit is ambiguous.
-  const exact = dungeons.every(dungeon => dungeon.entrance.x === entrance.x && dungeon.entrance.y === entrance.y);
+  const exact = dungeons.every(dungeon => !dungeon.multipleExitPoints &&
+    dungeon.entrance.x === entrance.x && dungeon.entrance.y === entrance.y);
   return {
     ...character,
     zone: entrance.zone,
@@ -2019,6 +2021,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
     if (legs) {
       const board = legs[0].from;
       const leave = legs[legs.length - 1].to;
+      const landingWalkMinutes = stationWalk(state.dataset, leave, location);
       const rideToBoard = ridingSavesStationTime(state.dataset, state.position, board);
       const approach = board.zone !== currentZone
         ? `${rideToBoard ? "Travel" : "Walk"} to ${shortFlightName(board.name)} in ${zoneName(state.dataset, board.zone)} (${board.x.toFixed(1)}, ${board.y.toFixed(1)}) · ` : "";
@@ -2040,7 +2043,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           const rideLabel = riding < 1 ? `${Math.round(riding * 60)} sec` : `${Math.round(riding)} min`;
           const unobserved = legs.slice(index, last + 1).some(item => state.flights.unobserved(item.to.id));
           state.minutes += riding;
-          if (last === legs.length - 1) state.minutes += stationWalk(state.dataset, leave, location);
+          if (last === legs.length - 1) state.minutes += landingWalkMinutes;
           addStep(state, {
             kind: "fly",
             title: `Fly to ${shortFlightName(end.name)}`,
@@ -2058,7 +2061,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           index = last + 1;
         } else if (leg.kind === "walk") {
           state.minutes += leg.minutes;
-          if (index === legs.length - 1) state.minutes += stationWalk(state.dataset, leave, location);
+          if (index === legs.length - 1) state.minutes += landingWalkMinutes;
           addStep(state, { kind: "travel", title: `${leg.usesGroundMount ? "Travel" : "Walk"} to ${shortFlightName(leg.to.name)}`,
             detail: `From ${shortFlightName(leg.from.name)}`, zone: leg.to.zone, x: leg.to.x, y: leg.to.y, z: leg.to.z,
             walkFrom: walkOrigin(leg.from), arrival: walkOrigin(leg.to), rideApproach: leg.usesGroundMount,
@@ -2066,7 +2069,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           index++;
         } else {
           state.minutes += leg.minutes;
-          if (index === legs.length - 1) state.minutes += stationWalk(state.dataset, leave, location);
+          if (index === legs.length - 1) state.minutes += landingWalkMinutes;
           const floorCheck = leg.kind === "lift" ? " · Select Done after stepping off at the destination platform" : "";
           addStep(state, {
             kind: "transport",
@@ -2084,6 +2087,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           index += 1;
         }
       }
+      if (!sameMapPosition(leave, location)) state.steps[state.steps.length - 1].landingWalkMinutes = landingWalkMinutes;
       state.position = location;
       return;
     }

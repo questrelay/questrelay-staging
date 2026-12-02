@@ -142,6 +142,32 @@ test("Show on map opens the selected replay waypoint with its guide step number"
   } finally { await page.close(); }
 });
 
+test("replay separates the flight arrival from ground travel to the quest", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const route = { ...guide, steps: [
+    { ...guide.steps[0], kind: "fly", title: "Fly to Gadgetzan", time: 9.303, landingWalkMinutes: 4.375,
+      journeyDestination: { zone: 440, x: 72.79, y: 45.34 } },
+    { ...guide.steps[1], title: "Find OOX-17/TN!", zone: 440, x: 72.79, y: 45.34, time: 52.398 },
+    { ...guide.steps[2], title: "Speak to the flight master", time: 53, travelMinutes: 0.3 },
+    { ...guide.steps[0], id: "old-flight", kind: "fly", title: "Older flight", time: 68,
+      arrival: { zone: 440, x: 51.62, y: 25.52 }, journeyDestination: { zone: 440, x: 72.79, y: 45.34 } },
+  ] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), route);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + guide.id);
+  await page.getByRole("tab", { name: "Replay" }).click();
+  const card = page.locator(".replay-current");
+  await card.getByText(/at 5m/).waitFor();
+  assert.equal(await card.getByText(/ground travel/).count(), 0);
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  await next.click();
+  await card.getByText(/at 52m.*4m ground travel/).waitFor({ timeout: 4000 });
+  await next.click();
+  await card.getByText(/18s ground travel/).waitFor();
+  await next.click();
+  await card.getByText(/journey ends at 1h 8m/).waitFor();
+});
+
 test("the Steps map follows completed steps and leaves a replay preview when returning to the list", async t => {
   const page = await openGuide();
   t.after(() => page.close());

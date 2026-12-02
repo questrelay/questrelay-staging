@@ -182,3 +182,23 @@ it.each([
       .toEqual([mounted && boarding, mounted && arrival]);
   }
 });
+
+it("finishes the Gadgetzan taxi at the same time for riders and walkers, before traveling to the distress beacon", async () => {
+  const quest = data.questById.get(351)!;
+  const scope = { ...data, quests: [quest], questById: new Map([[351, quest]]),
+    children: new Map(), dungeons: [], repeatables: [], mobReputation: [] };
+  const station = data.flightById.get(77)!;
+  for (const mounted of [false, true]) {
+    const character = { ...imported(mounted ? [18990] : []), zone: station.zone, x: station.x, y: station.y };
+    const result = await planRoute(scope, { character, preferences: defaultPreferences(50) }, { background: true });
+    const [taxi, beacon, delivery] = result.steps;
+    expect(taxi.title).toBe("Fly to Gadgetzan");
+    // 18 seconds to interact, one minute to board and 3.628 minutes in flight.
+    expect(taxi.time! - taxi.landingWalkMinutes!).toBeCloseTo(4.928, 6);
+    expect(taxi.landingWalkMinutes).toBeCloseTo(mounted ? 3.543021 : 4.375164, 5);
+    expect(taxi.journeyDestination).toMatchObject({ zone: beacon.zone, x: beacon.x, y: beacon.y, z: beacon.z });
+    expect(beacon.time).toBeCloseTo(mounted ? 51.565638 : 52.397781, 5);
+    expect(delivery.time).toBeCloseTo(mounted ? 56.135873 : 56.968016, 5);
+    expect(result.summary.estimatedMinutes).toBe(delivery.time);
+  }
+});
