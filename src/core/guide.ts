@@ -319,6 +319,36 @@ export function summonQuestParents(quests: readonly Quest[]): Map<number, number
   return parents;
 }
 
+/** A fifth good sample cancels the dedicated farm, but the player still needs a way back to the lab. */
+function finishSampleTrip(steps: GuideStep[], open: number, playerZone: number | undefined, completed: Set<string>): void {
+  const quest = steps[open].questId;
+  let farm = -1;
+  let skipThrough = open;
+  for (let i = open + 1; i < steps.length; i++) {
+    const card = steps[i];
+    if (card.kind === "turnin" && card.questId === quest) {
+      if (playerZone === card.zone) skipThrough = i - 1;
+      for (let j = open + 1; j < i; j++) {
+        if (j <= skipThrough || steps[j].kind === "collect") completed.add(steps[j].id);
+      }
+      return;
+    }
+    if (card.kind === "collect" && card.questId === quest) {
+      if (card.objectiveRefs?.some(ref => ref.questId !== quest)) return;
+      if (card.shoppingItem) {
+        farm = i;
+        if (playerZone === card.zone) skipThrough = i;
+      }
+      continue;
+    }
+    const hearth = card.kind === "hearth" && card.title.startsWith("Hearth to ");
+    if (card.questId || !(hearth || card.kind === "fly" || card.kind === "transport" || card.kind === "travel")) return;
+    if (farm >= 0 && (hearth || (playerZone === card.zone && (card.kind === "fly" || card.kind === "transport")))) {
+      skipThrough = i - 1;
+    }
+  }
+}
+
 export function applyProfile(
   dataset: Dataset,
   guide: Guide,
@@ -363,8 +393,18 @@ export function applyProfile(
     if (quest && ref.name && quest.objectives.filter(o => o.name === ref.name).length > 1) return false;
     return !!matchedLogObjective(log.objectives, ref.name)?.done;
   };
-  for (const step of guide.steps) {
+  for (const [index, step] of guide.steps.entries()) {
     if (!step.questId) continue;
+    if (step.kind === "use" && step.sourceItem && (logById.has(step.questId) || doneIds.has(step.questId))) {
+      const sample = dataset.questById.get(step.questId)?.objectives.find(o => o.exchangeInput?.resultBox === step.sourceItem);
+      if (sample?.target && (doneIds.has(step.questId) || (profile.bagItems?.[sample.target] ?? 0) >= sample.amount)) {
+        completed.add(step.id);
+        finishSampleTrip(guide.steps, index, profile.zone, completed);
+      } else if (sample && profile.bagItems && !profile.bagItems[step.sourceItem]) {
+        completed.add(step.id);
+      }
+      if (sample && profile.bagItems) continue;
+    }
     const parent = summonParents.get(step.questId);
     if (parent) {
       const exclusivelyForSummon = !step.objectiveRefs?.some(ref => ref.questId !== step.questId);
@@ -406,7 +446,7 @@ export function applyProfile(
       const log = ref && logById.get(ref.questId);
       if (ref && quest && log) {
         const objective = quest.objectives.find(o => o.i === ref.index && (!ref.name || o.name === ref.name || o.text === ref.name));
-        if (objective?.type === "use" && objective.exchangeInput?.id === item.id) {
+        if ((objective?.type === "use" || objective?.exchangeInput?.resultBox) && objective.exchangeInput?.id === item.id) {
           const perCredit = item.perObjectiveCredit ?? objective.exchangeInput.perItem;
           const remaining = objective.amount - questObjectiveCount(log.objectives, quest, objective);
           required = Math.min(required, remaining * perCredit);

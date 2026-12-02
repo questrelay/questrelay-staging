@@ -105,7 +105,7 @@ export class PlannerQuestIndex {
           amount: missing, text: null, itemAction: input.action, locations: input.locations ?? [],
           instruction: input.instruction, instanceArea: input.instanceArea,
           componentOf: objective.name ?? quest.name, componentBagTarget: needed,
-          perObjectiveCredit: objective.type === "use" ? input.perItem : undefined,
+          perObjectiveCredit: objective.type === "use" || input.resultBox ? input.perItem : undefined,
         }, objective];
       });
     }
@@ -214,6 +214,7 @@ export class PlannerQuestIndex {
         for (const id of objective.assemblyParts ?? []) required.add(id);
         for (const id of objective.summonReagents ?? []) required.add(id);
         if (objective.exchangeInput) required.add(objective.exchangeInput.id);
+        if (objective.exchangeInput?.resultBox) required.add(objective.exchangeInput.resultBox);
         if (objective.bagContainer) required.add(objective.bagContainer);
         if (objective.requiredTool) required.add(objective.requiredTool);
         for (const id of objective.farmTool?.items ?? []) required.add(id);

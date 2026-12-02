@@ -2441,6 +2441,8 @@ def main() -> None:
                     item_ids.add(o["bagContainer"])
             if o.get("exchangeInput"):
                 item_ids.add(o["exchangeInput"]["id"])
+                if o["exchangeInput"].get("resultBox"):
+                    item_ids.add(o["exchangeInput"]["resultBox"])
                 npc_ids.update(p["sourceId"] for p in o["exchangeInput"].get("locations", []) if p.get("source") == "interact")
             item_ids.update(o.get("actionItems", []))
             if o.get("farmTool"):

@@ -5304,6 +5304,14 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
   if (isClassQuest(quest)) state.classQuests += 1;
 
   if (needsBundledTool(quest, objectives, state.bagItems)) openQuestBundle(state, quest);
+  for (const objective of objectives) {
+    const box = objective.exchangeInput?.resultBox;
+    if (!box || !state.bagItems.has(box)) continue;
+    addStep(state, { kind: "use", title: `Open ${state.dataset.items[box]?.name ?? "the tested sample"} in your bags`, sourceItem: box,
+      detail: `If you have all ${objective.amount} good samples, return to ${quest.end?.name ?? "the quest giver"}. If you still need more, continue gathering and testing.`,
+      zone: state.position.zone ?? startZone, questId: quest.id, questName: quest.name });
+    spendBagItem(state, box, 1);
+  }
   if (!addOutdoorObjectives(state, quest, objectives, alreadyAccepted)) return;
 
   if (end) moveTo(state, end, `Travel to ${zoneName(state.dataset, end.zone)}`);

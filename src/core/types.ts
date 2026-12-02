@@ -191,7 +191,7 @@ export interface QuestObjective {
   /** Repeatable offering that summons the target for this objective. */
   summonQuest?: number;
   /** Ingredient spent per unit received in a quest-specific exchange. */
-  exchangeInput?: { id: number; perItem: number; action?: string; locations?: Location[]; instruction?: string; instanceArea?: number };
+  exchangeInput?: { id: number; perItem: number; action?: string; locations?: Location[]; instruction?: string; instanceArea?: number; resultBox?: number };
   /** Collect one of each before assembling the quest item or using its object. */
   assemblyParts?: number[];
   /** Verified quest-specific containers for the required items. */

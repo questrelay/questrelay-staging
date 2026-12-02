@@ -235,13 +235,16 @@ def apply_item_exchanges(quests):
         if parent not in quests or helper not in quests:
             continue
         sample = quests[helper]["objectives"][0]
+        box = quests[helper]["rewardItems"][0]["id"]
+        bowl = "red bowl for Felwood" if parent == 4293 else "green bowl for Un'Goro"
         for obj in quests[parent]["objectives"]:
             if obj["target"] != item:
                 continue
-            obj.update(exchangeInput={"id": sample["target"], "perItem": 1 / chance,
+            obj.update(exchangeInput={"id": sample["target"], "perItem": 1 / chance, "resultBox": box,
                                       "locations": sample["locations"],
                                       "action": f"Gather {sample['name']} for testing (estimated)"},
                        itemAction=f"Test samples for {obj['name']}",
-                       instruction="Turn in one raw sample at the Testing Equipment and open the tested sample. "
-                                   "Repeat until the quest counter is full. The raw sample count is a Classic drop-rate estimate.",
+                       instruction=f"Use the {bowl} beside Chemist Fuely. Turn in one raw sample and open the tested sample "
+                                   "in your bags before testing another. Repeat until the quest counter is full. "
+                                   "If you run out, gather more raw samples. The count is a Classic drop-rate estimate.",
                        locations=[{**p, "source": "object", "chance": 1} for p in obj["locations"]])

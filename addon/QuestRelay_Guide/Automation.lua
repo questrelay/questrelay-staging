@@ -13,10 +13,65 @@ local function checkReputationFarms(step)
   return advanced
 end
 
-function QuestRelay:CheckCurrentObjectives()
+-- These two lab exchanges award a unique box which may contain junk.
+local testedSamples = { [4293] = {15103, 12234}, [4294] = {15102, 12236} }
+local function testedSample(step)
+  local sample = step and step.kind == "use" and testedSamples[step.quest]
+  return sample and sample[1] == step.item and sample
+end
+
+local function checkTestedSample(step, sample, bagsSettled)
+  local good = QuestRelay:BagItemCount(sample[2])
+  if (good or 0) < 5 then
+    if bagsSettled and good ~= nil and QuestRelay:BagItemCount(sample[1]) == 0 then
+      QuestRelay:MarkDone(step.id, true)
+    end
+    return
+  end
+  local steps, state = QuestRelay:Steps(), QuestRelay:State()
+  local first = QuestRelay:StepIndex(step.id)
+  if not state or not first then return end
+  local zoneName, _, _, area = QuestRelay:PlayerPos()
+  local function here(card)
+    if area then return area == card.zone end
+    return zoneName and zoneName ~= "Unknown" and zoneName == card.zoneName
+  end
+  local seenFarm, skipThrough = false, first
+  for index = first + 1, #steps do
+    local card = steps[index]
+    if card.kind == "turnin" and card.quest == step.quest then
+      if here(card) then skipThrough = index - 1 end
+      for i = first + 1, index - 1 do
+        if i <= skipThrough or steps[i].kind == "collect" then state.done[steps[i].id] = true end
+      end
+      break
+    end
+    -- Only skip an uninterrupted trip dedicated to this parent. Preserve
+    -- shared stops, inn bindings and any other work inserted into a route.
+    if card.kind == "collect" and card.quest == step.quest then
+      local shared
+      for _, ref in ipairs(card.objectives or {}) do if ref.quest ~= step.quest then shared = true end end
+      if shared then break end
+      if card.shoppingItem then
+        seenFarm = true
+        if here(card) then skipThrough = index end
+      end
+    else
+      local hearth = card.kind == "hearth" and (card.title or ""):find("^Hearth to ")
+      local boards = card.kind == "transport" or card.kind == "fly"
+      if (card.quest and card.quest ~= 0) or not (hearth or boards or card.kind == "travel") then break end
+      if seenFarm and (hearth or (boards and here(card))) then skipThrough = index - 1 end
+    end
+  end
+  QuestRelay:MarkDone(step.id, true)
+end
+
+function QuestRelay:CheckCurrentObjectives(bagsSettled)
   if self:IsBrowsing() then return end
   local step = self:CurrentStep()
   if not step then return end
+  local sample = testedSample(step)
+  if sample then checkTestedSample(step, sample, bagsSettled); return end
   if step.reputationTarget then
     checkReputationFarms(step)
     return
@@ -774,6 +829,7 @@ frame:RegisterEvent("QUEST_LOG_UPDATE")
 frame:RegisterEvent("UPDATE_FACTION")
 pcall(frame.RegisterEvent, frame, "FACTION_STANDING_CHANGED")
 frame:RegisterEvent("BAG_UPDATE")
+pcall(frame.RegisterEvent, frame, "BAG_UPDATE_DELAYED")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("PLAYER_XP_UPDATE")
@@ -840,11 +896,11 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
       if QuestRelay.RefreshUI and QuestRelay.Frame:IsVisible() then QuestRelay:RefreshUI() end
       if QuestRelay.Compass and QuestRelay.Compass:IsVisible() then QuestRelay:RefreshCompass() end
     end
-  elseif event == "BAG_UPDATE" then
+  elseif event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" then
     QuestRelay.bagCountTime = nil
     local step = QuestRelay.Frame and QuestRelay:CurrentStep()
-    if step and step.shoppingItem then
-      QuestRelay:CheckCurrentObjectives()
+    if step and ((step.shoppingItem and event == "BAG_UPDATE") or testedSample(step)) then
+      QuestRelay:CheckCurrentObjectives(event == "BAG_UPDATE_DELAYED")
       if QuestRelay.Frame:IsVisible() then QuestRelay:RefreshUI() end
       if QuestRelay.Compass and QuestRelay.Compass:IsVisible() then QuestRelay:RefreshCompass() end
     end
