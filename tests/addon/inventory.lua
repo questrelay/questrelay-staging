@@ -20,6 +20,17 @@ assert(free == 1 and stacks[3829] == 5, "specialty bags must not contribute free
 C_Container.GetContainerNumFreeSlots = function() return 0, 0 end
 _, free = QuestRelay:BagItems()
 assert(free == 0, "full bags have known zero capacity")
+do
+  local oldInfo = C_Container.GetContainerItemInfo
+  C_Container.GetContainerItemInfo = function(bag, slot)
+    local id = slot == 1 and 3829 or 4389
+    return {itemID = id, stackCount = id == 3829 and bag + 1 or 5}
+  end
+  local _, room, _, split = QuestRelay:BagItems()
+  assert(room == 0 and split and split[3829] == 2 and not split[4389],
+    "two ordinary bags can contain two partially filled stacks even when all their slots are occupied")
+  C_Container.GetContainerItemInfo = oldInfo
+end
 C_Container.GetContainerNumFreeSlots = function() return 1 end
 _, free = QuestRelay:BagItems()
 assert(free == nil, "unknown bag type must leave capacity unavailable")
@@ -91,7 +102,8 @@ profile.bagItems = {}
 assert(QuestRelay:ProfileJSON():find('"bagItems":{}', 1, true))
 profile.bagItems = { [4389] = 4, [3829] = 3 }
 assert(QuestRelay:ProfileJSON():find('"bagItems":{"3829":3,"4389":4}', 1, true))
-profile.bagFreeSlots, profile.bagStackSizes = 0, { [4389] = 5 }
+profile.bagFreeSlots, profile.bagStackSizes, profile.bagSplitStacks = 0, { [4389] = 5 }, { [4389] = 2 }
+assert(QuestRelay:ProfileJSON():find('"bagSplitStacks":{"4389":2}', 1, true))
 assert(QuestRelay:ProfileJSON():find('"bagFreeSlots":0', 1, true))
 assert(QuestRelay:ProfileJSON():find('"bagStackSizes":{"4389":5}', 1, true))
 dofile("tests/addon/frames.lua")

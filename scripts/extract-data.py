@@ -37,6 +37,7 @@ import friendly_loot
 from object_loot import variable_loot_objects, salve_tool, apply_reference_yields
 import reviewed_local_loot
 import recorded_ground_pickups
+from forever_bag_stacks import GENERAL_STACKS
 import reviewed_vendor_offers
 
 import forever_quest_requirements as reviewed
@@ -2425,6 +2426,7 @@ def main() -> None:
         ],
         "classes": [{"id": cid, "name": name, "color": color} for cid, (name, color) in CLASSES.items()],
         "professions": [{"id": pid, "name": name} for pid, name in PROFESSIONS.items()],
+        "generalBagStacks": GENERAL_STACKS,
         "startZones": {str(rid): start for rid, (_, _, start) in RACES.items()},
         "classRequirements": class_reqs,
         "continents": [

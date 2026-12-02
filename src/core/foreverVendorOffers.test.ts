@@ -28,6 +28,13 @@ it.each([[1, 95816, 2586, 270888], [2, 95819, 2587, 270887]])("charges the verif
     const route = await planRoute(subset([q]), { character: { ...character, ...extra }, preferences: defaultPreferences(60) });
     return route.steps.find(s => s.kind === "accept" && s.questId === id);
   }
+  // Both Forever applications are returned at hand-in. They must fit alongside
+  // the paperwork issued on acceptance, even when the starter is already held.
+  for (const free of [0, 1, 2]) {
+    expect(Boolean(await pickup({ bagItems: {}, bagFreeSlots: free, merchantsFavor: 1200 }))).toBe(free >= 2);
+    expect(Boolean(await pickup({ bagItems: { [item]: 1 }, bagFreeSlots: free }))).toBe(free >= 1);
+  }
+  expect(await pickup({ bagItems: { [item]: 1, 270896: 1 }, bagFreeSlots: 0 })).toBeDefined();
   const funded = await planRoute(subset([q]), { character: { ...character, bagItems: {}, merchantsFavor: 1200 }, preferences: defaultPreferences(60) });
   expect(funded.steps.filter(s => s.questId === id).map(s => s.kind)).toEqual(["accept", "use", "turnin"]);
   expect(funded.steps.some(s => s.title === "Sign the Massive Pile of Forms")).toBe(true);

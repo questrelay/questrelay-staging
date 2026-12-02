@@ -95,11 +95,14 @@ it("buys Jarven's one ale only when affordable and accepts a carried ale", async
   const quests = [310, 403, 308, 311].map(id => world.questById.get(id)!);
   const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [],
     repeatables: [], mobReputation: [], children: new Map() };
-  async function from(moneyCopper: number | undefined, ale: number, race = 3) {
+  async function from(moneyCopper: number | undefined, ale: number, race = 3, bagFreeSlots?: number) {
     const character = { ...emptyCharacter(race, 1, 6), zone: 1, x: 47.6, y: 52.58, moneyCopper,
-      bagItems: { 2548: 1, 2686: ale }, questLog: [{ questId: 310, title: "Bitter Rivals", readyForTurnIn: true }] };
+      bagFreeSlots, bagItems: { 2548: 1, 2686: ale }, questLog: [{ questId: 310, title: "Bitter Rivals", readyForTurnIn: true }] };
     return (await planRoute(data, { character, preferences: defaultPreferences(7) })).steps;
   }
+  expect((await from(50, 0, 3, 0)).some(s => s.shoppingItem?.id === 2686 || s.questId === 310 && s.kind === "turnin")).toBe(false);
+  expect((await from(50, 0, 3, 1)).some(s => s.questId === 310 && s.kind === "turnin")).toBe(true);
+  expect((await from(0, 1, 3, 0)).some(s => s.questId === 311 && s.kind === "turnin")).toBe(true);
   expect(await from(0, 0)).toHaveLength(0);
   expect(await from(49, 0)).toHaveLength(0);
   const paid = await from(50, 0);

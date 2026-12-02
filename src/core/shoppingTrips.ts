@@ -3,11 +3,16 @@ import { carriedQuestId, questMaterialCosts } from "./questInventory";
 
 export type AuctionSupply = { id: number; quantity: number } | { name: string; quantity: number };
 
+export function isAuctionPurchase(step: GuideStep): boolean {
+  return step.kind === "collect" && (step.auctionPurchase === true ||
+    (step.title.startsWith("Buy ") && step.title.endsWith(" at the auction house")));
+}
+
 /** Older guides sometimes recorded just the title on a shopping step. */
 export function auctionShoppingList(steps: readonly GuideStep[]): AuctionSupply[] {
   const supplies = new Map<number | string, AuctionSupply>();
   for (const step of steps) {
-    if (step.kind !== "collect") continue;
+    if (!isAuctionPurchase(step)) continue;
     const item = step.shoppingItem;
     const legacy = step.title.endsWith(" at the auction house") ?
       step.title.match(/^Buy (.+?)(?: ×([\d,]+))? at the auction house$/) : null;

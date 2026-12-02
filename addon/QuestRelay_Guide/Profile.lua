@@ -427,7 +427,7 @@ function QuestRelay:BagItems(countsOnly)
   local slots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
   local modern = C_Container and C_Container.GetContainerItemInfo
   if not slots or (not modern and not GetContainerItemInfo) then return nil end
-  local items = {}
+  local items, occupied = {}, not countsOnly and {} or nil
   local getFree = C_Container and C_Container.GetContainerNumFreeSlots or GetContainerNumFreeSlots
   local freeSlots = not countsOnly and getFree and 0 or nil
   local lastBag = NUM_BAG_SLOTS or 4
@@ -461,19 +461,25 @@ function QuestRelay:BagItems(countsOnly)
           if not id or not amount or amount < 1 then return nil end
         end
       end
-      if id then items[id] = (items[id] or 0) + amount end
+      if id then
+        items[id] = (items[id] or 0) + amount
+        if occupied then occupied[id] = (occupied[id] or 0) + 1 end
+      end
     end
   end
   if countsOnly then return items end
-  local stackSizes = {}
+  local stackSizes, splitStacks = {}, {}
   local info = C_Item and C_Item.GetItemInfo or GetItemInfo
   if info then
     for id in pairs(items) do
       local ok, _, _, _, _, _, _, _, maxStack = pcall(info, id)
-      if ok and type(maxStack) == "number" and maxStack > 0 then stackSizes[id] = maxStack end
+      if ok and type(maxStack) == "number" and maxStack > 0 then
+        stackSizes[id] = maxStack
+        if occupied[id] > math.ceil(items[id] / maxStack) then splitStacks[id] = occupied[id] end
+      end
     end
   end
-  return items, freeSlots, next(stackSizes) and stackSizes or nil
+  return items, freeSlots, next(stackSizes) and stackSizes or nil, next(splitStacks) and splitStacks or nil
 end
 
 -- The total-item API also includes equipped gear. Only items in carried
@@ -542,12 +548,19 @@ function QuestRelay:KnownQuestSpells()
   return #spells > 0 and spells or nil, #checked > 0 and checked or nil
 end
 
+local function publicMountValue(value)
+  return not issecretvalue or not issecretvalue(value)
+end
+
 function QuestRelay:HearthCooldownSeconds()
   local cooldown = C_Container and C_Container.GetItemCooldown or GetItemCooldown
   if not cooldown or not GetTime then return nil end
   local ok, start, duration, enabled = pcall(cooldown, 6948)
-  if not ok or type(start) ~= "number" or type(duration) ~= "number" or enabled == 0 then return nil end
-  return math.max(0, math.ceil(start + duration - GetTime()))
+  if not ok or not publicMountValue(start) or not publicMountValue(duration) or not publicMountValue(enabled)
+    or type(start) ~= "number" or type(duration) ~= "number" or start < 0 or duration < 0
+    or (enabled ~= 1 and enabled ~= true) then return nil end
+  local known, now = pcall(GetTime)
+  if known and publicMountValue(now) and type(now) == "number" then return math.max(0, math.ceil(start + duration - now)) end
 end
 
 local function equippedItems(first, last)
@@ -572,14 +585,16 @@ function QuestRelay:MerchantsFavor()
   if type(amount) == "number" and amount >= 0 and amount == math.floor(amount) then return amount end
 end
 
-local function publicMountValue(value)
-  return not issecretvalue or not issecretvalue(value)
-end
-
 local function mountCheck(api, expected, ...)
   if type(api) ~= "function" then return false end
   local ok, result = pcall(api, ...)
   return ok and publicMountValue(result) and result == expected
+end
+
+function QuestRelay:CanFinishHearthWait()
+  return mountCheck(UnitAffectingCombat, false, "player") and mountCheck(UnitIsDeadOrGhost, false, "player")
+    and mountCheck(UnitOnTaxi, false, "player") and mountCheck(IsInInstance, false)
+    and (not UnitInVehicle or mountCheck(UnitInVehicle, false, "player")) and mountCheck(GetUnitSpeed, 0, "player")
 end
 
 -- An outdoor scan can establish ownership and usability. An indoor scan can
@@ -751,7 +766,7 @@ function QuestRelay:BuildProfile()
   -- written; the app simply shows no standings until the next sync.
   local okReputations, reputations = pcall(function() return self:Reputations() end)
   if not okReputations or type(reputations) ~= "table" then reputations = {} end
-  local bagsOk, bagItems, bagFreeSlots, bagStackSizes = pcall(self.BagItems, self)
+  local bagsOk, bagItems, bagFreeSlots, bagStackSizes, bagSplitStacks = pcall(self.BagItems, self)
   local knownSpells, checkedSpells = self:KnownQuestSpells()
   local mountSpells, mountBuild = self:UsableMountSpells()
   local class = self:ClassID()
@@ -790,6 +805,7 @@ function QuestRelay:BuildProfile()
     equippedGear = self:EquippedGear(),
     bagFreeSlots = bagFreeSlots,
     bagStackSizes = bagStackSizes,
+    bagSplitStacks = bagSplitStacks,
     reputations = reputations,
     source = "addon",
     updatedAt = date("!%Y-%m-%dT%H:%M:%SZ"),
@@ -862,6 +878,7 @@ function QuestRelay:ProfileJSON()
   if profile.equippedTrinkets then parts[#parts + 1] = '"equippedTrinkets":[' .. table.concat(profile.equippedTrinkets, ",") .. "]," end
   if profile.equippedGear then parts[#parts + 1] = '"equippedGear":[' .. table.concat(profile.equippedGear, ",") .. "]," end
   appendCounts("bagStackSizes", profile.bagStackSizes)
+  appendCounts("bagSplitStacks", profile.bagSplitStacks)
   if profile.bagFreeSlots then parts[#parts + 1] = '"bagFreeSlots":' .. profile.bagFreeSlots .. "," end
   if profile.classTravel then
     local mode = profile.classTravel

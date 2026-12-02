@@ -81,6 +81,42 @@ it("walks from Skindle's recorded floor to the Akiris hand-in after hearthing to
   expect(guideToLua([prepared], guide.id)).toContain(`arrivalPath="${trail}"`);
 });
 
+it("waits briefly for a carried Hearthstone when returning Akiris Reed, including the wait in the clock", async () => {
+  const quest = catalog.questById.get(617)!;
+  const profile = { zone: 1497, x: 67.5, y: 52.4, hearth: "Booty Bay", bagItems: { 6948: 1, 4029: 10 },
+    updatedAt: new Date(Date.now() + 5000).toISOString() };
+  const run = (seconds: number, extra: Partial<CharacterProfile> = {}) =>
+    runRegionalQuest(quest, 21, { ...profile, hearthCooldownSeconds: seconds, ...extra });
+  const ready = await run(0);
+  const waiting = await run(45);
+  expect(waiting.steps.map(step => step.kind)).toEqual(["hearth", "hearth", "turnin"]);
+  expect(waiting.steps[0]).toMatchObject({ title: "Wait for your Hearthstone", zone: 1497, x: 67.5, y: 52.4, time: 0.75 });
+  expect(waiting.steps[0].detail).toContain("45 sec");
+  expect(waiting.steps[1]).toMatchObject({ title: ready.steps[0].title, time: 1.25 });
+  expect(waiting.summary.estimatedMinutes).toBeCloseTo(ready.summary.estimatedMinutes + 0.75);
+  expect(decodeGuide(encodeGuide(waiting)).steps[0].title).toBe("Wait for your Hearthstone");
+  expect((await run(120)).steps[0].title).toBe("Wait for your Hearthstone");
+  const original = await run(121);
+  expect(original.steps.some(s => s.kind === "transport" || s.kind === "fly")).toBe(true);
+  expect(original.summary.estimatedMinutes).toBeGreaterThan(waiting.summary.estimatedMinutes + 5);
+  expect((await run(45, { bagItems: { 4029: 10 } })).steps.some(s => s.title === "Wait for your Hearthstone")).toBe(false);
+  expect((await run(45, { zone: 33, x: 26.76, y: 76.38 })).steps.map(s => s.kind)).toEqual(["turnin"]);
+});
+
+it.each([212, 452, 999999])("keeps moving when quest %i has an active timer or escort", async id => {
+  const quest = catalog.questById.get(617)!;
+  const extra = catalog.questById.get(id);
+  const guide = await runRegionalQuest(quest, 21, {
+    zone: 1497, x: 67.5, y: 52.4, hearth: "Booty Bay", hearthCooldownSeconds: 45,
+    bagItems: { 6948: 1, 4029: 10 }, updatedAt: new Date().toISOString(),
+    questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true },
+      { questId: id, title: extra?.name ?? "Uncatalogued timed delivery", timeLeftSeconds: extra ? undefined : 300 }],
+  }, extra);
+  expect(guide.steps[0].kind).toBe("transport");
+  expect(guide.steps.some(s => s.questId === 617 && s.kind === "turnin")).toBe(true);
+  expect(guide.steps.some(s => s.title === "Wait for your Hearthstone")).toBe(false);
+});
+
 it("does not use a landing until the later quest step that discovers it", async () => {
   const ratchet = catalog.flightById.get(80)!;
   const end = { ...commanderQuest.end!, zone: ratchet.zone, x: ratchet.x, y: ratchet.y, locations: [ratchet] };
@@ -89,8 +125,9 @@ it("does not use a landing until the later quest step that discovers it", async 
   expect(steps.findIndex(s => s.kind === "talk" && s.flightTo === 20)).toBeGreaterThan(1);
 });
 
-function runRegionalQuest(quest: Quest, faction: number, character: Partial<CharacterProfile>) {
+function runRegionalQuest(quest: Quest, faction: number, character: Partial<CharacterProfile>, otherCarriedQuest?: Quest) {
   const dataset = { ...catalog, quests: [quest], questById: new Map([[quest.id, quest]]), repeatables: [], mobReputation: [], dungeons: [] };
+  if (otherCarriedQuest) dataset.questById.set(otherCarriedQuest.id, otherCarriedQuest);
   return planRoute(dataset, {
     character: { name: "Traveler", class: 1, race: 6, level: 48, xp: 0, source: "addon", professions: [], questsDone: [],
       bagItems: { 6948: 1 }, questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }],

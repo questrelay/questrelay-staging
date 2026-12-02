@@ -342,6 +342,37 @@ test("the preview and saved guide identify auction-dependent projections and sup
   await checkSupplies();
 });
 
+test("mixed reputation goals distinguish synced, pre-auction and projected standings after refresh", async t => {
+  const [page] = await twoTabs(t);
+  const reached = { target: "friendly", targetPoints: 3000, standing: "friendly", earned: 3000, reached: true };
+  const candidate = { ...guide, summary: { ...guide.summary, reachedLevel: 47, reputations: [
+    { ...reached, factionId: 47, name: "Ironforge", startingPoints: 3100, earned: 3100, sources: [] },
+    { ...reached, factionId: 72, name: "Stormwind", startingPoints: 2950,
+      sources: [{ key: "delivery/7796", name: "Additional Runecloth", points: 50 }] },
+    { ...reached, factionId: 2586, name: "Azeroth Commerce Authority", startingPoints: 2925,
+      sources: [{ key: "delivery/94221", name: "Craftsman's Writ: Golden Rod", points: 75 }] },
+  ] }, steps: [
+    { ...guide.steps[0], id: "cloth", kind: "reputation", questId: 7796, deliveryCount: 1, title: "Turn in Additional Runecloth" },
+    { ...guide.steps[0], id: "auction", kind: "collect", title: "Buy Golden Rod at the auction house",
+      shoppingItem: { id: 11128, bagTarget: 1, quantity: 1 } },
+    { ...guide.steps[0], id: "writ", kind: "reputation", questId: 94221, deliveryCount: 1, title: "Turn in Craftsman's Writ: Golden Rod" },
+  ] };
+  await previewReplacement(page, candidate, candidate.steps);
+  await page.getByText(/2\/3 reputation goals reached · 1 projected/).waitFor();
+  await page.getByText("Reputation goal details").click();
+  const timing = page.getByRole("list", { name: "Reputation goal timing" });
+  await timing.getByText("Ironforge · Met at start").waitFor();
+  await timing.getByText("Stormwind · Before auctions").waitFor();
+  await timing.getByText("Azeroth Commerce Authority · Projected").waitFor();
+  await page.getByRole("button", { name: "Apply & save" }).click();
+  await page.getByRole("heading", { name: guide.name, exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("tab", { name: "Insights", exact: true }).click();
+  await page.getByText("Met at start", { exact: true }).waitFor();
+  await page.getByText("Before auctions", { exact: true }).waitFor();
+  await page.getByText("Projected", { exact: true }).waitFor();
+});
+
 test("the search preview identifies each unmet route setting before saving", async t => {
   const [page] = await twoTabs(t);
   await previewReplacement(page, { ...guide, preferences: { ...guide.preferences, mandatoryDungeons: [718] },

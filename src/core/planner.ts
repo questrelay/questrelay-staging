@@ -1,3 +1,4 @@
+import { fitsBagAddition, fitsBagStock } from "./bagSpace";
 import {
   bestObjectiveLocation,
   bestLocation,
@@ -70,6 +71,7 @@ import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes, LEARN_FLIGHT_MINUTES, transitFare } from "./flightRoutes";
 import { sameMapPosition } from "./mapWalks";
+import { sourcesBeforeAuction } from "./auctionStandings";
 import { combineAuctionTrips } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
@@ -192,8 +194,13 @@ function recordPayout(state: PlannerState, faction: number, points: number, key:
 
 function summarizePayouts(state: PlannerState, summary: GuideSummary): void {
   if (!summary.reputations.length) return;
+  const early = sourcesBeforeAuction(state.steps);
+  const floorChanges = new Map<number, number>();
   const totals = new Map<number, Map<string, ReputationContribution>>();
   for (let item = state.reputationHistory; item; item = item.previous) {
+    if (early && (item.points < 0 || early.has(item.key))) {
+      floorChanges.set(item.faction, (floorChanges.get(item.faction) ?? 0) + item.points);
+    }
     let faction = totals.get(item.faction);
     if (!faction) totals.set(item.faction, faction = new Map());
     const source = faction.get(item.key);
@@ -204,6 +211,8 @@ function summarizePayouts(state: PlannerState, summary: GuideSummary): void {
   for (const row of summary.reputations) {
     row.startingPoints = starts.get(row.factionId) ?? 0;
     row.sources = [...totals.get(row.factionId)?.values() ?? []];
+    if (early && Math.abs(row.startingPoints + row.sources.reduce((sum, s) => sum + s.points, 0) - row.earned) < 0.00001)
+      row.auctionIndependentFloor = row.startingPoints + (floorChanges.get(row.factionId) ?? 0);
   }
 }
 
@@ -1397,6 +1406,7 @@ function shortFlightName(name: string): string {
 }
 
 const HEARTH_COOLDOWN = 60;
+const MAX_HEARTH_WAIT_MINUTES = 2;
 const HEARTH_BIND_MINUTES = 1;
 const HEARTH_USE_MINUTES = 0.5;
 
@@ -1682,24 +1692,36 @@ function applyHearthstone(state: PlannerState): void {
   let best: ReturnType<typeof scheduleHearthstones>;
   // A small saving now may consume the cooldown for a much longer trip.
   // Compare whole schedules against the same unmodified route and clock.
-  for (const minimumSaving of [0, 1, 2, 4, 8, 12]) {
-    const schedule = scheduleHearthstones(state, minimumSaving, availability);
-    if (!schedule) break;
-    if (schedule.minutes < (best?.minutes ?? state.minutes)) best = schedule;
+  for (const maxWait of [MAX_HEARTH_WAIT_MINUTES, 0]) {
+    let usedWait = false;
+    for (const minimumSaving of [0, 1, 2, 4, 8, 12]) {
+      const schedule = scheduleHearthstones(state, minimumSaving, maxWait, availability);
+      if (!schedule) break;
+      usedWait ||= schedule.usedWait;
+      if (schedule.minutes < (best?.minutes ?? state.minutes)) best = schedule;
+    }
+    // Spending the cooldown slightly earlier can preclude a more valuable cast.
+    // Retain the full ready-only schedules whenever we actually proposed waiting.
+    if (!usedWait) break;
   }
-  if (best) Object.assign(state, best);
+  if (best) { state.steps = best.steps; state.minutes = best.minutes; state.stepId = best.stepId; }
 }
 
-function scheduleHearthstones(state: PlannerState, minimumSaving: number, availability?: FlightRoutes[]): Pick<PlannerState, "steps" | "minutes" | "stepId"> | undefined {
+function scheduleHearthstones(state: PlannerState, minimumSaving: number, maxWait: number, availability?: FlightRoutes[]) {
   const steps = state.steps;
   let stepId = state.stepId;
   const scheduled: { step: GuideStep; minutes: number; walkAfter: number }[] = [];
   const bindings = new Map<number, InnVisit>();
   const visits = new Map<number, InnVisit>();
   const timers = new Set<number>();
+  const escorts = new Set<number>();
+  const follows = (quest?: Quest) => quest?.objectives.some(o => o.followNpc || o.leadFollower);
   for (const entry of state.character.questLog ?? []) {
-    const id = carriedQuestId(state.dataset, entry, state.character);
-    if (id && state.dataset.questById.get(id)?.timeLimit) timers.add(id);
+    const id = carriedQuestId(state.dataset, entry, state.character) ?? entry.questId;
+    if (!id || entry.failed) continue;
+    const quest = state.dataset.questById.get(id);
+    if (quest?.timeLimit || (entry.timeLeftSeconds ?? 0) > 0) timers.add(id);
+    if (follows(quest)) escorts.add(id);
   }
   const missingStone = state.character.bagItems != null && !(state.character.bagItems[6948] > 0);
   if (missingStone && state.character.bagFreeSlots === 0) return;
@@ -1708,6 +1730,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
   let readyAt = state.initialHearthReadyMinutes;
   let clock = 0;
   let casts = 0;
+  let usedWait = false;
   const travelState = { ...state, flights: availability?.[0] ?? state.flights };
 
   const recordVisit = (point: Location, level?: number) => {
@@ -1757,13 +1780,16 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     clock += minutes + walkAfter;
   };
 
-  const replaceTrip = (destination: Location, minutes: number, level?: number): boolean => {
+  const replaceTrip = (destination: Location, minutes: number, origin: Point, level?: number): boolean => {
     if (minutes <= HEARTH_USE_MINUTES) return false;
     let bestCost = minutes;
-    let best: { inn: Inn; walkAfter: number; transfers?: GuideStep[]; visit?: InnVisit } | undefined;
+    let best: { inn: Inn; wait: number; walkAfter: number; transfers?: GuideStep[]; visit?: InnVisit } | undefined;
     const consider = (inn: Inn, visit?: InnVisit) => {
       const detour = visit ? HEARTH_BIND_MINUTES + visit.walk + visit.returnWalk : 0;
-      if (regionOf(inn.zone) !== regionOf(destination.zone) || clock + detour < readyAt || detour + HEARTH_USE_MINUTES >= bestCost) return;
+      const wait = Math.max(0, readyAt - clock - detour);
+      const costToInn = detour + wait + HEARTH_USE_MINUTES;
+      if (regionOf(inn.zone) !== regionOf(destination.zone) || costToInn >= bestCost || wait > maxWait ||
+          (wait > 0 && (timers.size || escorts.size || !located(origin) || origin.zone == null || !state.dataset.zoneById.has(origin.zone)))) return;
       const sameMap = inn.zone === destination.zone;
       const walk = sameMap ? sameZoneGroundMinutes(state.dataset, inn, destination) : Infinity;
       let onward = walk;
@@ -1773,7 +1799,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
         // A city's coordinates use a different map from the surrounding zone.
         // Require a known connection and replay any lift, portal or flight.
         if ((journey.legs || (!sameMap && journey.walk.terrainYards !== undefined)) &&
-            journey.minutes < walk && detour + HEARTH_USE_MINUTES + journey.minutes < bestCost) {
+            journey.minutes < walk && costToInn + journey.minutes < bestCost) {
           const actual = materializeJourney(state, travelState.flights, inn, destination, level ?? state.level, 0);
           if (actual.minutes < walk && !actual.steps.some(s => s.manualTransfer)) {
             onward = actual.minutes;
@@ -1787,10 +1813,10 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
           }
         }
       }
-      const cost = detour + HEARTH_USE_MINUTES + onward;
+      const cost = costToInn + onward;
       if (cost + 1e-8 < bestCost && minutes - cost >= minimumSaving) {
         bestCost = cost;
-        best = { inn, walkAfter: transfers ? 0 : onward, transfers, visit };
+        best = { inn, wait, walkAfter: transfers ? 0 : onward, transfers, visit };
       }
     };
     if (bound) consider(bound);
@@ -1803,8 +1829,15 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
       clock += HEARTH_BIND_MINUTES + best.visit.walk + best.visit.returnWalk;
       bound = best.inn;
     }
+    const cast = hearthStep(best.inn, false, level);
+    if (best.wait > 0 && located(origin) && origin.zone != null) {
+      usedWait = true;
+      append({ id: `s${++stepId}`, kind: "hearth", title: "Wait for your Hearthstone",
+        detail: `About ${Math.ceil(best.wait * 60)} sec. Wait on the ground, out of combat. If the stone is unavailable, travel to ${cast.title.slice("Hearth to ".length)} and continue there.`,
+        zone: origin.zone, zoneName: zoneName(state.dataset, origin.zone), x: origin.x, y: origin.y, z: origin.z, level }, best.wait);
+    }
     readyAt = clock + HEARTH_USE_MINUTES + HEARTH_COOLDOWN;
-    append({ ...hearthStep(best.inn, false, level), journeyDestination: walkOrigin(best.transfers ? best.inn : destination) },
+    append({ ...cast, journeyDestination: walkOrigin(best.transfers ? best.inn : destination) },
       HEARTH_USE_MINUTES, best.walkAfter);
     let elapsed = 0;
     for (const transfer of best.transfers ?? []) {
@@ -1826,11 +1859,13 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     const step = steps[i];
     travelState.flights = availability?.[i] ?? state.flights;
     const before = steps[i - 1]?.time ?? 0;
+    const previous = steps[i - 1];
+    const origin = step.walkFrom ?? previous?.journeyDestination ?? previous?.arrival ?? previous ?? state.character;
     if (isTravelKind(step.kind)) {
       let last = i;
       while (!steps[last].journeyDestination && last + 1 < steps.length && isTravelKind(steps[last + 1].kind)) last++;
       const destination = steps[last].journeyDestination ?? steps[last].arrival ?? steps[last];
-      if (!located(destination) || !replaceTrip(destination, steps[last].time! - before, step.level)) {
+      if (!located(destination) || !replaceTrip(destination, steps[last].time! - before, origin, step.level)) {
         for (let j = i; j <= last; j++) append(steps[j], steps[j].time! - (steps[j - 1]?.time ?? 0));
       }
       i = last;
@@ -1838,14 +1873,15 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     }
     const walk = step.travelMinutes ?? 0;
     const elapsed = step.time! - before;
-    if (walk && !step.walkOnly && located(step) && replaceTrip(step, walk, step.level)) {
+    if (walk && !step.walkOnly && located(step) && replaceTrip(step, walk, origin, step.level)) {
       append({ ...step, travelMinutes: undefined, walkFrom: undefined, rideApproach: undefined, travelSpell: undefined }, elapsed - walk);
     } else {
       append(step, elapsed);
     }
     const quest = step.questId != null ? state.dataset.questById.get(step.questId) : undefined;
     if (quest?.timeLimit && step.kind === "accept") timers.add(quest.id);
-    if (quest && step.kind === "turnin") timers.delete(quest.id);
+    if (quest && step.kind === "accept" && follows(quest)) escorts.add(quest.id);
+    if (quest && step.kind === "turnin") { timers.delete(quest.id); escorts.delete(quest.id); }
     const knownObjective = quest?.objectives.find((o) => o.i === step.objectiveIndex)?.locations.length;
     if (located(step) && !steps[i + 1]?.walkOnly && !step.detail?.startsWith("Inside ") && (step.kind === "accept" || step.kind === "turnin" || knownObjective)) {
       recordVisit(step, step.level);
@@ -1866,7 +1902,7 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, availa
     out.push({ ...entry.step, time: clock });
     clock += entry.walkAfter;
   }
-  return { steps: out, minutes: clock, stepId };
+  return { steps: out, minutes: clock, stepId, usedWait };
 }
 
 /** Replay just the travel instructions and elapsed time between two existing stops. */
@@ -2365,7 +2401,39 @@ function plannedQuestStart(state: PlannerState, quest: Quest, from: Point = stat
   return location;
 }
 
+/** The quest offer checks the supplied item before a starter can be consumed. */
+function pickupBagStock(state: PlannerState, quest: Quest, level: number): Map<number, number> | null {
+  const stock = new Map(state.bagItems);
+  if (state.inLog.has(quest.id)) return stock;
+  const held = quest.sourceItem || quest.alternateStarterItems ? carriedStarter(state, quest, level) : undefined;
+  const starter = held ?? quest.sourceItem;
+  const wornStarter = held != null && !stock.has(held) && state.wornExchangeItems.has(held);
+  if (starter && !stock.has(starter) && !wornStarter) {
+    if (!fitsBagAddition(state.dataset, state.character, stock, starter, 1)) return null;
+    stock.set(starter, 1);
+  }
+  if (quest.itemOnAccept && !stock.has(quest.itemOnAccept) &&
+      !fitsBagAddition(state.dataset, state.character, stock, quest.itemOnAccept, 1)) return null;
+  applyPickupItems(stock, quest, starter, state.index.itemCosts.get(quest.id));
+  if (wornStarter && held != null) stock.delete(held);
+  return fitsBagStock(state.dataset, state.character, stock) ? stock : null;
+}
+
+/** All pickups in a batch precede its deliveries. Reserve handouts and reusable
+ * tools together without counting a later turn-in as room for an earlier pickup. */
+function reserveBagPickups(state: PlannerState, stock: Map<number, number>, quest: Quest): Map<number, number> | null {
+  const needsKit = quest.dungeonVendorKit && !state.ready.has(quest.id);
+  if (!needsKit && (state.inLog.has(quest.id) || !quest.itemOnAccept && !quest.sourceItem && !quest.alternateStarterItems?.length)) return stock;
+  const preview = { ...state, bagItems: stock };
+  const after = pickupBagStock(preview, quest, state.level);
+  if (!after) return null;
+  if (needsKit) for (const id of quest.dungeonVendorKit!.items) after.set(id, Math.max(1, after.get(id) ?? 0));
+  return fitsBagStock(state.dataset, state.character, after) ? after : null;
+}
+
 function canPickUpQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon): boolean {
+  if (state.character.bagFreeSlots != null && !state.inLog.has(quest.id) &&
+      (quest.itemOnAccept || quest.sourceItem || quest.alternateStarterItems?.length) && !pickupBagStock(state, quest, level)) return false;
   if (quest.requiredWrit && !state.bagItems.has(quest.requiredWrit)) return false;
   if (quest.requiredContactItem && !state.bagItems.has(quest.requiredContactItem)) return false;
   if (quest.starterEncounter && state.inLog.has(quest.id) && !state.ready.has(quest.id) && !state.bagItems.has(quest.sourceItem!))
@@ -2383,7 +2451,7 @@ function applyPickupItems(stock: Map<number, number>, quest: Quest, starter: num
     else stock.delete(starter);
   }
   const supplied = quest.itemOnAccept;
-  if (supplied && supplied !== starter) stock.set(supplied, (stock.get(supplied) ?? 0) + 1);
+  if (supplied && !stock.has(supplied)) stock.set(supplied, 1);
 }
 
 /** Complete the encounter before recording that the starter is in the bags. */
@@ -2462,6 +2530,12 @@ function dungeonKitPurchase(state: PlannerState, quest: Quest) {
   if (!kit || state.ready.has(quest.id) || !state.index.objectivesFor(quest).length) return;
   const missing = kit.items.filter(id => !state.bagItems.has(id));
   if (!missing.length) return;
+  if (state.character.bagFreeSlots != null) {
+    const stock = pickupBagStock(state, quest, state.level);
+    if (!stock) return null;
+    for (const id of missing) stock.set(id, 1);
+    if (!fitsBagStock(state.dataset, state.character, stock)) return null;
+  }
   const tools = missing.map(id => ({ id, copper: vendorPurchaseCopper(state.dataset.items[id], 1) ?? Infinity }));
   const cost = tools.reduce((sum, tool) => sum + tool.copper, 0);
   const vendor = state.dataset.npcs[kit.vendor];
@@ -2740,6 +2814,10 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
       vendorMinutes = minutes;
     }
   }
+  // A loose drop can fit when a full vendor pack cannot. Both still require
+  // space for the actual deliverable before the quest can be handed in.
+  if ((canBuy || objective.locations.some(p => p.source === "vendor")) &&
+      !fitsBagAddition(state.dataset, state.character, state.bagItems, objective.target, objective.amount)) return best;
   if (canBuy && (state.character.moneyCopper == null || suppliesBudget > 0)) {
     const auction = nearestAuctionHouse(state.dataset, state.character, from, state.prefs.excludedZones,
       point => journeyMinutes(state, from, point), state.reputation);
@@ -2748,6 +2826,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
   for (const point of objective.locations) {
     // workObjectives has already screened these sources for combat, access and stock.
     if (point.source === "vendor" && point.sourceId != null) {
+      if (!fitsBagAddition(state.dataset, state.character, state.bagItems, objective.target, vendorPurchaseUnits(item, objective.amount))) continue;
       if (!canBuyQuestItem(item, objective.amount, state.character.reputations, state.reputation, state.merchantsFavor) || !canSpeakToNpc(state, point.sourceId)) continue;
       const copper = vendorPurchaseCopper(item, objective.amount, point.sourceId);
       const unverifiedPrice = !!item?.vendorCopperSellers && copper == null;
@@ -4414,6 +4493,8 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
   if (q.liveTurnIn) reasons.push(q.liveTurnIn);
   if (state.index.summonHelpers.has(id)) reasons.push("Only offered during its parent encounter");
   if (q.replacesStarterFor) reasons.push(`Replacement for missing starter of quest ${q.replacesStarterFor}`);
+  if (!held && state.character.bagFreeSlots != null && (q.itemOnAccept || q.sourceItem || q.alternateStarterItems?.length) &&
+      !pickupBagStock(state, q, state.level)) reasons.push("Make room in your bags for the item needed at quest pickup");
   if (!held && !plannedQuestStart(state, q)) reasons.push("No usable pickup contact or starter in this snapshot");
   if (!deliveryLocation(state, q.end)) reasons.push("No mapped hand-in contact");
   if (q.rewardMoney < -state.moneyCopper) reasons.push("Insufficient money for the hand-in fee");
@@ -4939,6 +5020,7 @@ function findQuestBatch(state: PlannerState, seed: Quest): Quest[] {
     return isQuestAvailable(state, quest);
   });
   const batch: Quest[] = [seed];
+  let reserved = state.character.bagFreeSlots != null ? reserveBagPickups(state, state.bagItems, seed) : undefined;
   let freeSlots = freeQuestSlots(state) - slotsForPickup(state, seed);
   let changed = true;
   while (changed && batch.length < MAX_BATCH_QUESTS) {
@@ -4951,6 +5033,11 @@ function findQuestBatch(state: PlannerState, seed: Quest): Quest[] {
       if (slots > freeSlots) continue;
       const work = questWork(state, candidate)!;
       if (batch.some(quest => questsOverlap(state.dataset, questWork(state, quest)!, work))) {
+        if (reserved) {
+          const after = reserveBagPickups(state, reserved, candidate);
+          if (!after) continue;
+          reserved = after;
+        }
         batch.push(candidate);
         freeSlots -= slots;
         changed = true;
@@ -5572,7 +5659,6 @@ function ridingPrice(state: PlannerState, factions: number[]): number {
 }
 
 function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: PlannedObjective[], alreadyAccepted: boolean): boolean {
-  const bought = new Map<number, number>();
   const summoned = new Set<number>();
   for (const objective of objectives) {
     if (objective.type === "reputation") continue;
@@ -5616,14 +5702,15 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
     }
     if (objective.componentOf && objective.target != null) shoppingItem = { id: objective.target,
       bagTarget: objective.componentBagTarget ?? 1, perObjectiveCredit: objective.perObjectiveCredit };
-    if (purchase && (purchase.kind === "auction" || quest.instantTurnIn || vendorItem?.vendorPackSize || vendorItem?.vendorLotCopper != null) && objective.target != null) {
+    if (purchase && objective.target != null) {
       const id = objective.target;
       const quantity = Math.max(1, units);
-      const bagTarget = (bought.get(id) ?? state.bagItems.get(id) ?? 0) + quantity;
-      bought.set(id, bagTarget);
-      shoppingItem = { id, quantity, bagTarget };
-      // The vendor sells complete packs. Their surplus is available after the hand-in.
-      if (vendorItem?.vendorPackSize) state.bagItems.set(id, bagTarget);
+      const bagTarget = (state.bagItems.get(id) ?? 0) + quantity;
+      if (purchase.kind === "auction" || quest.instantTurnIn || vendorItem?.vendorPackSize || vendorItem?.vendorLotCopper != null) {
+        shoppingItem = { id, quantity, bagTarget };
+      }
+      // Until hand-in, every purchase occupies space alongside the next one.
+      state.bagItems.set(id, bagTarget);
     }
     const stock = purchase?.maxCount == null ? "" : ` · Limited stock (up to ${purchase.maxCount}). If sold out, check the auction house.`;
     const craftAlternative = profession ? ` · Can also be crafted with ${profession}` :
@@ -6109,6 +6196,15 @@ function eligibleDungeonDeliveries(state: PlannerState, dungeon: Dungeon, quests
   if (timed.length > 1) {
     const keep = timed.find(q => state.inLog.has(q.id)) ?? timed[0];
     quests = quests.filter(q => !q.timeLimit || q === keep);
+  }
+  if (state.character.bagFreeSlots != null && quests.length > 1) {
+    let reserved = state.bagItems;
+    quests = quests.filter(q => {
+      const after = reserveBagPickups(state, reserved, q);
+      if (!after) return false;
+      reserved = after;
+      return true;
+    });
   }
   if (!hasDungeonDeliveryConditions(state, quests)) {
     if (quests.length <= slots && !quests.some(q => q.pickupChoice)) return quests;

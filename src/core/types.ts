@@ -294,6 +294,8 @@ export interface ReputationResult {
   reached: boolean;
   /** Opening standing and net payouts actually applied by this planner run. Older guides omit these fields. */
   startingPoints?: number;
+  /** Opening standing plus proven pre-auction payouts, conservatively accounting for every loss. */
+  auctionIndependentFloor?: number;
   sources?: ReputationContribution[];
 }
 
@@ -513,6 +515,8 @@ export interface ClassRequirement {
 }
 
 export interface DatasetMeta {
+  /** Build 71139 stack limits for items that use ordinary bags exclusively. */
+  generalBagStacks?: Record<number, number>;
   /** One-time quests whose turn-ins permanently close an introductory offer. */
   permanentBreadcrumbTargets?: number[];
   /** Direct Forever breadcrumb field, keyed by introduction. Inferred series links are omitted. */
@@ -680,6 +684,8 @@ export interface CharacterProfile {
   bagFreeSlots?: number;
   /** Known stack limits by carried item ID. */
   bagStackSizes?: Record<number, number>;
+  /** Occupied slots for carried items split across more stacks than their total requires. */
+  bagSplitStacks?: Record<number, number>;
   realm?: string;
   /** Client player GUID, if available on the export. */
   playerGuid?: string;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { GuideStepList } from "../components/GuideStepList";
+import { auctionStandingOutlook } from "../core/auctionStandings";
 import { auctionShoppingList } from "../core/shoppingTrips";
 import { AuctionSupplies } from "../components/AuctionSupplies";
 import { FarmStanding } from "../components/FarmStanding";
@@ -54,6 +55,7 @@ export function GuidePage({ id }: { id: string }) {
   const [tab, setTab] = useState<GuideTab>("overview");
   const [initialMapMode, setInitialMapMode] = useState<"atlas" | "zone">("atlas");
   const guide = guides.find((g) => g.id === id);
+  const outlook = useMemo(() => auctionStandingOutlook(guide), [guide]);
   const auctionItems = useMemo(() => auctionShoppingList(guide?.steps ?? []), [guide]);
   const profile = guide && syncedProfile && sameCharacterIdentity(syncedProfile, guide.character) ? syncedProfile : null;
   const progress = guide ? progressMap[guide.id] ?? createProgress(guide, profile) : undefined;
@@ -276,13 +278,14 @@ export function GuidePage({ id }: { id: string }) {
               <Card className="reputation-card">
                 <div className="card-head">
                   <div><span className="eyebrow">Reputation</span><h2>Projected standings</h2></div>
-                  <Badge tone={auctionItems.length ? "gold" : "green"}>{reputations.filter((r) => r.reached).length} / {reputations.length} {auctionItems.length ? "projected" : "reached"}</Badge>
+                  <Badge tone={outlook.projected ? "gold" : "green"}>{outlook.label}</Badge>
                 </div>
                 <AuctionSupplies items={auctionItems} dataset={dataset} />
                 <div className="reputation-results">
                   {reputations.map((result) => {
                     const current = profile?.reputations?.find((reputation) => reputation.id === result.factionId);
                     const opening = result.startingPoints ?? openings?.get(result.factionId) ?? 0;
+                    const status = outlook.statuses.get(result.factionId);
                     const gain = result.earned - opening;
                     const shortfall = Math.max(0, result.targetPoints - result.earned);
                     const change = `${Math.abs(gain).toLocaleString()} rep ${gain < 0 ? "lost" : "gained"} on route`;
@@ -295,7 +298,7 @@ export function GuidePage({ id }: { id: string }) {
                               {current ? `Current ${reputationStanding(current.standing).label}${current.standing < 8 ? ` (${reputationPointsLabel(current)})` : ""} · ` : ""}Target {standingLabel(result.target)} · projected {standingLabel(result.standing)}
                             </span>
                           </div>
-                          <Badge tone={result.reached ? (auctionItems.length ? "gold" : "green") : "red"}>{result.reached ? (auctionItems.length ? "Projected" : "Reached") : "Not reached"}</Badge>
+                          <Badge tone={result.reached ? (status === "Projected" ? "gold" : "green") : "red"}>{status}</Badge>
                         </div>
                         <ProgressBar
                           value={shortfall === 0 ? 1 : gain / Math.max(1, result.targetPoints - opening)}

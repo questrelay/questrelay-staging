@@ -17,14 +17,14 @@ beforeAll(async () => {
 const kit = { 18629: 1, 18663: 1, 18670: 1, 6265: 10, 18249: 1 };
 
 async function dreadsteed(wing: number, bags: Record<number, number>, options: {
-  race?: number; ready?: boolean; pickup?: boolean; full?: boolean; moneyCopper?: number; includeClassQuests?: boolean;
+  race?: number; ready?: boolean; pickup?: boolean; full?: boolean; moneyCopper?: number; bagFreeSlots?: number; includeClassQuests?: boolean;
 } = {}) {
   const quest = data.questById.get(7631)!;
   const scope = options.full ? data : { ...data, quests: [quest], questById: new Map([[quest.id, quest]]),
     children: new Map(), dungeons: data.dungeons.map(d => ({ ...d, quests: d.quests.filter(id => id === quest.id) })),
     repeatables: [], mobReputation: [] };
   const character = { ...emptyCharacter(options.race ?? 1, 9, 60), zone: 46, x: 12.69, y: 31.64,
-    bagItems: bags, moneyCopper: options.moneyCopper, questsDone: options.pickup ? [7629, 7630] : [],
+    bagItems: bags, bagFreeSlots: options.bagFreeSlots, moneyCopper: options.moneyCopper, questsDone: options.pickup ? [7629, 7630] : [],
     questLog: options.pickup ? [] : [{ questId: quest.id, title: quest.name, readyForTurnIn: options.ready }] };
   const run = wing ? [wing] : [];
   return planRoute(scope, { character, preferences: { ...defaultPreferences(60), includeClassQuests: options.includeClassQuests ?? true,
@@ -98,4 +98,18 @@ it("rejects a dungeon payout when a required purchase has been removed from the 
   expect(validateRoute(data, character, index, guide.steps, new Map())).toBeUndefined();
   const missing = guide.steps.filter(s => s.shoppingItem?.id !== 18670);
   expect(validateRoute(data, character, index, missing, new Map())).toMatch(/ritual tools are missing/);
+});
+
+it("reserves a slot per missing personal ritual tool plus the item issued on pickup", async () => {
+  for (const race of [1, 2]) {
+    for (const pickup of [false, true]) {
+      const enough = pickup ? 4 : 3;
+      for (const slots of [0, enough - 1, enough]) {
+        const guide = await dreadsteed(10025, {}, { race, pickup, bagFreeSlots: slots, moneyCopper: 2500000 });
+        expect(guide.steps.some(s => s.questId === 7631 && s.kind === "turnin")).toBe(slots === enough);
+      }
+    }
+    const carried = await dreadsteed(10025, kit, { race, bagFreeSlots: 0 });
+    expect(carried.steps.some(s => s.questId === 7631 && s.kind === "turnin")).toBe(true);
+  }
 });

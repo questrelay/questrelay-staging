@@ -168,6 +168,12 @@ function QuestRelay:CheckCurrentObjectives(bagsSettled)
   end
 end
 
+local function matchesPlace(getter, expected)
+  if not getter or not expected then return false end
+  local ok, name = pcall(getter)
+  return ok and not (issecretvalue and issecretvalue(name)) and name == expected
+end
+
 local function reachedHearthDestination(self, step)
   local destination = step.title and step.title:match("^Hearth to (.+)$")
   if not destination or (UnitOnTaxi and UnitOnTaxi("player"))
@@ -177,9 +183,7 @@ local function reachedHearthDestination(self, step)
   -- Indoor positions can be missing after a loading screen. A named settlement
   -- within the intended zone is enough; the surrounding zone alone is ambiguous.
   local place, region = destination:match("^(.+) in (.+)$")
-  if not place or not GetRealZoneText or GetRealZoneText() ~= region then return false end
-  return (GetSubZoneText and GetSubZoneText() == place)
-    or (GetMinimapZoneText and GetMinimapZoneText() == place)
+  return matchesPlace(GetRealZoneText, region) and (matchesPlace(GetSubZoneText, place) or matchesPlace(GetMinimapZoneText, place))
 end
 
 local function atLanding(self, step, landing)
@@ -205,7 +209,17 @@ function QuestRelay:CheckTravel()
     if (UnitOnTaxi and UnitOnTaxi("player")) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) then return end
     if self:IsNear(step, 40) then self:MarkDone(step.id, true) end
   elseif step.kind == "hearth" then
-    if reachedHearthDestination(self, step) then self:MarkDone(step.id, true) end
+    if step.title == "Wait for your Hearthstone" then
+      local index = self:StepIndex(step.id)
+      local cast = index and self:Steps()[index + 1]
+      local destination = cast and cast.kind == "hearth" and cast.title and cast.title:match("^Hearth to (.+)$")
+      if not destination or not self:CanFinishHearthWait() then return end
+      local place = destination:match("^(.+) in .+$") or destination
+      if reachedHearthDestination(self, cast) or (self:IsNear(step, 60) and matchesPlace(GetBindLocation, place)
+        and self:HearthCooldownSeconds() == 0 and (self:BagItemCount(6948) or 0) > 0) then
+        self:MarkDone(step.id, true)
+      end
+    elseif reachedHearthDestination(self, step) then self:MarkDone(step.id, true) end
   elseif step.kind == "fly" then
     -- Older guides exported the destination node but only pinned the departure.
     local landing = step.arrival or (self.FlightLandings and self.FlightLandings[step.flightTo])
@@ -395,12 +409,6 @@ function QuestRelay:AutoFly(nodes, current)
   end
   -- The server can reject a booking after TakeTaxiNode returns successfully.
   pcall(TakeTaxiNode, slot)
-end
-
-local function matchesPlace(getter, expected)
-  if not getter or not expected then return false end
-  local ok, name = pcall(getter)
-  return ok and not (issecretvalue and issecretvalue(name)) and name == expected
 end
 
 -- HEARTHSTONE_BOUND confirms a binding happened, but carries no destination.

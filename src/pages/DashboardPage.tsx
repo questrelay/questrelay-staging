@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { auctionStandingOutlook } from "../core/auctionStandings";
 import { useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { FarmStanding } from "../components/FarmStanding";
@@ -62,7 +63,7 @@ export function DashboardPage() {
   const doneSteps = progress.completed.length;
   const zoneCount = guide.summary.zones.length;
   const reputations = guide.summary.reputations ?? [];
-  const reachedReputations = reputations.filter((result) => result.reached).length;
+  const outlook = auctionStandingOutlook(guide);
   const nextZone = current?.zoneName ?? zoneName(dataset, guide.steps[0]?.zone);
 
   const complete = (step: GuideStep, done: boolean) => {
@@ -200,7 +201,7 @@ export function DashboardPage() {
             <div><span>Mob XP</span><strong>{formatXp(guide.summary.xpBreakdown.mobs)}</strong></div>
             <div><span>Dungeons</span><strong>{guide.summary.dungeons}</strong></div>
             <div><span>Professions</span><strong>{guide.summary.professions.length}</strong></div>
-            <div><span>Reputation goals</span><strong>{reputations.length ? `${reachedReputations}/${reputations.length}` : "0"}</strong></div>
+            <div><span>Reputation goals</span><strong title={outlook.label}>{reputations.length ? `${outlook.reached}/${outlook.total}${outlook.projected ? ` · ${outlook.projected} projected` : ""}` : "0"}</strong></div>
             <div><span>Class quests</span><strong>{guide.summary.classQuests}</strong></div>
           </div>
           <div className="side-note">

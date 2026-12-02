@@ -659,6 +659,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     bagFreeSlots: profile.bagFreeSlots != null && Number.isSafeInteger(profile.bagFreeSlots) && profile.bagFreeSlots >= 0
       ? profile.bagFreeSlots : undefined,
     bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),
+    bagSplitStacks: sanitizeItemCounts(profile.bagSplitStacks),
     classTravel: profile.source === "addon" ? sanitizeClassTravel(profile.classTravel, cls, level) : undefined,
     usableMountBuild: Number.isSafeInteger(profile.usableMountBuild) && profile.usableMountBuild! > 0 ? profile.usableMountBuild : undefined,
     usableMountSpells: Array.isArray(profile.usableMountSpells)

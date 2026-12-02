@@ -160,3 +160,65 @@ place, x, y = "Booty Bay",.2704,.7731
 fire("HEARTHSTONE_BOUND")
 assert(QuestRelay:IsDone("s2117"), "the correct coordinates still confirm an old unlabelled bind")
 print("hearthstone travel, named and localized bindings, and wrong-inn protection passed")
+
+dofile("addon/QuestRelay_Guide/Profile.lua")
+function QuestRelay:UpdateProfile() end
+local waitGuide = [[QR1~Hearth cooldown~48~49
+wait~hearth~33~Stranglethorn Vale~35.5~10.5~0~~Wait for your Hearthstone~About 45 sec.
+cast~hearth~33~Stranglethorn Vale~27.04~77.31~0~~Hearth to Booty Bay in Stranglethorn Vale~Inn: Skindle
+turn~turnin~33~Stranglethorn Vale~26.76~76.38~617~Akiris by the Bundle~Turn in: Akiris by the Bundle~To Privateer Bloads]]
+local clock, remaining, enabled, stock = 100, 45, true, 1
+local fighting, dead, vehicle, speed = false, false, false, 0
+local secret = {}
+issecretvalue = function(v) return v == secret end
+GetTime = function() return clock end
+C_Container = { GetItemCooldown = function(id) assert(id==6948); return clock,remaining,enabled end }
+function QuestRelay:BagItemCount(id) assert(id==6948); return stock end
+UnitAffectingCombat = function() return fighting end
+UnitIsDeadOrGhost = function() return dead end
+UnitInVehicle = function() return vehicle end
+IsInInstance = function() return false end
+GetUnitSpeed = function() return speed end
+onTaxi,place,region,bind,x,y = false,"Nesingwary's Expedition","Stranglethorn Vale","Booty Bay",0.355,0.105
+GetRealZoneText = function() return region end
+GetSubZoneText = function() return place end
+GetBindLocation = function() return bind end
+assert(QuestRelay:ImportGuideString(waitGuide))
+local function pending() QuestRelay:CheckTravel(); assert(QuestRelay:CurrentStep().id=="wait") end
+pending()
+remaining,enabled=0,false
+pending()
+enabled,remaining=true,secret
+pending()
+remaining,stock=0,0
+pending()
+stock,fighting=1,true
+pending()
+fighting=secret
+pending()
+fighting,dead=false,true
+pending()
+dead=false
+local savedTaxiCheck=UnitOnTaxi
+UnitOnTaxi=function() error("restricted transit state") end
+pending()
+UnitOnTaxi=savedTaxiCheck
+fighting,onTaxi=false,true
+pending()
+onTaxi,vehicle=false,true
+pending()
+vehicle,speed=false,7
+pending()
+speed,bind=0,"Grom'gol Base Camp"
+pending()
+bind="Booty Bay"
+QuestRelay:CheckTravel()
+assert(QuestRelay:IsDone("wait") and QuestRelay:CurrentStep().id=="cast" and not QuestRelay:IsDone("cast"))
+QuestRelay:CheckTravel()
+assert(QuestRelay:CurrentStep().id=="cast", "cooldown readiness never means the player has cast or arrived")
+remaining,stock,place,x,y=3600,0,"Booty Bay",0.2704,0.7731
+assert(QuestRelay:ImportGuideString((waitGuide:gsub("Hearth cooldown","Alternate trip to the inn"))))
+QuestRelay:CheckTravel()
+QuestRelay:CheckTravel()
+assert(QuestRelay:CurrentStep().id=="turn", "arrival by another route recovers even with no usable Hearthstone")
+print("Hearth waits advance on verified availability or actual arrival, including after a reload")

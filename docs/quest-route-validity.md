@@ -21,7 +21,7 @@ The 216 IDs without a hand-in include event-dependent contacts, level-60 quests 
 
 Four timed escorts now reach a hand-in from pickup in the replay. The guide walks with Mist, Shay, Ringo or Kerlonian until the escort objective is complete. Five paid libram enchantments in the Burning Steppes no longer appear in a leveling-only replay, even with the materials in the bags. Each costs 30 gold and awards zero XP. [Libram exchanges](direct-item-exchanges.md)
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 43,690 steps covering 1,471 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 43,750 steps covering 1,471 distinct quests. It found zero violations of the checked rules.
 
 ## Zero-XP quests that help with another task
 

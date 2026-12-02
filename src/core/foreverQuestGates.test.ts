@@ -173,6 +173,25 @@ it("prepares the feed outside before the paladin's Dire Maul West run", async ()
   expect(short.steps.some(s => s.kind === "turnin" && (s.questId === 7645 || s.questId === 7643))).toBe(false);
 });
 
+it("fits the paladin's complete biscuit lot in existing partial stacks", async () => {
+  const quests = [7643, 7644, 7645].map(id => world.questById.get(id)!);
+  const dungeon = world.dungeons.find(d => d.id === 10023)!;
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])),
+    dungeons: [{ ...dungeon, quests: [7643, 7644] }], repeatables: [], mobReputation: [] };
+  const donor = { ...emptyCharacter(1, 2, 60), zone: 28, x: 42.84, y: 83.72, questsDone: [7642],
+    moneyCopper: 1000000, bagFreeSlots: 0, bagItems: { 13724: 17, 18753: 1 },
+    questLog: [{ questId: 7643, title: quests[0].name }, { questId: 7645, title: quests[2].name }],
+    reputations: [{ id: 529, name: "Argent Dawn", standing: 5, min: 3000, max: 9000, value: 5000 }] };
+  const preferences = { ...defaultPreferences(60), dungeons: [10023], mandatoryDungeons: [10023], includeClassQuests: true };
+  for (const slots of [1, 2]) {
+    const character = { ...donor, bagSplitStacks: slots === 2 ? { 13724: 2 } : undefined };
+    const guide = await planRoute(data, { character, preferences });
+    const purchase = guide.steps.find(s => s.shoppingItem?.id === 13724);
+    expect(purchase?.title).toContain(slots === 2 ? "Argent Quartermaster Lightspark" : "auction house");
+    expect(purchase?.shoppingItem).toMatchObject(slots === 2 ? { quantity: 5, bagTarget: 22 } : { quantity: 3, bagTarget: 20 });
+  }
+});
+
 it.each([[1, 8507, 8508], [2, 8731, 8732]])("has race %i prepare the unsigned Field Duty papers before requesting a signature", async (race, parent, signature) => {
   const quests = [parent, signature].map(id => world.questById.get(id)!);
   const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };

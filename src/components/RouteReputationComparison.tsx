@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { ChevronRight } from "lucide-react";
+import { auctionStandingOutlook } from "../core/auctionStandings";
 import { compareStandings, comparisonStandings } from "../core/guideComparison";
 import { standingLabel } from "../core/guide";
 import type { Dataset, Guide, ReputationResult } from "../core/types";
@@ -13,6 +14,7 @@ function standing(goal?: ReputationResult) {
 }
 
 export function RouteReputationComparison({ dataset, saved, candidate }: { dataset: Dataset; saved: Guide; candidate: Guide }) {
+  const outlook = useMemo(() => auctionStandingOutlook(candidate), [candidate]);
   const original = useMemo(() => comparisonStandings(dataset, saved), [dataset, saved]);
   const rows = useMemo(() => compareStandings(original, comparisonStandings(dataset, candidate)), [dataset, original, candidate]);
   if (!rows.length) return null;
@@ -33,7 +35,7 @@ export function RouteReputationComparison({ dataset, saved, candidate }: { datas
               <div><dt>Saved finish</dt><dd>{standing(old)}</dd></div>
               <div><dt>New finish</dt><dd>{standing(next)}</dd></div>
               {old && next && old.target !== next.target && <div><dt>Previous goal</dt><dd>{standingLabel(old.target)}</dd></div>}
-              {next && <div><dt>{standingLabel(next.target)} goal</dt><dd>{next.reached ? "Reached" : `${points.format(next.targetPoints - next.earned)} rep short`}</dd></div>}
+              {next && <div><dt>{standingLabel(next.target)} goal</dt><dd>{next.reached ? outlook.statuses.get(next.factionId) : `${points.format(next.targetPoints - next.earned)} rep short`}</dd></div>}
             </dl>
             {changes.length > 0 && <ul>
               {changes.map(change => {

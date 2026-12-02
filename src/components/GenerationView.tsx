@@ -8,6 +8,7 @@ import { missingRequiredDungeons } from "../core/planner";
 import { formatDuration, formatNumber, standingLabel } from "../core/guide";
 import { GenerationRoutePreview } from "./GenerationRoutePreview";
 import { RouteReputationComparison } from "./RouteReputationComparison";
+import { auctionStandingOutlook } from "../core/auctionStandings";
 import { auctionShoppingList } from "../core/shoppingTrips";
 import { AuctionSupplies } from "./AuctionSupplies";
 import { Button, Card, ProgressBar } from "./ui";
@@ -283,7 +284,7 @@ export function GenerationView({
   const level = best ? best.summary.reachedLevel : (progress?.level ?? request.character.level);
   const minutes = best ? best.summary.estimatedMinutes : (progress?.minutes ?? 0);
   const quests = best ? best.summary.questCount : (progress?.questsScanned ?? 0);
-  const standings = best?.summary.reputations ?? [];
+  const outlook = useMemo(() => auctionStandingOutlook(best), [best]);
   const auctionItems = useMemo(() => auctionShoppingList(best?.steps ?? []), [best]);
   const unfinished = useMemo(() => {
     if (!best) return [];
@@ -320,7 +321,7 @@ export function GenerationView({
             {best
               ? `${formatDuration(minutes)} · level ${level} · ${formatNumber(quests)} quests · ${formatNumber(best.summary.stepCount)} steps`
               : (progress?.message ?? "Opening the map of Forever…")}
-            {standings.length > 0 && ` · ${standings.filter(r => r.reached).length}/${standings.length} reputation goals ${auctionItems.length ? "projected" : "reached"}`}
+            {outlook.total > 0 && ` · ${outlook.label}`}
           </p>
           {searching && (
             <div className="search-status" role="status" aria-live="polite">
@@ -370,7 +371,15 @@ export function GenerationView({
             </p>
           )}
           {best && !searching && (
-            <p className="muted small generation-note">Search finished after {runs} route{runs === 1 ? "" : "s"}. {partial ? "The best route found still has unmet goals." : auctionItems.length ? "The projected route meets the selected goals if its auction purchases are available and affordable." : "All selected level, dungeon and reputation goals are covered."}</p>
+            <p className="muted small generation-note">Search finished after {runs} route{runs === 1 ? "" : "s"}. {partial ? "The best route found still has unmet goals." : auctionItems.length ? "Check the auction shopping list before following the route." : "All selected level, dungeon and reputation goals are covered."}</p>
+          )}
+          {outlook.reached > 0 && outlook.projected > 0 && (
+            <details className="generation-goals">
+              <summary>Reputation goal details</summary>
+              <ul aria-label="Reputation goal timing">
+                {best?.summary.reputations.map(goal => <li key={goal.factionId}>{goal.name} · {outlook.statuses.get(goal.factionId)}</li>)}
+              </ul>
+            </details>
           )}
           <AuctionSupplies items={auctionItems} dataset={dataset} />
           {partial && (
