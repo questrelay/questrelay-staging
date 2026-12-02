@@ -162,7 +162,7 @@ test("regeneration and profile import keep a confirmed Call to Arms turn-in acro
   } finally { await page.close(); }
 });
 
-test("an expired delivery in a paused preview is recalculated before the player can save it", async () => {
+async function checkExpiredNewGuide(queuedSave) {
   const page = await browser.newPage();
   try {
     await page.route("**/data/forever/quests.json", async route => {
@@ -186,8 +186,21 @@ test("an expired delivery in a paused preview is recalculated before the player 
     await page.getByRole("button", { name: "Generate guide", exact: true }).click();
     await page.getByText("Turn in: Scalding Mornbrew Delivery", {exact:true}).first().waitFor();
     await page.getByRole("button", {name:"Pause",exact:true}).click();
-    await page.evaluate(() => { window.timerTestAge = 180_000; });
-    await page.getByRole("button", {name:/^(Save guide|Refresh route)$/}).click();
+    if (queuedSave) {
+      const key = "questrelay.v1.library";
+      await page.evaluate(key => new Promise(ready => {
+        void navigator.locks.request(key, () => new Promise(release => {
+          window.releaseTimedSave = release;
+          ready();
+        }));
+      }), key);
+      await page.getByRole("button", {name:"Save guide",exact:true}).click();
+      await page.waitForFunction(async key => (await navigator.locks.query()).pending.some(lock => lock.name === key), key);
+      await page.evaluate(() => { window.timerTestAge = 180_000; window.releaseTimedSave(); });
+    } else {
+      await page.evaluate(() => { window.timerTestAge = 180_000; });
+      await page.getByRole("button", {name:/^(Save guide|Refresh route)$/}).click();
+    }
     await page.getByText("A timed hand-in can no longer be reached. Updating the route for review.").waitFor();
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides") || "[]").length), 0);
     await page.getByRole("button", {name:"Save guide",exact:true}).click();
@@ -195,4 +208,7 @@ test("an expired delivery in a paused preview is recalculated before the player 
     const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides")));
     assert(!saved.steps.some(s => s.questId === 3364 || s.questId === 3365));
   } finally { await page.close(); }
-});
+}
+
+test("an expired delivery in a paused preview is recalculated before the player can save it", () => checkExpiredNewGuide(false));
+test("a new guide that expires while waiting to save is recalculated before entering the library", () => checkExpiredNewGuide(true));

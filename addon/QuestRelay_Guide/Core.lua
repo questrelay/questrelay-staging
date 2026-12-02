@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.46"
+QuestRelay.VERSION = "0.0.47"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1219,6 +1219,19 @@ function QuestRelay:QuestLogEntry(title, questId)
     end
     if not self:QuestFailed(fallback) then return fallback, fallbackIndex end
   end
+end
+
+function QuestRelay:QuestTurnedIn(questId)
+  if not questId or questId <= 0 then return false end
+  if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+    local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, questId)
+    if ok and not (issecretvalue and issecretvalue(done)) then return done == true or done == 1 end
+  end
+  if IsQuestFlaggedCompleted then
+    local ok, done = pcall(IsQuestFlaggedCompleted, questId)
+    if ok and not (issecretvalue and issecretvalue(done)) then return done == true or done == 1 end
+  end
+  return false
 end
 
 function QuestRelay:QuestLogIndex(title, questId)

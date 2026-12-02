@@ -6,12 +6,12 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 61,291 scenarios and replayed 83,602 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,291 scenarios and replayed 83,653 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,779 |
-| Starting with the needed materials | 588 |
+| Starting at pickup with the required character eligibility | 3,781 |
+| Starting with the needed materials | 586 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
 | Starting with an explicit client-ready hand-in | 185 |
@@ -19,13 +19,15 @@ The per-quest run exercised 61,291 scenarios and replayed 83,602 emitted steps a
 
 The 209 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,352 steps covering 1,559 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,352 steps covering 1,561 distinct quests. It found zero violations of the checked rules.
 
 ## Hammerfall and The Hammer May Fall
 
 Tallow offers *The Hammer May Fall* until the player accepts Drum Fel’s first *Call to Arms*. Turning in *Call to Arms* permanently closes Tallow’s offer. Other Hammerfall quests can be done beforehand. When a guide visits Drum Fel’s camp before a planned pickup from Tallow, the first quest stop there reminds the player to wait. [Wowhead player reports](https://www.wowhead.com/forever/quest=676/the-hammer-may-fall#comments) · [Questie’s Forever quest rules](https://github.com/Questie/QuestieDB/blob/aa1d7e7294596cf50a6fd0946dfae0d969cb9623/src/corrections/Forever/legacy/classicQuestFixes.lua#L525-L531)
 
 During sync and regeneration, a partial addon export can omit earlier turn-ins. Quest Relay carries forward confirmed completions for the same character when the catalog verifies that the quest permanently closes an introduction. This includes the first *Call to Arms*. An earlier acceptance alone leaves the player free to abandon the quest and return to Tallow.
+
+The addon checks the unfinished guide before it accepts a ready quest or claims a reward at an NPC. For example, bringing eight Painted Gnoll Armbands to Deputy Rainer leaves *Westbrook Garrison Needs Help!* open until its planned hand-in. The same rule protects the Horde introduction *Sergra Darkthorn* when the player already has the beaks for *Plainstrider Menace*.
 
 ## Timed deliveries
 
@@ -42,6 +44,8 @@ The game can retain a completed objective after the player deposits the items in
 The flight step keeps its departure pin and a separate landing point. A ticket purchase leaves the step active until the character lands. A manually selected flight to the same destination counts too. The addon includes landing points for the 79 taxi destinations used by the planner, so existing guides can use their saved destination node IDs.
 
 An outdoor walking step advances when the character reaches it alive and on foot. An instance entrance can remain the last outdoor position while the player is inside. The compass ignores that stale position when checking an outdoor destination.
+
+For a new hearthstone binding, the addon checks where the interaction took place. Binding at Grom'gol keeps a planned Booty Bay binding open. If indoor coordinates are unavailable, a matching bind name, settlement and zone can confirm the destination.
 
 ## Outdoor combat levels in Forever
 
@@ -82,6 +86,8 @@ Deadwind Pass has a Forever map and outdoor spawns, even though no route quest l
 Two off-map destinations illustrate the limit of a zone pin. VMaNGOS places Mistress Natalia next to the Hive'Regal crystal beyond the southern edge of the Silithus map. *Into the Maw of Madness* marks the southwest tunnel at 55, 87 and identifies the final chamber. The outdoor combat limit still applies to the level-62 elite. The dirt for *Draconic for Dummies* and *rAnS0m* lies on the southernmost island across fatigue water. The collector remains unpinned because the island is outside the Tanaris map. Meridith offers her swim-speed song after *Love Song for Narain*. [Into the Maw of Madness](https://www.wowhead.com/classic/quest=8306/into-the-maw-of-madness) · [Freshly Dug Dirt](https://www.wowhead.com/classic/object=180652/freshly-dug-dirt) · [Scepter quest guide](https://www.wowhead.com/classic/guide/scepter-of-the-shifting-sands-scarab-lord-legendary-mount)
 
 ## Dungeon loot that requires an encounter
+
+For the Horde shaman quest *Elemental Aid*, completing one version of *Call of Air* unlocks the run to Razorfen Kraul. Orgrimmar, Thunder Bluff, and the Windshaper Skyborne trainer each offer a version. Both factions collect Charlga Razorflank’s Tattered Note during the run and return it to their outdoor quest giver. A shaman who already has the note can hand it in without another run. Windshaper Skyborne shamans can continue to *Storm, Earth, and Fire* after *Eyes on the Sky*. [Horde quest and trainer alternatives](https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/zones/kalimdor/thousand%20needles.lua#L162-L175) · [Forever shaman races](https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/.config/constants/races.lua#L15-L23) · [Alliance quest](https://www.wowhead.com/forever/quest=96264/elemental-aid)
 
 For *Blueleaf Tubers*, both factions collect the crate, manual and command stick from Mebok’s tables in Ratchet before entering Razorfen Kraul. The dungeon step explains how to summon the gopher, command it to dig and loot six tubers. A character carrying some supplies only collects what is missing. [Forever quest instructions](https://www.wowhead.com/forever/quest=1221/blueleaf-tubers)
 

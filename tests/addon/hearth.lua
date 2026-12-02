@@ -116,4 +116,47 @@ place = "Stranglethorn Vale"
 fire("ZONE_CHANGED")
 QuestRelay.Ticker:RunScript("OnUpdate", 1)
 assert(not QuestRelay:IsDone("return"), "a zone-only destination still needs evidence of arrival at the inn")
-print("hearthstone travel and binding passed")
+
+-- Card s2117 from the exported 2,037-step guide, followed by its next step.
+-- Both settlements have an inn in Stranglethorn Vale.
+local savedBind = [[QR1~Confirm the inn~46~60
+s2117~hearth~33~Stranglethorn Vale~27.04~77.31~0~~Set hearthstone: Booty Bay~Bind at the inn in Stranglethorn Vale, then return to the route
+s775~fly~33~Stranglethorn Vale~26.82~77~0~~Fly to Thorium Point~From Booty Bay via Kargath · about 8 min~0~~75]]
+function UnitName() return "Traveler" end
+function GetRealmName() return "Forever" end
+local function open(label)
+  assert(QuestRelay:ImportGuideString(savedBind:gsub("Confirm the inn",label)))
+  assert(QuestRelay:CurrentStep().id=="s2117")
+end
+open("Wrong inn")
+region,place,bind,x,y="Stranglethorn Vale","Grom'gol Base Camp","Grom'gol Base Camp",.322,.293
+fire("HEARTHSTONE_BOUND")
+assert(not QuestRelay:IsDone("s2117"), "binding at Grom'gol must not complete the Booty Bay goal")
+bind = "Booty Bay" -- an old bind can still be exposed while the interaction changes
+fire("HEARTHSTONE_BOUND")
+assert(not QuestRelay:IsDone("s2117"), "the old bind cannot override a different physical inn")
+place,x,y = "Booty Bay",.2704,.7731
+fire("ZONE_CHANGED");QuestRelay.Ticker:RunScript("OnUpdate",1)
+assert(not QuestRelay:IsDone("s2117"),"moving through the already-bound inn does not confirm a new bind")
+region,place,bind="Vallée de Strangleronce","Baie-du-Butin","Baie-du-Butin"
+QuestRelay.ZoneMaps={[33]=1434}
+fire("HEARTHSTONE_BOUND")
+assert(QuestRelay:IsDone("s2117"), "a successful bind at the planned map position must work on a localized client")
+open("No location")
+region,place,bind,x,y=nil,nil,nil,nil,nil
+fire("HEARTHSTONE_BOUND")
+assert(not QuestRelay:IsDone("s2117"),"an unlocated bind must remain manual")
+region,place,bind="Stranglethorn Vale","Booty Bay","Booty Bay"
+QuestRelay:SetCurrent("s2117",true)
+fire("HEARTHSTONE_BOUND")
+assert(not QuestRelay:IsDone("s2117"),"browsing an unfinished step cannot mark it complete")
+QuestRelay:SetCurrent("s2117",false)
+fire("HEARTHSTONE_BOUND")
+assert(QuestRelay:IsDone("s2117"),"the matching named inn and region can confirm a bind when indoor coordinates are missing")
+assert(QuestRelay:ImportGuideString(savedBind:gsub("Confirm the inn","Historical bind"):gsub("Set hearthstone: Booty Bay","Set hearthstone")))
+fire("HEARTHSTONE_BOUND")
+assert(not QuestRelay:IsDone("s2117"), "a vague historical instruction with no position stays manual")
+place, x, y = "Booty Bay",.2704,.7731
+fire("HEARTHSTONE_BOUND")
+assert(QuestRelay:IsDone("s2117"), "the correct coordinates still confirm an old unlabelled bind")
+print("hearthstone travel, named and localized bindings, and wrong-inn protection passed")

@@ -54,6 +54,87 @@ standing[59]=9000;allowed(false);standing[59]=8999;allowed(true)
 shift=true;allowed(false);shift=false
 QuestRelayDB.settings.autoAccept=false;allowed(false)
 
+QuestRelayDB.settings.autoAccept=true
+-- A player can already carry turn-in items when they first meet the destination NPC.
+do
+  local steps = {{id="travel",kind="travel"},{id="intro",kind="accept",quest=239},
+    {id="delivery",kind="turnin",quest=239}}
+  local route = {name="Westbrook",id="westbrook",steps=steps}
+  time = os.time
+  QuestRelayGuides, QuestRelayActive = {[route.name]=route}, route.name
+  id=11; holdings[782]=8
+  allowed(false)
+  guideQuest=11; allowed(false); guideQuest=100 -- browsing ahead still leaves the real introduction open
+  local state = QuestRelay:State()
+  state.done.intro=true
+  allowed(false)
+  state.done.delivery=true
+  allowed(true)
+
+  -- Across factions, shared objectives and bundled dungeon rewards also belong
+  -- to the itinerary. A verified previous turn-in releases a stale quest row.
+  id=844; holdings[5087]=7
+  steps[2]={id="shared",kind="collect",quest=123,objectives={{quest=860,index=1}}}
+  allowed(false)
+  state.turnedIn={[860]=true}; allowed(true); state.turnedIn=nil
+  steps[2]={id="bundle",kind="dungeon",rewards={{id=860}}}
+  allowed(false)
+  C_QuestLog={IsQuestFlaggedCompleted=function(q) return q==860 end}
+  allowed(true); C_QuestLog=nil
+
+  -- Elemental and Dragonscale Leatherworking are alternative specializations.
+  id=5146
+  for _,item in ipairs(QuestRelayCompleteHandins[id].items) do holdings[item[1]]=item[2] end
+  steps[2]={id="train",kind="accept",quest=5145}
+  allowed(false)
+  -- A manually opened quest can be ready to reward. Protect the other branch
+  -- at the final interaction as well as the offer, including both gossip APIs.
+  local progressed,rewarded,opened=0,0,0
+  CompleteQuest=function() progressed=progressed+1 end
+  GetQuestReward=function() rewarded=rewarded+1 end
+  QuestRelay.RefreshRewardMarks=function() end
+  C_GossipInfo.GetActiveQuests=function() return {{questID=id,isComplete=true},{questID=7824,isComplete=true}} end
+  C_GossipInfo.SelectActiveQuest=function(q) opened=q end
+  events.GOSSIP_SHOW:RunScript("OnEvent","GOSSIP_SHOW")
+  assert(opened==7824,"a blocked reward must leave unrelated active quests available")
+  local modern=C_GossipInfo
+  C_GossipInfo=nil
+  local log={{title="Elemental Leatherworking",questID=5146},{title="A Donation of Runecloth",questID=7824}}
+  C_QuestLog={GetNumQuestLogEntries=function() return #log end,GetInfo=function(i) return log[i] end}
+  GetNumActiveQuests=function() return #log end
+  GetActiveTitle=function(i) return log[i].title,true end
+  SelectActiveQuest=function(i) opened=i end
+  events.QUEST_GREETING:RunScript("OnEvent","QUEST_GREETING")
+  assert(opened==2,"the classic quest log identifies the protected reward")
+  GetNumActiveQuests,GetActiveTitle,SelectActiveQuest=nil,nil,nil
+  C_GossipInfo,C_QuestLog=modern,nil
+  events.QUEST_PROGRESS:RunScript("OnEvent","QUEST_PROGRESS")
+  events.QUEST_COMPLETE:RunScript("OnEvent","QUEST_COMPLETE")
+  assert(progressed==0 and rewarded==0,"a direct quest window must preserve the planned specialization")
+  state.done.train=true
+  events.QUEST_PROGRESS:RunScript("OnEvent","QUEST_PROGRESS")
+  events.QUEST_COMPLETE:RunScript("OnEvent","QUEST_COMPLETE")
+  assert(progressed==1 and rewarded==1)
+  C_GossipInfo.GetActiveQuests=nil; C_GossipInfo.SelectActiveQuest=nil
+  -- The Hammer May Fall must be rewardable when Call to Arms is planned later.
+  id=676; steps[2]={id="calls",kind="accept",quest=677}
+  events.QUEST_COMPLETE:RunScript("OnEvent","QUEST_COMPLETE")
+  assert(rewarded==2,"the introductory reward cannot itself close its follow-up")
+  -- Love Song for Narain can only be picked up while Draconic for Dummies is
+  -- active. The guide must first accept the parent, then keep it until pickup.
+  id=8597; guideQuest=id
+  steps[2]={id="song",kind="turnin",quest=8599}
+  allowed(true)
+  events.QUEST_COMPLETE:RunScript("OnEvent","QUEST_COMPLETE")
+  assert(rewarded==2)
+  C_QuestLog={GetNumQuestLogEntries=function() return 1 end,
+    GetInfo=function() return {questID=8599,title="Love Song for Narain"} end}
+  events.QUEST_COMPLETE:RunScript("OnEvent","QUEST_COMPLETE")
+  assert(rewarded==3,"picking up the child reopens the parent's reward")
+  C_QuestLog=nil; guideQuest=100
+  QuestRelayGuides,QuestRelayActive=nil,nil
+end
+
 -- Rashona Straglash offers several cloth donations at once. The menu can list a
 -- fully stocked, off-route donation ahead of the guide's current donation.
 QuestRelayDB.settings.autoAccept = true

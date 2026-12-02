@@ -48,3 +48,48 @@ it("counts distinct donated books at the library reward boundaries for either fa
     }
   }
 });
+
+it("takes Elemental Aid through the shaman's own Air Totem rite and Razorfen Kraul", async () => {
+  const dungeon = data.dungeonById.get(491)!;
+  const run = async (id: number, race: number, questsDone: number[], visit = true, hasNote = false, cls = 7) => {
+    const quest = data.questById.get(id)!;
+    const instance = { ...dungeon, quests: dungeon.quests.filter(questId => questId === id) };
+    const world = { ...data, quests: [quest], questById: new Map([[id, quest]]), children: new Map(),
+      dungeons: [instance], dungeonById: new Map([[instance.id, instance]]), repeatables: [], mobReputation: [] };
+    const start = quest.start!;
+    const character = { ...emptyCharacter(race, cls, 39), zone: start.zone!, x: start.x!, y: start.y!, questsDone,
+      bagItems: hasNote ? { 274463: 1 } : {} as Record<number, number> };
+    const preferences = { ...defaultPreferences(40), dungeons: visit ? [491] : [], mandatoryDungeons: [] };
+    const guide = await planRoute(world, { character, preferences }, { background: true });
+    return guide.steps.filter(s => s.questId === id || s.questRewards?.some(reward => reward.id === id));
+  };
+
+  for (const [id, race, rite] of [[79360, 2, 1531], [79360, 6, 1532], [79360, 96, 96136], [96264, 3, 94789]]) {
+    const steps = await run(id, race, [rite]);
+    expect(steps.map(s => s.kind), String(rite)).toEqual(["accept", "dungeon", "turnin"]);
+    expect(steps[1].dungeonId).toBe(491);
+    expect(steps[2].zone).toBe(data.questById.get(id)!.end!.zone);
+  }
+  expect(await run(79360, 6, [])).toEqual([]);
+  expect(await run(96264, 3, [1532])).toEqual([]);
+  expect(await run(79360, 2, [1531], true, false, 1)).toEqual([]);
+  expect(await run(79360, 6, [1532], false)).toEqual([]);
+  expect((await run(79360, 6, [1532], false, true)).map(s => s.kind)).toEqual(["accept", "turnin"]);
+});
+
+it("continues the Horde shaman weapon chain for a Windshaper Skyborne after Eyes on the Sky", async () => {
+  const quest = data.questById.get(79361)!;
+  const world = { ...data, quests: [quest], questById: new Map([[quest.id, quest]]), children: new Map(),
+    dungeons: [], dungeonById: new Map(), repeatables: [], mobReputation: [] };
+  const run = async (race: number, completed: number[]) => {
+    const start = quest.start!;
+    const character = { ...emptyCharacter(race, 7, 38), zone: start.zone!, x: start.x!, y: start.y!, questsDone: completed,
+      bagItems: Object.fromEntries(quest.objectives.map(o => [o.target!, o.amount])) };
+    const guide = await planRoute(world, { character, preferences: defaultPreferences(39) }, { background: true });
+    return guide.steps.filter(s => s.questId === quest.id).map(s => s.kind);
+  };
+  expect(await run(96, [79364])).toEqual(["accept", "turnin"]);
+  expect(await run(2, [79364])).toEqual(["accept", "turnin"]);
+  expect(await run(96, [])).toEqual([]);
+  expect(await run(3, [79364])).toEqual([]);
+});

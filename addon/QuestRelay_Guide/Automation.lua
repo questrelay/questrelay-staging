@@ -324,14 +324,31 @@ function QuestRelay:AutoFly(nodes, current)
   pcall(TakeTaxiNode, slot)
 end
 
--- Binding at an inn completes a "Set hearthstone" step. The older hearthstone-use
--- steps have the same kind, so only the explicit "Set hearthstone" titles count.
+local function matchesPlace(getter, expected)
+  if not getter or not expected then return false end
+  local ok, name = pcall(getter)
+  return ok and not (issecretvalue and issecretvalue(name)) and name == expected
+end
+
+-- HEARTHSTONE_BOUND confirms a binding happened, but carries no destination.
+-- Only a new binding at this step's inn may advance it.
 function QuestRelay:CheckHearthstoneBound()
+  if self:IsBrowsing() or (UnitOnTaxi and UnitOnTaxi("player")) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player"))
+    or (IsInInstance and IsInInstance()) then return end
   local step = self:CurrentStep()
-  if not step or step.kind ~= "hearth" then return end
-  if not step.title or not step.title:find("^Set hearthstone") then return end
+  local title = step and step.kind == "hearth" and step.title
+  if not title or not (title == "Set hearthstone" or title:find("^Set hearthstone[%s:]")) then return end
+  local destination = title:match("^Set hearthstone:%s*(.+)$")
+  local near, distance = self:IsNear(step, 40)
+  if not near then
+    -- A measured position at a different inn wins over a previous bind name.
+    -- Without a position, avoid treating an entire zone as a specific inn.
+    if distance or not destination or destination == step.zoneName then return end
+    if not matchesPlace(GetBindLocation, destination) or not matchesPlace(GetRealZoneText, step.zoneName) then return end
+    if not (matchesPlace(GetSubZoneText, destination) or matchesPlace(GetMinimapZoneText, destination)) then return end
+  end
   self:MarkDone(step.id, true)
-  self:Print("Hearthstone bound: " .. (step.title or "step") .. ".")
+  self:Print(destination and ("Hearthstone bound: " .. destination .. ".") or "Hearthstone bound.")
 end
 
 -- Quest automation: guide quests are accepted or turned in in order. Any
@@ -346,6 +363,41 @@ function QuestRelay:WantedQuest(questId)
   if step.rewards then
     for _, reward in ipairs(step.rewards) do
       if reward.id == questId then return true end
+    end
+  end
+  return false
+end
+
+local function closesPlannedQuest(self, questId, accepting)
+  if not questId then return false end
+  local closures = QuestRelayQuestClosures and QuestRelayQuestClosures[questId]
+  if QuestRelayHordeQuestClosures and QuestRelayHordeQuestClosures[questId]
+      and UnitFactionGroup and UnitFactionGroup("player") == "Horde" then
+    closures = QuestRelayHordeQuestClosures[questId]
+  end
+  if not closures then return false end
+  local state = self:State()
+  if not state then return false end
+  local pending = {}
+  for id, rule in pairs(closures) do
+    -- Accepting a parent can open its child. A pickup-only gate is safe to
+    -- close once the child is in the log, even if its turn-in is still ahead.
+    if not accepting or rule == "exclusive" then
+      local repeatable = self.RepeatableQuests and self.RepeatableQuests[id]
+      local completed = not repeatable and ((state.turnedIn and state.turnedIn[id]) or self:QuestTurnedIn(id))
+      if not completed and (rule ~= "pickup" or not self:QuestLogIndex(nil, id)) then pending[id] = true end
+    end
+  end
+  if not next(pending) then return false end
+  for _, step in ipairs(self:Steps()) do
+    if not state.done[step.id] then
+      if pending[step.quest] then return true end
+      for _, ref in ipairs(step.objectives or {}) do
+        if pending[ref.quest] then return true end
+      end
+      for _, reward in ipairs(step.rewards or {}) do
+        if pending[reward.id] then return true end
+      end
     end
   end
   return false
@@ -375,7 +427,15 @@ function QuestRelay:CanHandInOffRoute(questId)
       if not points or points >= gate[2] then return false end
     end
   end
-  return true
+  return not closesPlannedQuest(self, questId, true)
+end
+
+local function questOffer(self, questId, allowOptional)
+  if self:WantedQuest(questId) then
+    if not closesPlannedQuest(self, questId, true) then return "guide" end
+  elseif allowOptional and self:CanHandInOffRoute(questId) then
+    return "optional"
+  end
 end
 
 function QuestRelay:AutoQuestGossip()
@@ -386,7 +446,7 @@ function QuestRelay:AutoQuestGossip()
 
   if C_GossipInfo and C_GossipInfo.GetActiveQuests and C_GossipInfo.SelectActiveQuest and autoTurnIn then
     for _, quest in ipairs(C_GossipInfo.GetActiveQuests() or {}) do
-      if quest.isComplete then
+      if quest.isComplete and not closesPlannedQuest(self, quest.questID) then
         C_GossipInfo.SelectActiveQuest(quest.questID)
         return
       end
@@ -395,21 +455,25 @@ function QuestRelay:AutoQuestGossip()
   if C_GossipInfo and C_GossipInfo.GetAvailableQuests and C_GossipInfo.SelectAvailableQuest and autoAccept then
     local optional
     for _, quest in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
-      if self:WantedQuest(quest.questID) then
+      local offer = questOffer(self, quest.questID, not optional)
+      if offer == "guide" then
         C_GossipInfo.SelectAvailableQuest(quest.questID)
         return
       end
-      if not optional and self:CanHandInOffRoute(quest.questID) then optional = quest.questID end
+      if offer == "optional" then optional = quest.questID end
     end
     if optional then C_GossipInfo.SelectAvailableQuest(optional); return end
   end
 
   if autoTurnIn and GetNumActiveQuests and GetActiveTitle and SelectActiveQuest then
     for index = 1, GetNumActiveQuests() do
-      local _, isComplete = GetActiveTitle(index)
+      local title, isComplete = GetActiveTitle(index)
       if isComplete then
-        SelectActiveQuest(index)
-        return
+        local entry = type(title) == "string" and not (issecretvalue and issecretvalue(title)) and self:QuestLogEntry(title)
+        if not closesPlannedQuest(self, entry and entry.questID) then
+          SelectActiveQuest(index)
+          return
+        end
       end
     end
   end
@@ -417,11 +481,12 @@ function QuestRelay:AutoQuestGossip()
     local optional
     for index = 1, GetNumAvailableQuests() do
       local _, _, _, _, questId = GetAvailableQuestInfo(index)
-      if self:WantedQuest(questId) then
+      local offer = questOffer(self, questId, not optional)
+      if offer == "guide" then
         SelectAvailableQuest(index)
         return
       end
-      if not optional and questId and self:CanHandInOffRoute(questId) then optional = index end
+      if offer == "optional" then optional = index end
     end
     if optional then SelectAvailableQuest(optional) end
   end
@@ -447,7 +512,7 @@ function QuestRelay:AutoQuestDetail()
   if QuestRelayDB.settings.autoAccept == false then return end
   local questId = dialogQuestID()
   if not questId then return end
-  if not self:WantedQuest(questId) and not self:CanHandInOffRoute(questId) then return end
+  if not questOffer(self, questId, true) then return end
   if QuestGetAutoAccept and QuestGetAutoAccept() then
     if AcknowledgeAutoAcceptQuest then AcknowledgeAutoAcceptQuest() end
   else
@@ -459,7 +524,7 @@ function QuestRelay:AutoQuestProgress()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   if QuestRelayDB.settings.autoTurnIn == false then return end
   local questId = dialogQuestID()
-  if not questId then return end
+  if not questId or closesPlannedQuest(self, questId) then return end
   if IsQuestCompletable and IsQuestCompletable() then CompleteQuest() end
 end
 
@@ -467,7 +532,7 @@ function QuestRelay:AutoQuestComplete()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   if QuestRelayDB.settings.autoTurnIn == false then return end
   local questId = dialogQuestID()
-  if not questId then return end
+  if not questId or closesPlannedQuest(self, questId) then return end
   local choices = GetNumQuestChoices and GetNumQuestChoices() or 0
   if choices <= 1 then
     GetQuestReward(choices)

@@ -10,6 +10,12 @@ The area identifies the instance. No indoor coordinates are inferred.
 # https://www.wowhead.com/forever/dungeon-journal/city-of-dalaran
 DALARAN_RESIDENTS = {246016, 246017, 246020, 246600, 246664, 247001, 247003, 247126}
 
+# Elemental Aid has outdoor contacts for each faction, but both quest texts
+# require the Tattered Note from Charlga Razorflank in Razorfen Kraul.
+# https://www.wowhead.com/forever/quest=79360/elemental-aid
+# https://www.wowhead.com/forever/quest=96264/elemental-aid
+OUTDOOR_DUNGEON_QUESTS = {79360: 491, 96264: 491}
+
 # These item/source combinations have documented loot inside the instance.
 # Some source IDs also occur outside. Preserve those independent sightings.
 INSTANCE_LOOT = {

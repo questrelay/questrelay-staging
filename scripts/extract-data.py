@@ -2041,7 +2041,7 @@ def main() -> None:
         areas = dungeon_areas.get(area, {area})
         dq = []
         for q in quests:
-            if q.get("area") in areas:
+            if q.get("area") in areas or reviewed_instance_objectives.OUTDOOR_DUNGEON_QUESTS.get(q["id"]) in areas:
                 dq.append(q)
             elif q["start"] and q["start"].get("area") in areas:
                 dq.append(q)

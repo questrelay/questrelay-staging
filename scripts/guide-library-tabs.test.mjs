@@ -297,6 +297,29 @@ async function previewReplacement(page, candidate = guide) {
   await page.getByRole("button", { name: "Apply & save" }).waitFor({ timeout: 10000 });
 }
 
+test("a timed regeneration that expires waiting for another tab preserves the saved guide", async t => {
+  const [wizard, other] = await twoTabs(t);
+  await wizard.addInitScript(() => {
+    const now = Date.now.bind(Date);
+    window.timerOffset = 0;
+    Date.now = () => now() + window.timerOffset;
+  });
+  await previewReplacement(wizard, { ...guide, timedStartBy: Date.now() + 180_000 });
+  const key = "questrelay.v1.library";
+  await other.evaluate(key => new Promise(ready => {
+    void navigator.locks.request(key, () => new Promise(release => {
+      window.releaseSave = release;
+      ready();
+    }));
+  }), key);
+  await wizard.getByRole("button", { name: "Apply & save" }).click();
+  await wizard.waitForFunction(async key => (await navigator.locks.query()).pending.some(lock => lock.name === key), key);
+  await wizard.evaluate(() => { window.timerOffset = 240_000; });
+  await other.evaluate(() => window.releaseSave());
+  await wizard.getByText("A timed hand-in can no longer be reached. Updating the route for review.").waitFor({ timeout: 8000 });
+  assert.deepEqual(await other.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))), [guide]);
+});
+
 test("the search preview identifies each unmet route setting before saving", async t => {
   const [page] = await twoTabs(t);
   await previewReplacement(page, { ...guide, preferences: { ...guide.preferences, mandatoryDungeons: [718] },

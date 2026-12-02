@@ -226,9 +226,12 @@ export function GenerationView({
     // Applying a regeneration must save the candidate whose changes are visible.
     const route = savedGuide ? best : pending.current.best ?? best;
     if (!route) return;
-    if (routeTimerExpired(route)) {
+    const refreshExpiredRoute = () => {
       notify("A timed hand-in can no longer be reached. Updating the route for review.");
       onTimerExpired();
+    };
+    if (routeTimerExpired(route)) {
+      refreshExpiredRoute();
       return;
     }
     saving.current = true;
@@ -239,7 +242,8 @@ export function GenerationView({
       saving.current = false;
     }
     if (!id) {
-      setUnsavedRoute(route);
+      if (routeTimerExpired(route)) refreshExpiredRoute();
+      else setUnsavedRoute(route);
       return;
     }
     leaving.current = true;

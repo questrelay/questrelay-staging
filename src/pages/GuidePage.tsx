@@ -227,7 +227,7 @@ export function GuidePage({ id }: { id: string }) {
                 <div className="step-header-actions">
                   <Badge tone="green"><CheckCircle2 size={13} /> {progress.completed.length} done</Badge>
                   <Button variant="ghost" size="sm" onClick={copyAddon} icon={<Copy size={14} />}>Addon string</Button>
-                  <Button variant="ghost" size="sm" onClick={() => addGuide(cloneGuide(guide))} icon={<Copy size={14} />}>Clone</Button>
+                  <Button variant="ghost" size="sm" onClick={() => addGuide(cloneGuide(guide), "copy")} icon={<Copy size={14} />}>Clone</Button>
                   <Button variant="ghost" size="sm" onClick={async () => {
                     if (!await confirmAction(`Delete “${guide.name}”?`)) return;
                     if (await removeGuide(guide.id)) navigate("guides");

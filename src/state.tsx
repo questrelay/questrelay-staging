@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addonStatus as fetchAddonStatus, installAddon as writeAddon, isDesktop, readProfile, saveTextFile, pickTextFile } from "./core/desktop";
 import { loadDataset } from "./core/data";
+import { routeTimerExpired } from "./core/questTimers";
 import { applyProfile, createProgress, defaultSettings, latestSnapshot, olderThanGuideProgress, progressAfterRegeneration, progressFraction, retainBreadcrumbHistory } from "./core/guide";
 import { changeLibrary, readLibrary, withLibraryLock, type GuideLibrary } from "./core/libraryTransactions";
 import { questItemRequirements } from "./core/questItems";
@@ -72,7 +73,7 @@ interface AppContextValue {
   toasts: Toast[];
   notify: (message: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
-  addGuide: (guide: Guide) => Promise<boolean>;
+  addGuide: (guide: Guide, origin: "generated" | "copy") => Promise<boolean>;
   removeGuide: (id: string) => Promise<boolean>;
   libraryEpoch: string | null;
   replaceGuide: (original: Guide, next: Guide, originalEpoch: string | null, profileAtStart: CharacterProfile | null) => Promise<Guide | null>;
@@ -302,14 +303,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [applyLibrary, applyStoredBackupFields, libraryEpoch]);
 
-  const saveLibrary = useCallback(async (edit: (current: GuideLibrary) => GuideLibrary | null, errorMessage: string, expectedEpoch = libraryEpoch) => {
+  const saveLibrary = useCallback(async (edit: (current: GuideLibrary) => GuideLibrary | null, errorMessage: string,
+    expectedEpoch = libraryEpoch, timedStartBy?: number) => {
     try {
-      const { library, epoch, accepted } = await changeLibrary(expectedEpoch, edit);
+      let expired = false;
+      const { library, epoch, accepted } = await changeLibrary(expectedEpoch, current => {
+        // A second tab can hold the library lock past a hand-in deadline.
+        expired = timedStartBy != null && routeTimerExpired({ timedStartBy });
+        return expired ? null : edit(current);
+      });
       if (epoch !== libraryEpoch) applyStoredBackupFields();
       setLibraryEpoch(epoch);
       applyLibrary(library);
       if (accepted) return library;
-      notify("This guide changed in another tab. Its latest version is now shown.", "info");
+      if (!expired) notify("This guide changed in another tab. Its latest version is now shown.", "info");
     } catch {
       notify(errorMessage, "error");
     }
@@ -553,11 +560,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, [activeId, dataset, guides, progressMap, settings.addonInstalled, writeLibrary]);
 
-  const saveGuide = useCallback(async (candidate: Guide, imported = false) => {
+  const saveGuide = useCallback(async (candidate: Guide, origin: "generated" | "import" | "copy") => {
     const library = await saveLibrary(current => {
       if (current.guides.some(g => g.id === candidate.id)) return null;
       let guide = candidate;
-      if (imported) {
+      if (origin === "import") {
         // The addon indexes guides by name, including two imports of the same file.
         const used = new Set(current.guides.map(g => g.name.trim().toLowerCase()));
         const base = guide.name.trim() || "Imported guide";
@@ -567,14 +574,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       return { guides: [guide, ...current.guides], active: guide.id,
         progress: { ...current.progress, [guide.id]: createProgress(guide, profile) } };
-    }, "Could not save the guide library. Local storage may be full or unavailable.");
+    }, "Could not save the guide library. Local storage may be full or unavailable.", undefined,
+      origin === "generated" ? candidate.timedStartBy : undefined);
     if (!library) return null;
     if (isDesktop() && settings.addonInstalled)
       writeLibrary().catch(() => undefined);
     return library.guides[0];
   }, [profile, saveLibrary, settings.addonInstalled, writeLibrary]);
 
-  const addGuide = useCallback(async (guide: Guide) => Boolean(await saveGuide(guide)), [saveGuide]);
+  const addGuide = useCallback(async (guide: Guide, origin: "generated" | "copy") =>
+    Boolean(await saveGuide(guide, origin)), [saveGuide]);
 
   const removeGuide = useCallback(async (id: string) => {
     const shown = guides.find(g => g.id === id);
@@ -607,7 +616,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         snapshot && guideForProfile(guides, snapshot, id)?.id === id ? snapshot : null;
       const progress = progressAfterRegeneration(dataset, updated, matching(profileAtStart), matching(loadProfile()));
       return { ...current, guides, progress: { ...current.progress, [id]: progress } };
-    }, "Could not save the guide library. Local storage may be full or unavailable.", originalEpoch);
+    }, "Could not save the guide library. Local storage may be full or unavailable.", originalEpoch, next.timedStartBy);
     if (!library) return null;
     if (isDesktop() && settings.addonInstalled)
       writeLibrary().catch(() => undefined);
@@ -634,7 +643,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!text.trim()) throw new Error("The guide file is empty.");
       const { guideFromFile } = await import("./core/addon");
       const guide = guideFromFile(text);
-      const imported = await saveGuide(guide, true);
+      const imported = await saveGuide(guide, "import");
       if (!imported) return null;
       notify(`Imported ${imported.name}.`, "success");
       return imported;

@@ -1204,19 +1204,6 @@ local function questInLog(questId)
   return false
 end
 
-local function questTurnedIn(questId)
-  if not questId or questId <= 0 then return false end
-  if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
-    local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, questId)
-    if ok then return done == true or done == 1 end
-  end
-  if IsQuestFlaggedCompleted then
-    local ok, done = pcall(IsQuestFlaggedCompleted, questId)
-    if ok then return done == true or done == 1 end
-  end
-  return false
-end
-
 local function stepNpcName(step)
   if step.npcName and step.npcName ~= "" then return step.npcName end
   -- Older guides do not have npcName; read the name the step already shows.
@@ -1296,7 +1283,7 @@ function QuestRelay:NpcMarkerIndex()
       -- A finished quest must stop pointing at its NPC. Accept steps also stop
       -- once the quest is already in the log, and turn-in steps only point
       -- while the quest is actually there to hand in.
-      if questTurnedIn(questId) then
+      if self:QuestTurnedIn(questId) then
         wanted = false
         if lootSource then
           -- The same creature can supply two quests at this stop. One

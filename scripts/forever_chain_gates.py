@@ -30,6 +30,18 @@ def apply(quest, books):
         # Both notes lead to Stepping Stones, but each is faction-exclusive.
         quest["preAll"] = [q for q in quest["preAll"] if q not in (79007, 79008)]
         quest["preAny"] = [79007, 79008]
+    if qid == 79360:
+        # ATT names the three Call of Air offers by trainer city / Skyborne race.
+        # Orgrimmar and Thunder Bluff are mutually exclusive routes to the same totem.
+        # https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/zones/kalimdor/thousand%20needles.lua#L162-L175
+        rites = [1531, 1532, 96136]
+        quest["preAll"] = [required for required in quest["preAll"] if required not in rites]
+        quest["preAny"] = sorted(set(quest["preAny"]) | set(rites))
+    if qid == 79361:
+        # Forever packets 1.60.1.70840 through 71139 allow the race, and ATT
+        # explicitly assigns this quest to HORDE_SHAMANS, including Windshapers.
+        # https://github.com/ATTWoWAddon/AllTheThings/blob/81acb8fae87db5782055dbe0a25d2fd01c4209c1/.contrib/.db/forever/.config/constants/races.lua#L15-L23
+        quest["races"] |= 1 << 33
     if qid in BOOK_REWARDS:
         count, previous = BOOK_REWARDS[qid]
         quest.update(preAny=sorted(books), preCount=count, preAll=[previous] if previous else [])

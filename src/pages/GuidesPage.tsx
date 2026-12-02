@@ -111,7 +111,7 @@ export function GuidesPage() {
                   </Button>
                   <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); navigate(`regenerate/${guide.id}`); }} icon={<RefreshCw size={14} />} title={`Regenerate ${guide.name}`} aria-label={`Regenerate ${guide.name}`} />
                   <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); exportGuideFile(guide); }} icon={<Download size={14} />}>Export</Button>
-                  <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); addGuide(cloneGuide(guide)); }} icon={<Copy size={14} />}>Clone</Button>
+                  <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); addGuide(cloneGuide(guide), "copy"); }} icon={<Copy size={14} />}>Clone</Button>
                   <Button size="sm" variant="ghost" onClick={async (e) => {
                     e.stopPropagation();
                     if (await confirmAction(`Delete “${guide.name}”? This cannot be undone.`)) removeGuide(guide.id);

@@ -117,7 +117,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
       if (regenerating) {
         return source ? (await replaceGuide(source, guide, originalEpoch, profileAtSearch.current))?.id ?? null : null;
       }
-      return await addGuide(guide) ? guide.id : null;
+      return await addGuide(guide, "generated") ? guide.id : null;
     },
     [addGuide, originalEpoch, source, regenerating, replaceGuide],
   );

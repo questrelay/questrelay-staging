@@ -24,8 +24,6 @@ try {
   const base = await loadDataset();
   const { completeHandins } = await server.ssrLoadModule("/src/core/questItems.ts");
   const handins = Object.entries(completeHandins(base)).map(([id, requirements]) => `  [${id}]=${lua(requirements)},`);
-  await writeFile(new URL("../addon/QuestRelay_Guide/Handins.lua", import.meta.url),
-    ["-- Generated from the Forever quest catalog by scripts/dungeon-checklist.mjs.", "QuestRelayCompleteHandins = {", ...handins, "}", ""].join("\n"));
   const contacts = JSON.parse(await readFile(new URL("../public/data/forever/dungeonContacts.json", import.meta.url), "utf8"));
   const dungeons = {}, aliases = {}, areas = new Map(), entrances = {}, floorMaps = new Set();
   const entranceOptions = new Map();
@@ -60,11 +58,23 @@ try {
   const outdoorMaps = new Map(base.zones.filter(z => z.map).map(z => [z.name, z.map.id]));
   const previewZones = {};
   const ids = [...new Set(Object.values(dungeons).flatMap(d => d.quests))].sort((a,b) => a-b);
-  const names = {}, bySide = {};
+  const names = {}, bySide = {}, closures = {};
   for (const [side, race] of [["Alliance", 1], ["Horde", 2]]) {
     const character = { race, class: 1, level: 1, questLog: [], questsDone: [], professions: [] };
     const data = applyPlanningOverrides(base, character);
     const index = new PlannerQuestIndex(data, { character, preferences: defaultPreferences() });
+    const sideClosures = closures[side] = {};
+    for (const quest of data.quests) {
+      // A pickup or hand-in at the destination can permanently close a planned
+      // introduction. Preserve the direction of the planner's completed-quest locks.
+      for (const closer of index.exclusiveWith.get(quest.id) ?? []) {
+        (sideClosures[closer] ??= {})[quest.id] = "exclusive";
+      }
+      if (quest.activeParent) (sideClosures[quest.activeParent] ??= {})[quest.id] ??= "active";
+      for (const closer of [quest.pickupWhileActive, quest.unavailableAfter]) {
+        if (closer) (sideClosures[closer] ??= {})[quest.id] ??= "pickup";
+      }
+    }
     const rows = bySide[side] = {};
     for (const id of ids) {
       const q = data.questById.get(id);
@@ -107,6 +117,14 @@ try {
         start, finish };
     }
   }
+  const closureRows = Object.entries(closures.Alliance).map(([id, links]) => `  [${id}]=${lua(links)},`);
+  const hordeClosures = {};
+  for (const id of new Set([...Object.keys(closures.Alliance), ...Object.keys(closures.Horde)])) {
+    if (lua(closures.Alliance[id]) !== lua(closures.Horde[id])) hordeClosures[id] = closures.Horde[id] ?? {};
+  }
+  await writeFile(new URL("../addon/QuestRelay_Guide/Handins.lua", import.meta.url),
+    ["-- Generated from the Forever quest catalog by scripts/dungeon-checklist.mjs.", "QuestRelayCompleteHandins = {", ...handins, "}",
+      "QuestRelayQuestClosures = {", ...closureRows, "}", "QuestRelayHordeQuestClosures = " + lua(hordeClosures), ""].join("\n"));
   const horde = Object.fromEntries(Object.entries(bySide.Horde)
     .filter(([id, row]) => lua(row) !== lua(bySide.Alliance[id])));
   // Item farms can require Pick Pocket independently of the quest's own gates.
