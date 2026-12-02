@@ -43,6 +43,36 @@ async function selectJsonFile(page, button, name, contents) {
   await input.evaluate(el => el.remove());
 }
 
+test("loading reports finished files and recovers a saved guide after a failed download", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(guide => {
+    if (!sessionStorage.getItem("seededLibrary")) {
+      localStorage.setItem("questrelay.v1.guides", JSON.stringify([guide]));
+      sessionStorage.setItem("seededLibrary", "1");
+    }
+  }, guide);
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  let attempts = 0;
+  await page.route("**/data/forever/quests.json", async route => {
+    if (++attempts > 1) return route.continue();
+    await blocked;
+    return route.fulfill({ status: 503, body: "Temporarily unavailable" });
+  });
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  try {
+    await page.waitForFunction(() => {
+      const value = Number(document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"));
+      return value > 0 && value < 100;
+    });
+  } finally { release(); }
+  await page.getByRole("heading", { name: "Could not start" }).waitFor();
+  await page.getByRole("button", { name: "Retry loading game data" }).click();
+  await page.getByRole("heading", { name: guide.name, exact: true }).waitFor();
+  assert.equal(attempts, 2);
+});
+
 async function twoTabs(t, { withoutWebLocks = false, guides = [guide] } = {}) {
   const context = await browser.newContext();
   t.after(() => context.close());

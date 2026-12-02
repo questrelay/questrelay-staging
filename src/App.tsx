@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AppProvider, useApp } from "./state";
 import { isDesktop } from "./core/desktop";
 import { Layout } from "./components/Layout";
+import { Button } from "./components/ui";
 import { Toasts } from "./components/Toasts";
 import { SetupPage } from "./pages/SetupPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -60,6 +61,7 @@ function Shell() {
 }
 
 function LoadingScreen({ progress }: { progress: number }) {
+  const percent = Math.round(progress * 100);
   return (
     <div className="loading-screen">
       <div className="loading-mark">
@@ -67,10 +69,11 @@ function LoadingScreen({ progress }: { progress: number }) {
       </div>
       <h1>Quest Relay</h1>
       <p className="muted">Loading the world, quests and maps…</p>
-      <div className="progress-track wide">
-        <div className="progress-fill" style={{ width: `${Math.max(4, Math.round(progress * 100))}%` }} />
+      <div className="progress-track wide" role="progressbar" aria-label="Game data files loaded"
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <div className="progress-fill" style={{ width: `${percent}%` }} />
       </div>
-      <span className="loading-percent">{Math.max(4, Math.round(progress * 100))}%</span>
+      <span className="loading-percent">{percent}% of files loaded</span>
     </div>
   );
 }
@@ -83,7 +86,7 @@ function ErrorScreen({ message }: { message: string }) {
       </div>
       <h1>Could not start</h1>
       <p className="muted">{message}</p>
-      <p className="muted small">Run <code>npm run data</code> to rebuild the Forever dataset, then reload.</p>
+      <Button onClick={() => window.location.reload()}>Retry loading game data</Button>
     </div>
   );
 }

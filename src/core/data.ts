@@ -74,43 +74,21 @@ function innZones(inns: Inn[]): Map<number, Inn[]> {
   return byZone;
 }
 
-let cached: Promise<Dataset> | null = null;
+type CatalogProgress = (fraction: number, file: string) => void;
 
-interface LoadProgress {
-  loaded: number;
-  total: number;
+interface CatalogLoad {
+  result?: Promise<Dataset>;
+  listeners: Set<CatalogProgress>;
+  fraction: number;
   file: string;
 }
 
-async function fetchJson<T>(name: string, onBytes?: (p: LoadProgress) => void): Promise<T> {
+let cached: CatalogLoad = { listeners: new Set(), fraction: 0, file: "" };
+
+async function readJson<T>(name: string): Promise<T> {
   const res = await fetch(`${dataRoot()}/${name}`);
   if (!res.ok) throw new Error(`Could not load ${name} (${res.status})`);
-  const total = Number(res.headers.get("content-length") ?? 0);
-  if (!res.body || !total) {
-    const text = await res.text();
-    onBytes?.({ loaded: total || text.length, total: total || text.length, file: name });
-    return JSON.parse(text) as T;
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      loaded += value.length;
-      onBytes?.({ loaded, total, file: name });
-    }
-  }
-  const all = new Uint8Array(loaded);
-  let offset = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, offset);
-    offset += chunk.length;
-  }
-  const text = new TextDecoder().decode(all);
-  return JSON.parse(text) as T;
+  return res.json() as Promise<T>;
 }
 
 async function loadWalkingTerrain(zones: Promise<Zone[]>): Promise<TerrainRouter | undefined> {
@@ -124,13 +102,29 @@ async function loadWalkingTerrain(zones: Promise<Zone[]>): Promise<TerrainRouter
   }
 }
 
-export async function loadDataset(onProgress?: (fraction: number, file: string) => void): Promise<Dataset> {
-  if (cached) return cached;
-  cached = (async () => {
-    // The quest file dominates the payload; the small files load alongside it.
-    const questsPromise = fetchJson<Quest[]>("quests.json", (p) => {
-      if (p.total) onProgress?.(Math.min(0.98, p.loaded / p.total), p.file);
-    });
+export async function loadDataset(onProgress?: CatalogProgress): Promise<Dataset> {
+  const load = cached;
+  if (onProgress) {
+    load.listeners.add(onProgress);
+    if (load.file) onProgress(load.fraction, load.file);
+  }
+  const pending = load.result ??= (async () => {
+    const report = (fraction: number, file: string) => {
+      load.fraction = fraction;
+      load.file = file;
+      for (const listener of load.listeners) listener(fraction, file);
+    };
+    let total = 0, completed = 0;
+    const track = <T>(file: string, request: Promise<T>) => {
+      total++;
+      return request.then(value => {
+        completed++;
+        if (completed < total) report(completed / total, file);
+        return value;
+      });
+    };
+    const fetchJson = <T>(file: string) => track(file, readJson<T>(file));
+    const questsPromise = fetchJson<Quest[]>("quests.json");
     const zoneData = fetchJson<Zone[]>("zones.json");
     const [meta, zones, quests, dungeons, factions, repeatables, mobReputation, npcs, objects, items, maps, flight, inns, terrain] = await Promise.all([
       fetchJson<DatasetMeta>("meta.json"),
@@ -146,9 +140,8 @@ export async function loadDataset(onProgress?: (fraction: number, file: string) 
       fetchJson<import("./types").MapInfo[]>("maps.json"),
       fetchJson<import("./types").FlightData>("flight.json"),
       fetchJson<import("./types").Inn[]>("inns.json"),
-      loadWalkingTerrain(zoneData),
+      track("terrain.bin", loadWalkingTerrain(zoneData)),
     ]);
-    onProgress?.(1, "done");
     const dataset: Dataset = {
       terrain,
       meta,
@@ -185,18 +178,22 @@ export async function loadDataset(onProgress?: (fraction: number, file: string) 
         dataset.children.set(prereq, list);
       }
     }
-    return applyCommonQuestOverrides(dataset);
+    const result = applyCommonQuestOverrides(dataset);
+    report(1, "done");
+    return result;
   })();
   try {
-    return await cached;
+    return await pending;
   } catch (error) {
-    cached = null;
+    if (load === cached) clearDatasetCache();
     throw error;
+  } finally {
+    if (onProgress) load.listeners.delete(onProgress);
   }
 }
 
 export function clearDatasetCache(): void {
-  cached = null;
+  cached = { listeners: new Set(), fraction: 0, file: "" };
 }
 
 export function zoneOf(dataset: Dataset, id: number | null | undefined): Zone | undefined {
