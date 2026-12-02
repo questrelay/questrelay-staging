@@ -265,6 +265,35 @@ function QuestRelay:Next() self.lastNav = "next" end
 QuestRelay.CompassPrev:RunScript("OnClick"); check(QuestRelay.lastNav == "prev", "previous")
 QuestRelay.CompassNext:RunScript("OnClick"); check(QuestRelay.lastNav == "next", "next")
 
+do
+  local original = C_QuestLog
+  local name = "The Sleeper Has Awakened"
+  C_QuestLog = {GetNumQuestLogEntries=function() return 1 end, GetInfo=function() return {questID=5321,title=name,isFailed=true} end}
+  for _, kind in ipairs({"explore","turnin"}) do
+    active = {id="kerlonian", kind=kind, quest=5321, questName=name, title="Continue the escort", zoneName="Badlands", x=5, y=10}
+    QuestRelay:RefreshCompass()
+    check(QuestRelay.CompassMain.text == "Restart " .. name and not QuestRelay.Compass.navigationStep
+      and not QuestRelay.CompassArrow:IsShown(), "a failed attempt cannot navigate to the escort endpoint or hand-in")
+  end
+  local followers = QuestRelay.FollowerQuests
+  QuestRelay.FollowerQuests = {[5321]=true}
+  C_QuestLog.GetInfo = function() return {questID=5321,title=name} end
+  C_QuestLog.ReadyForTurnIn = function() return false end
+  QuestRelay:RefreshCompass()
+  check(QuestRelay.CompassMain.text == "Finish " .. name and not QuestRelay.Compass.navigationStep,
+    "a guide containing only the old hand-in cannot send a retaken, unfinished escort to the recipient")
+  C_QuestLog.ReadyForTurnIn = function() return true end
+  QuestRelay:RefreshCompass()
+  check(QuestRelay.CompassMain.text == active.title and QuestRelay.Compass.navigationStep == active,
+    "the live client restores the original hand-in as soon as it becomes ready")
+  QuestRelay.FollowerQuests = followers
+  C_QuestLog.GetInfo = function() return {questID=5321,title=name,isFailed=true} end
+  active.kind, active.objectives = "explore", {{quest=5321,index=1},{quest=4491,index=1}}
+  QuestRelay:RefreshCompass()
+  check(QuestRelay.CompassMain.text == active.title, "a failed primary does not hide independent work in a shared card")
+  C_QuestLog, active = original, fly
+  QuestRelay:RefreshCompass()
+end
 local reads = lookups
 tw, facing = -10, nil
 QuestRelay.Compass:RunScript("OnUpdate", 0.2)

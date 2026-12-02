@@ -5,7 +5,7 @@ import { makeId, sanitizeProfile, stepTravelDetail } from "./guide";
 import { checkedWalkPath } from "./addonWalks";
 import { checkedFarmInfo } from "./addonFarms";
 import type { QuestItemRequirements } from "./questItems";
-import { carriedQuestId, questsNamed } from "./questInventory";
+import { carriedQuestId, mandatoryQuestHistory, questsNamed } from "./questInventory";
 import { readGuideFile } from "./guideFile";
 
 /** LibDeflate's printable alphabet, used by the addon to decode the string. */
@@ -431,7 +431,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.54";
+export const GUIDE_ADDON_VERSION = "0.0.55";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide
@@ -484,6 +484,7 @@ export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
   const parsed = JSON.parse(value) as Omit<Partial<CharacterProfile>, "questsDone"> & { questsDone?: (number | string)[] };
   const questsDone = new Set<number>();
   const uncertain = new Set(parsed.ambiguousCompletedQuestIds ?? []);
+  const sharedCompletions: number[][] = [];
   for (const entry of parsed.questsDone ?? []) {
     const id = typeof entry === "number" || /^\d+$/.test(entry) ? Number(entry) : undefined;
     if (id !== undefined) {
@@ -491,18 +492,39 @@ export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
     } else if (typeof entry === "string") {
       const matches = questsNamed(dataset, entry, parsed);
       if (matches.length === 1) questsDone.add(matches[0].id);
-      else for (const q of matches) uncertain.add(q.id);
+      else if (matches.length) {
+        sharedCompletions.push(matches.map(q => q.id));
+        for (const q of matches) uncertain.add(q.id);
+      }
     }
   }
+  const owner = { race: parsed.race, class: parsed.class, questsDone: [...questsDone] };
   const questLog = (parsed.questLog ?? []).map((q) => ({
     title: String(q.title ?? "Unknown quest"),
-    questId: carriedQuestId(dataset, { ...q, title: String(q.title ?? "") }, parsed),
+    questId: carriedQuestId(dataset, { ...q, title: String(q.title ?? "") }, owner),
     failed: q.failed,
     readyForTurnIn: q.readyForTurnIn,
     timeLeftSeconds: q.timeLeftSeconds,
     timeLeftVerified: q.timeLeftVerified,
     objectives: q.objectives,
   }));
+  if (sharedCompletions.length && dataset.meta.permanentBreadcrumbTargets?.length) {
+    const carried = questLog.map(q => q.questId ? [q.questId] :
+      questsNamed(dataset, q.title, owner).filter(match => !match.instantTurnIn).map(match => match.id));
+    // An unreadable legacy quest could still be the introduction or its first stage.
+    if (carried.every(ids => ids.length)) {
+      const possibleHeld = new Set(carried.flat());
+      for (const ids of sharedCompletions) {
+        const histories = ids.map(id => mandatoryQuestHistory(dataset, [id]));
+        for (const target of dataset.meta.permanentBreadcrumbTargets) {
+          if (!histories.every(history => history.has(target)) || possibleHeld.has(target) ||
+              dataset.questById.get(target)?.breadcrumb.some(intro => possibleHeld.has(intro))) continue;
+          questsDone.add(target);
+          uncertain.delete(target);
+        }
+      }
+    }
+  }
   const zone = parsed.zone ?? dataset.zones.find((z) => z.name.toLowerCase() === String(parsed.zoneName ?? "").toLowerCase())?.id;
   return sanitizeProfile({ ...parsed, zone, questsDone: [...questsDone], ambiguousCompletedQuestIds: [...uncertain], questLog, source: "addon" }, dataset);
 }

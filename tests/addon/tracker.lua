@@ -134,6 +134,19 @@ assert(QuestRelay.jumped == "next", "upcoming steps still navigate")
 
 step = collect
 QuestRelay:RefreshUI()
+do
+  local previous = step
+  step = {id="ringo",kind="explore",quest=4491,questName="A Little Help From My Friends",title="Lead Ringo to Marshal's Refuge",
+    objectives={{quest=4491,index=1,name="Lead Ringo to Marshal's Refuge"}}}
+  quests[2] = {questID=4491,title=step.questName,isFailed=true}
+  QuestRelay:RefreshUI()
+  assert(visible("Restart A Little Help From My Friends") and not visible(step.title), "failed escort shows the recovery action")
+  quests[2].isFailed = nil
+  QuestRelay:RefreshUI()
+  assert(visible(step.title), "retaking immediately restores the regular instruction")
+  quests[2], step = nil, previous
+  QuestRelay:RefreshUI()
+end
 local full = QuestRelay.Frame:GetHeight()
 for _, minimal in ipairs({false, true}) do
   QuestRelay:SetMinimal(minimal)

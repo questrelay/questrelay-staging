@@ -123,6 +123,29 @@ it("keeps a failed Pyrewood Ambush out of routes and synced objective completion
   expect(applyProfile(world, fresh, createProgress(fresh), failed).completed).not.toContain(objective.id);
 });
 
+it.each([938, 2845, 4491, 5321])("reopens a visibly failed follower attempt on quest %i and permits a fresh pickup", async id => {
+  const q = world.questById.get(id)!;
+  const base = { ...emptyCharacter(4, 1, q.level), source: "addon" as const, zone: q.start!.zone!, x: q.start!.x!, y: q.start!.y!,
+    bagItems: {}, updatedAt: new Date().toISOString(), questsDone: [...q.preAll, ...q.preAny] };
+  const original = await route([id], base);
+  const accept = original.steps.find(s => s.questId === id && s.kind === "accept")!;
+  const handin = original.steps.find(s => s.questId === id && s.kind === "turnin")!;
+  const event = original.steps.find(s => s.questId === id && s.kind === "explore")!;
+  expect([accept, event, handin].every(Boolean)).toBe(true);
+  const progress = { ...createProgress(original), completed: original.steps.filter(s => s !== handin).map(s => s.id), currentStepId: handin.id };
+  const row = {questId:id,title:q.name,failed:true,readyForTurnIn:true,timeLeftSeconds:1200,timeLeftVerified:true};
+  const profile = parseProfile(JSON.stringify({ ...base, questLog:[row] }), world);
+  expect((await route([id], profile)).steps.some(s => s.questId === id)).toBe(false);
+  const reopened = applyProfile(world, original, progress, profile);
+  expect(reopened.currentStepId).toBe(accept.id);
+  expect(reopened.completed).not.toContain(event.id);
+  for (const step of original.steps.slice(original.steps.indexOf(event) + 1, original.steps.indexOf(handin))) {
+    expect(reopened.completed).not.toContain(step.id);
+  }
+  const abandoned = parseProfile(JSON.stringify({ ...base, questLog:[] }), world);
+  expect((await route([id], abandoned)).steps.some(s => s.questId === id && s.kind === "accept")).toBe(true);
+});
+
 it("requires the client's explicit completion flag for missing or restricted quest work", () => {
   const base = world.questById.get(617)!;
   const partial = { title: base.name, objectives: [{ text: "Akiris Reed: 10/10", done: true }] };
@@ -275,4 +298,58 @@ it("keeps the untimed mug hand-in when an old export copied the selected quest's
   const current = latestSnapshot(verified, clean, world);
   expect(current.questLog[0].timeLeftSeconds).toBeUndefined();
   expect(await handins(current)).toEqual(["turnin"]);
+});
+
+it("retains the one proven Hammerfall hand-in from a shared completion title after a partial sync", async () => {
+  const tallow = world.questById.get(676)!.start!;
+  const base = { ...emptyCharacter(6, 1, 40), name: "Warrior", realm: "Forever", zone: tallow.zone, x: tallow.x, y: tallow.y };
+  const first = parseProfile(JSON.stringify({ ...base, questsDone: ["Call to Arms"], updatedAt: "2026-11-01T09:00:00Z" }), world);
+  const newer = parseProfile(JSON.stringify({ ...base, questsDone: [655], updatedAt: "2026-12-01T09:00:00Z" }), world);
+  const current = latestSnapshot(first, newer, world);
+  expect(current.questsDone).toEqual([655, 677]);
+  const guide = await route([676, 677, 678, 679], current);
+  expect(guide.steps.some(s => s.questId === 676)).toBe(false);
+  for (const held of [{ questId: 676, title: "The Hammer May Fall" }, { questId: 677, title: "Call to Arms" },
+    { title: "Call to Arms" }, { title: "Zu den Waffen" }]) {
+    const conflict = parseProfile(JSON.stringify({ ...base, questsDone: ["Call to Arms"], questLog: [held] }), world);
+    expect(conflict.questsDone).not.toContain(677);
+    const abandoned = latestSnapshot({ ...conflict, updatedAt: first.updatedAt }, newer, world);
+    expect(abandoned.questsDone).not.toContain(677);
+    expect((await route([676, 677], abandoned)).steps.some(s => s.kind === "accept" && s.questId === 676)).toBe(true);
+  }
+});
+
+it("resumes the final Call to Arms hand-in when the two earlier one-time quests were turned in", async () => {
+  const quest = world.questById.get(679)!;
+  const base = { ...emptyCharacter(6, 1, 40), zone: quest.end!.zone, x: quest.end!.x, y: quest.end!.y };
+  const entry = { title: "Call to Arms", readyForTurnIn: true };
+  const parse = (patch: object) => parseProfile(JSON.stringify({ ...base, questLog: [entry], ...patch }), world);
+  expect(parse({ questsDone: [677] }).questLog[0].questId).toBeUndefined();
+  expect(parse({ questsDone: [], questLog: [{ title: "Zu den Waffen" }] }).questLog[0].questId).toBeUndefined();
+  expect(parse({ questLog: [{ questId: 679, title: "Zu den Waffen" }] }).questLog[0].questId).toBe(679);
+  expect(parse({ questsDone: [678] }).questLog[0].questId).toBe(679);
+  const p = parse({ questsDone: [678, 677] });
+  expect(p.questLog[0].questId).toBe(679);
+  expect((await route([676, 677, 678, 679], p)).steps.filter(s => s.questId).map(s => [s.kind, s.questId]))
+    .toEqual([["turnin", 679]]);
+});
+
+it("identifies the two Westfall Isospring stages from their distinct required quantities", () => {
+  function parse(text: string) {
+    return parseProfile(JSON.stringify({ race: 1, class: 1, level: 15, questLog: [
+      { title: "Harvesting the Harvesters", objectives: [{ text, done: false }] },
+    ] }), world).questLog[0].questId;
+  }
+  expect(parse("Golem Isospring: 1/14")).toBe(92909);
+  expect(parse("Golem Isospring: 1/8")).toBe(92911);
+  expect(parse("Golem Isospring")).toBeUndefined();
+  expect(parse("Golem Isospring: 1/12")).toBeUndefined();
+});
+
+it("allows a repeatable same-title quest to be held again", () => {
+  const parse = (questsDone: number[]) => parseProfile(JSON.stringify({ race: 6, class: 1, level: 44,
+    questsDone, questLog: [{ title: "Water Pouch Bounty" }] }), world);
+  expect(parse([1878]).questLog[0].questId).toBe(1878); // Its repeat turn-in requires the initial bounty.
+  expect(parse([1707, 1878]).questLog[0].questId).toBe(1878);
+  expect(parse([]).questLog[0].questId).toBeUndefined();
 });

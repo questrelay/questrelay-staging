@@ -506,7 +506,15 @@ function QuestRelay:RefreshCompass()
   end
   local detail = self:FarmStandingText(step)
   local needed, actual = self:CombatLevelWait(step)
-  if needed then
+  local status, action, hint = self:QuestAttemptNotice(step, quests)
+  if status then
+    title, headlineCount, detail = action, nil, hint
+    frame.navigationStep = nil
+    self:ClearNavigationWaypoint()
+    self.CompassArrow:Hide()
+    self.CompassDistance:SetText(status)
+    self.CompassDirection:SetText("")
+  elseif needed then
     frame.navigationStep = nil
     self:ClearNavigationWaypoint()
     self.CompassArrow:Hide()

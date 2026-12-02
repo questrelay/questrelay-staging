@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.54"
+QuestRelay.VERSION = "0.0.55"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1286,12 +1286,18 @@ function QuestRelay:QuestLogInfo(index)
   return resolved
 end
 
-function QuestRelay:QuestFailed(info)
+function QuestRelay:QuestFailed(info, index)
   if not info then return false end
   if info.isFailed == true or info.isFailed == 1 or info.isComplete == -1 then return true end
   if info.questID and C_QuestLog and C_QuestLog.IsFailed then
     local ok, failed = pcall(C_QuestLog.IsFailed, info.questID)
-    return ok and failed == true
+    if ok and (type(failed) == "boolean" or failed == 1) then return failed == true or failed == 1 end
+  end
+  -- Some Classic clients expose a modern row without a failure flag and
+  -- preserve the failed state only in GetQuestLogTitle's completion value.
+  if info.isFailed == nil and index and info.questID then
+    local legacy = legacyLogInfo(index)
+    return legacy and legacy.questID == info.questID and legacy.title == info.title and legacy.isFailed or false
   end
   return false
 end
@@ -1303,8 +1309,8 @@ function QuestRelay:QuestLogEntry(title, questId)
     local info = self:QuestLogInfo(index)
     if info and not info.isHeader then
       if hasId and info.questID == questId then
-        if not self:QuestFailed(info) then return info, index end
-        return
+        if not self:QuestFailed(info, index) then return info, index end
+        return nil, nil, true
       end
       if info.title == title and (not hasId or not info.questID) then
         fallback, fallbackIndex, count = info, index, count + 1
@@ -1317,7 +1323,8 @@ function QuestRelay:QuestLogEntry(title, questId)
         if step.questName == title and step.quest and step.quest > 0 and step.quest ~= questId then return end
       end
     end
-    if not self:QuestFailed(fallback) then return fallback, fallbackIndex end
+    if not self:QuestFailed(fallback, fallbackIndex) then return fallback, fallbackIndex end
+    return nil, nil, true
   end
 end
 
@@ -1402,9 +1409,9 @@ function QuestRelay:StepQuestEntries(step)
   if not step then return entries end
   local primaryIndex
   if step.questName and step.questName ~= "" then
-    local info, index = self:QuestLogEntry(step.questName, step.quest)
+    local info, index, failed = self:QuestLogEntry(step.questName, step.quest)
     primaryIndex = index
-    entries[1] = { name = step.questName, id = (info and info.questID) or step.quest, logIndex = index }
+    entries[1] = { name = step.questName, id = (info and info.questID) or step.quest, logIndex = index, info = info, failed = failed }
   end
   local wanted = {}
   for _, ref in ipairs(step.objectives or {}) do
@@ -1417,7 +1424,7 @@ function QuestRelay:StepQuestEntries(step)
     local info = self:QuestLogInfo(index)
     if index ~= primaryIndex and info and not info.isHeader and info.title then
       local id = info.questID
-      if (wanted[id] or (batch and batch:find(" and " .. info.title:lower() .. " and ", 1, true))) and not self:QuestFailed(info) then
+      if (wanted[id] or (batch and batch:find(" and " .. info.title:lower() .. " and ", 1, true))) and not self:QuestFailed(info, index) then
         entries[#entries + 1] = { id = id, name = info.title, logIndex = index }
       end
     end
@@ -1426,6 +1433,35 @@ function QuestRelay:StepQuestEntries(step)
 end
 
 local actionKinds = { kill = true, collect = true, use = true, talk = true, explore = true }
+
+-- Keep a mixed quest stop usable even when one of its contributions has failed.
+function QuestRelay:QuestAttemptNotice(step, entries)
+  if not step.questName or step.shoppingItem or not (actionKinds[step.kind] or step.kind == "accept" or step.kind == "turnin") then return end
+  if #entries > 1 or (not step.objectives and (step.detail or ""):match("^For .- and ")) then return end
+  for _, ref in ipairs(step.objectives or {}) do
+    if ref.quest ~= step.quest then return end
+  end
+  local first = entries[1]
+  if not first and (step.kind == "accept" or step.kind == "turnin") then
+    local info, index, failed = self:QuestLogEntry(step.questName, step.quest)
+    first = {info=info, logIndex=index, failed=failed}
+  end
+  if not first then return end
+  local follower = self.FollowerQuests and self.FollowerQuests[step.quest]
+  if first.logIndex then
+    -- A route generated after escort credit may contain only the hand-in.
+    -- If the quest was retaken there is no previous card to reopen.
+    if follower and step.kind == "turnin" and not self:IsBrowsing()
+        and self:QuestReadyForTurnIn(step.quest, first.info, first.logIndex) == false then
+      return "Quest incomplete", "Finish " .. step.questName, "Check your quest log or regenerate the guide for the remaining objectives."
+    end
+  else
+    local state = follower and self:State()
+    if first.failed or (state and state.interruptedFollower == step.quest) then
+      return "Quest failed", "Restart " .. step.questName, "Abandon the failed quest and accept it again."
+    end
+  end
+end
 
 local function words(text)
   return (text or ""):lower():gsub("[%p%s]+", " "):match("^%s*(.-)%s*$")

@@ -932,6 +932,7 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
   }
   if (failure) throw new InvalidRouteError(`Quest Relay rejected an invalid route. ${failure}`);
   addHammerfallReminder(state.dataset, state.steps);
+  addArrivalRidingDirections(state.dataset, state.steps);
   const summary = summarize(state);
   throwIfAborted(state);
   state.onProgress?.({
@@ -1366,6 +1367,21 @@ function isTravelKind(kind: GuideStep["kind"]): boolean {
   return kind === "travel" || kind === "fly" || kind === "transport" || kind === "hearth";
 }
 
+/** The taxi or boat step finishes at the station. Its final approach belongs to the next objective. */
+function addArrivalRidingDirections(dataset: Dataset, steps: GuideStep[]): void {
+  if (!dataset.groundMountBonus) return;
+  for (let i = 1; i < steps.length; i++) {
+    const transit = steps[i - 1], next = steps[i];
+    if ((transit.kind !== "fly" && transit.kind !== "transport") || !transit.arrival || next.walkOnly || isTravelKind(next.kind)) continue;
+    const destination = transit.journeyDestination;
+    if (!located(destination) || next.zone !== destination.zone || next.x !== destination.x || next.y !== destination.y ||
+      (next.z != null && destination.z != null && next.z !== destination.z)) continue;
+    if (ridingSavesStationTime(dataset, transit.arrival, destination)) {
+      steps[i] = { ...next, rideApproach: true, walkFrom: next.walkFrom ?? transit.arrival };
+    }
+  }
+}
+
 interface LocalQuestBlock {
   first: number;
   last: number;
@@ -1757,6 +1773,12 @@ function stationWalk(dataset: Dataset, point: Point, station: Location): number 
   return regionOf(point.zone) === regionOf(station.zone) ? 1 : travelEstimate(dataset, point, station).minutes;
 }
 
+function ridingSavesStationTime(dataset: Dataset, from: Point, to: Location): boolean {
+  if (!dataset.groundMountBonus) return false;
+  const yards = terrainWalkDistance(dataset, from, to);
+  return yards !== undefined && Math.max(0.3, terrainTravelMinutes(dataset, from, to, yards)) < yards / 420;
+}
+
 type TransitLegs = NonNullable<ReturnType<FlightRoutes["path"]>>;
 type TransitState = Pick<PlannerState, "dataset" | "flights">;
 const LEARN_FLIGHT_MINUTES = 0.25;
@@ -1959,10 +1981,11 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
     if (legs) {
       const board = legs[0].from;
       const leave = legs[legs.length - 1].to;
+      const rideToBoard = ridingSavesStationTime(state.dataset, state.position, board);
       const approach = board.zone !== currentZone
-        ? `Walk to ${shortFlightName(board.name)} in ${zoneName(state.dataset, board.zone)} (${board.x.toFixed(1)}, ${board.y.toFixed(1)}) · ` : "";
+        ? `${rideToBoard ? "Travel" : "Walk"} to ${shortFlightName(board.name)} in ${zoneName(state.dataset, board.zone)} (${board.x.toFixed(1)}, ${board.y.toFixed(1)}) · ` : "";
       const walkOn = leave.zone !== location.zone
-        ? ` · Walk from ${shortFlightName(leave.name)} to ${zoneName(state.dataset, location.zone)} (${location.x.toFixed(1)}, ${location.y.toFixed(1)})` : "";
+        ? ` · ${ridingSavesStationTime(state.dataset, leave, location) ? "Travel" : "Walk"} from ${shortFlightName(leave.name)} to ${zoneName(state.dataset, location.zone)} (${location.x.toFixed(1)}, ${location.y.toFixed(1)})` : "";
       state.minutes += stationWalk(state.dataset, state.position, board);
       for (let index = 0; index < legs.length; ) {
         const leg = legs[index];
@@ -1989,6 +2012,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
             y: start.y,
             z: start.z,
             walkFrom: index === 0 ? origin : undefined,
+            ...(index === 0 && rideToBoard && { rideApproach: true }),
             flightTo: end.id,
             arrival: walkOrigin(end),
             journeyDestination: last === legs.length - 1 ? location : undefined,
@@ -2015,6 +2039,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
             y: leg.from.y,
             z: leg.from.z,
             walkFrom: index === 0 ? origin : undefined,
+            ...(index === 0 && rideToBoard && { rideApproach: true }),
             arrival: walkOrigin(leg.to),
             journeyDestination: index === legs.length - 1 ? location : undefined,
           });

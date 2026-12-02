@@ -160,3 +160,25 @@ it("uses the overland Blackrock route when returning The Good Stuff with a mount
   // winding approach gets no credit without a stored proof for this pair.
   expect(data.terrain?.rideableYards?.({ zone: 51, x: 29.7, y: 84.1 }, end)).toBe(0);
 });
+
+it.each([
+  { id: 351, start: { zone: 17, x: 44.46, y: 59.1 }, active: false, destination: "Gadgetzan", boarding: false, arrival: true },
+  { id: 5156, start: { zone: 16, x: 59.51, y: 31.3, z: 97 }, active: true, destination: "Bloodvenom Post", boarding: true, arrival: false },
+])("shows the riding instruction on the correct side of the flight to $destination", async ({ id, start, active, destination, boarding, arrival }) => {
+  const q = data.questById.get(id)!;
+  const scope = { ...data, quests: [q], questById: new Map([[id, q]]), children: new Map(), dungeons: [], repeatables: [], mobReputation: [] };
+  for (const mounted of [true, false]) {
+    const character = { ...imported(mounted ? [18990] : []), ...start, level: Math.max(49, q.level),
+      questsDone: [...q.preAll, ...q.preAny], questLog: active ? [{ questId: id, title: q.name }] : [] };
+    const guide = await planRoute(scope, { character, preferences: defaultPreferences(character.level + 1) }, { background: true });
+    const [fly, quest] = guide.steps;
+    expect(fly).toMatchObject({ kind: "fly", title: `Fly to ${destination}` });
+    expect(quest.questId).toBe(id);
+    expect(Boolean(fly.rideApproach)).toBe(mounted && boarding);
+    expect(Boolean(quest.rideApproach)).toBe(mounted && arrival);
+    if (mounted && arrival) expect(quest.walkFrom).toMatchObject({ zone: fly.arrival?.zone, x: fly.arrival?.x, y: fly.arrival?.y });
+    const addon = decodeGuide(encodeGuide(guide)).steps;
+    expect(addon.slice(0, 2).map(s => Boolean(s.detail?.includes("Ride the outdoor stretch"))))
+      .toEqual([mounted && boarding, mounted && arrival]);
+  }
+});

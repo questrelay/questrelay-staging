@@ -32,25 +32,31 @@ export function questsNamed(dataset: Dataset, title: string, character: QuestOwn
 
 /** Older clients sometimes supply only a title. An instant hand-in cannot be
  * carried, and distinct objectives can identify the stage of a same-name chain. */
-export function carriedQuestId(dataset: Dataset, entry: QuestLogEntry, character: QuestOwner): number | undefined {
+export function carriedQuestId(dataset: Dataset, entry: QuestLogEntry, character: QuestOwner & { questsDone?: readonly number[] }): number | undefined {
   if (entry.questId && Number.isSafeInteger(entry.questId) && entry.questId > 0) return entry.questId;
-  const matches = questsNamed(dataset, entry.title, character).filter(q => !q.instantTurnIn);
-  if (matches.length === 1) return matches[0].id;
+  const named = questsNamed(dataset, entry.title, character).filter(q => !q.instantTurnIn);
+  if (named.length === 1) return named[0].id;
+  const done = named.length > 1 && character.questsDone?.length ? mandatoryQuestHistory(dataset, character.questsDone) : null;
+  const matches = done ? named.filter(q => !done.has(q.id) || !dataset.meta.oneTimeSharedTitleIds?.includes(q.id)) : named;
   if (entry.objectives?.length) {
-    const matchingRows = matches.filter(quest => entry.objectives!.every(row =>
-      quest.objectives.some(o => matchedLogObjective([row], o.name))));
+    const matchingRows = matches.filter(quest => entry.objectives!.every(row => {
+      const count = row.text.match(/\b(\d+)\s*\/\s*(\d+)\b/);
+      return quest.objectives.some(o => (!count || Number(count[1]) <= Number(count[2]) && Number(count[2]) === o.amount)
+        && (matchedLogObjective([row], o.name) || matchedLogObjective([row], o.text)));
+    }));
     if (matchingRows.length === 1) return matchingRows[0].id;
+    return;
   }
+  if (matches.length === 1) return matches[0].id;
 }
 
 /** Reaching a later stage proves its mandatory hand-ins, even on clients
  * without a complete history. Alternative prerequisites do not identify a winner. */
-export function completedQuestHistory(dataset: Dataset, character: CharacterProfile): Set<number> {
-  const done = new Set(character.questsDone);
-  const held = new Set((character.questLog ?? []).map(entry => carriedQuestId(dataset, entry, character)));
+export function mandatoryQuestHistory(dataset: Dataset, completed: Iterable<number>, held = new Set<number>()): Set<number> {
+  const done = new Set(completed);
   const reached = new Set([...done, ...held]);
   for (const id of reached) {
-    const quest = id && dataset.questById.get(id);
+    const quest = dataset.questById.get(id);
     if (!quest) continue;
     const alternatives = new Set(quest.preAny);
     const required = (quest.preCount ?? 1) >= alternatives.size ? [...quest.preAll, ...alternatives] : quest.preAll;
@@ -60,6 +66,11 @@ export function completedQuestHistory(dataset: Dataset, character: CharacterProf
     }
   }
   return done;
+}
+
+export function completedQuestHistory(dataset: Dataset, character: CharacterProfile): Set<number> {
+  const held = new Set((character.questLog ?? []).map(entry => carriedQuestId(dataset, entry, character)).filter(id => id !== undefined));
+  return mandatoryQuestHistory(dataset, character.questsDone, held);
 }
 
 interface StarterRequirements {

@@ -385,12 +385,34 @@ export function applyProfile(
   // Quests the player is carrying. An accept step is done, and when every objective is
   // ticked the objective steps are done too, which leaves the turn-in as the next step.
   const logById = new Map<number, QuestLogEntry>();
+  const failedFollowers = new Set<number>();
   for (const entry of profile.questLog ?? []) {
-    if (entry.failed) continue;
     const id = carriedQuestId(dataset, entry, profile);
+    if (entry.failed) {
+      if (id && !doneIds.has(id) && dataset.questById.get(id)?.objectives.some(o => o.leadFollower)) failedFollowers.add(id);
+      continue;
+    }
     if (id) {
       const timer = importedQuestTimer(entry, dataset.questById.get(id), captured, Date.now());
       if (!timer || (timer.measured && timer.remaining > 0)) logById.set(id, entry);
+    }
+  }
+  for (const id of failedFollowers) {
+    let trip: string[] | undefined;
+    for (const step of guide.steps) {
+      const own = step.questId === id && !step.objectiveRefs?.some(ref => ref.questId !== id);
+      if (own && ["accept", "collect", "explore"].includes(step.kind)) {
+        completed.delete(step.id);
+        trip = step.kind === "explore" ? [] : undefined;
+      } else if (trip && own && step.kind === "turnin") {
+        for (const travelId of trip) completed.delete(travelId);
+        break;
+      } else if (trip && !step.questId && (["travel", "fly", "transport"].includes(step.kind) ||
+          (step.kind === "hearth" && step.title.startsWith("Hearth to ")))) {
+        trip.push(step.id);
+      } else {
+        trip = undefined;
+      }
     }
   }
   const readyIds = new Set<number>();

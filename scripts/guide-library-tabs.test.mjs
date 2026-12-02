@@ -577,6 +577,19 @@ test("an older import can establish a permanent turn-in without replaying its ol
   assert.deepEqual(await state(oldTab), contradicted);
 });
 
+test("a legacy Call to Arms completion keeps Tallow's offer closed after a newer partial import and reload", async t => {
+  const [page, oldTab] = await twoTabs(t);
+  const recent = { ...guide.character, realm: "Forever", level: 49, questsDone: [655],
+    questLog: [], updatedAt: "2026-12-01T12:00:00Z" };
+  await importGameProfile(page, recent);
+  await importGameProfile(oldTab, { ...recent, level: 48, questsDone: ["Call to Arms"],
+    updatedAt: "2026-11-01T12:00:00Z" });
+  await page.reload();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.profile")));
+  assert.deepEqual(saved.questsDone, [655, 677]);
+  assert.equal(saved.updatedAt, recent.updatedAt);
+});
+
 test("the guide wizard uses the retained imported snapshot and still permits manual level edits", async t => {
   const [page] = await twoTabs(t);
   const latest = { ...guide.character, realm: "Forever", level: 49, xp: 1000,

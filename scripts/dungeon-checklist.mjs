@@ -191,6 +191,7 @@ try {
     "QuestRelay.FlightLandings = " + lua(flightLandings),
     "QuestRelay.ZoneMaps = " + lua(Object.fromEntries(base.zones.filter(z => z.map).map(z => [z.id, z.map.id]))),
     "QuestRelay.InstanceAreas = " + lua(contacts.instanceAreas),
+    "QuestRelay.FollowerQuests = " + lua(Object.fromEntries(base.quests.filter(q => q.objectives.some(o => o.leadFollower)).map(q => [q.id, true]))),
     "QuestRelay.SummonParents = " + lua(Object.fromEntries(summonQuestParents(base.quests))),
     "QuestRelay.RepeatableQuests = " + lua(Object.fromEntries(base.repeatables.filter(r => r.schedule !== "once").map(r => [r.id, true]))),
     "QuestRelay.QuestGateSpells = " + lua([...gateSpells].sort((a, b) => a - b)),

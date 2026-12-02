@@ -84,7 +84,7 @@ local function liveCharacter(self)
     local q = self:QuestLogInfo(i)
     if q and not q.isHeader and q.questID then
       c.held[q.questID] = true
-      if self:QuestFailed(q) then c.failed[q.questID] = true end
+      if self:QuestFailed(q, i) then c.failed[q.questID] = true end
     end
   end
   if C_QuestLog and C_QuestLog.IsOnQuest then

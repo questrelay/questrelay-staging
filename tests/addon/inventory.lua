@@ -212,10 +212,57 @@ do
   assert(profile.questLog[1].failed and QuestRelay:ProfileJSON():find('"failed":true', 1, true),
     "a failed encounter must be exported for route planning")
   assert(not QuestRelay:QuestLogIndex("Pyrewood Ambush", 452), "a failed attempt cannot advance a guide objective")
+  local name = "A Little Help From My Friends"
+  C_QuestLog.IsFailed = nil
+  C_QuestLog.GetInfo = function() return {title=name, questID=4491} end
+  C_QuestLog.ReadyForTurnIn = function() return true end
+  GetQuestLogTitle = function() return name, 55, 0, false, false, -1, 0, 4491 end
+  profile.questLog = QuestRelay:QuestLog()
+  assert(profile.questLog[1].failed and profile.questLog[1].readyForTurnIn == false,
+    "a legacy failure for the same quest overrides stale success on a modern row that leaves failure unspecified")
+  assert(not QuestRelay:QuestLogIndex(name,4491), "failed escort cannot be mistaken for an accepted, live pickup")
+  GetQuestLogTitle = function() return name, 55, 0, false, false, -1, 0, 99999 end
+  assert(not QuestRelay:QuestLog()[1].failed, "never borrow failure from a same-name quest with a different ID")
+  GetQuestLogTitle = function() return name, 55, 0, false, false, nil, 0, 4491 end
+  assert(QuestRelay:QuestLogIndex(name,4491) == 1 and QuestRelay:QuestLog()[1].readyForTurnIn,
+    "a fresh attempt resumes once the native log removes the failure")
+  C_QuestLog.ReadyForTurnIn = nil
   C_QuestLog.IsFailed, C_QuestLog.GetInfo = nil, nil
   GetQuestLogTitle = function() return "Pyrewood Ambush", 18, nil, 0, false, false, -1, 0, 452 end
   assert(QuestRelay:QuestLog()[1].failed, "legacy -1 marks a failed attempt")
   GetQuestLogTitle = nil
+end
+do
+  local originalTime = time
+  time = os.time
+  local originalGuides, originalActive, originalInfo = QuestRelayGuides, QuestRelayActive, C_QuestLog.GetInfo
+  local oldRefresh, oldPrint = QuestRelay.RefreshAll, QuestRelay.Print
+  QuestRelay.RefreshAll, QuestRelay.Print = function() end, function() end
+  local name = "The Sleeper Has Awakened"
+  local function questCard(id, kind) return {id=id, kind=kind, quest=5321, questName=name} end
+  local accept, escort, handin = questCard("accept","accept"), questCard("escort","explore"), questCard("handin","turnin")
+  local trip = {id="journey",kind="travel",quest=0}
+  local shared = questCard("shared","collect")
+  shared.objectives = {{quest=5321,index=1},{quest=938,index=1}}
+  QuestRelayGuides = {escort={name="escort",steps={shared,accept,escort,trip,handin}}}
+  QuestRelayActive = "escort"
+  local state = QuestRelay:State()
+  state.done = {shared=true,accept=true,escort=true,journey=true}
+  state.current = handin.id
+  local failed, held = true, true
+  C_QuestLog.GetInfo = function() return held and {title=name,questID=5321,isFailed=failed} or nil end
+  QuestRelay:CheckCurrentObjectives()
+  assert(QuestRelay:CurrentStep()==accept and state.done.shared and not state.done.escort and not state.done.journey,
+    "a failed follower clears its own prior credit and direct onward trip, preserving shared work")
+  held=false
+  QuestRelay:CheckCurrentObjectives()
+  assert(not state.done.accept and QuestRelay:QuestAttemptNotice(accept, {})=="Quest failed", "abandoning the attempt grants no credit")
+  held, failed=true,false
+  QuestRelay:OnQuestAccepted(5321)
+  assert(QuestRelay:CurrentStep()==escort and not QuestRelay:QuestAttemptNotice(escort, QuestRelay:StepQuestEntries(escort)),
+    "a real new acceptance resumes the escort before the old hand-in")
+  QuestRelayGuides, QuestRelayActive, C_QuestLog.GetInfo = originalGuides, originalActive, originalInfo
+  QuestRelay.RefreshAll, QuestRelay.Print, time = oldRefresh, oldPrint, originalTime
 end
 do
   function QuestRelay:QuestLogCount() return 1 end

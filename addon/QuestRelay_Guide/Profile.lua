@@ -158,7 +158,7 @@ function QuestRelay:QuestLog()
     if info and not info.isHeader and info.title then
       local title = info.title
       local questId = info.questID
-      local failed = self:QuestFailed(info)
+      local failed = self:QuestFailed(info, index)
       local objectives = {}
       local liveRows = self:QuestObjectives(questId, index)
       for _, objective in ipairs(liveRows) do
@@ -169,7 +169,7 @@ function QuestRelay:QuestLog()
         title = title,
         questId = questId,
         failed = failed or nil,
-        readyForTurnIn = self:QuestReadyForTurnIn(questId, info, index, liveRows),
+        readyForTurnIn = not failed and self:QuestReadyForTurnIn(questId, info, index, liveRows),
         timeLeftSeconds = seconds,
         timeLeftVerified = seconds ~= nil or nil,
         objectives = objectives,
@@ -568,41 +568,75 @@ function QuestRelay:MerchantsFavor()
   if type(amount) == "number" and amount >= 0 and amount == math.floor(amount) then return amount end
 end
 
--- The collection is account-wide. Only export entries the journal confirms
--- this character can actually summon, including the current indoor restriction.
+local function publicMountValue(value)
+  return not issecretvalue or not issecretvalue(value)
+end
+
+local function mountCheck(api, expected, ...)
+  if type(api) ~= "function" then return false end
+  local ok, result = pcall(api, ...)
+  return ok and publicMountValue(result) and result == expected
+end
+
+-- An outdoor scan can establish ownership and usability. An indoor scan can
+-- only revalidate that character's previously observed mount ID and spell.
 function QuestRelay:UsableMountSpells()
   local journal = C_MountJournal
   if not (journal and journal.GetMountIDs and journal.GetMountInfoByID and journal.GetMountUsabilityByID) then return end
-  local function known(value)
-    return not issecretvalue or not issecretvalue(value)
-  end
-  local function observed(api, expected, ...)
-    if type(api) ~= "function" then return false end
-    local ok, result = pcall(api, ...)
-    return ok and known(result) and result == expected
-  end
-  if not observed(IsOutdoors, true) or not observed(IsSwimming, false) or not observed(UnitOnTaxi, false, "player")
-    or not observed(IsFlying, false) or not observed(IsInInstance, false) then return end
+  if not mountCheck(IsSwimming, false) or not mountCheck(UnitOnTaxi, false, "player") or not mountCheck(IsFlying, false) then return end
+  local outside = mountCheck(IsOutdoors, true) and mountCheck(IsInInstance, false)
+  if not outside and not mountCheck(IsIndoors, true) and not mountCheck(IsInInstance, true) then return end
   if type(GetBuildInfo) ~= "function" then return end
   local buildRead, _, build = pcall(GetBuildInfo)
-  if not buildRead or not known(build) then return end
+  if not buildRead or not publicMountValue(build) then return end
   build = tonumber(build)
   if not build or build <= 0 or build ~= math.floor(build) then return end
+  local guid = UnitGUID and UnitGUID("player")
+  if not publicMountValue(guid) or type(guid) ~= "string" or not guid:match("^Player%-.+") then guid = nil end
+  local cache = QuestRelayDB and QuestRelayDB.outdoorMountsByGuid
+  if type(cache) ~= "table" then cache = nil end
+  local prior = guid and cache and cache[guid]
+  local earlier = type(prior) == "table" and prior.build == build and prior.mounts
+  if not outside and type(earlier) ~= "table" then return end
+
   local ok, ids = pcall(journal.GetMountIDs)
-  if not ok or not known(ids) or type(ids) ~= "table" then return end
-  local spells = {}
+  if not ok or not publicMountValue(ids) or type(ids) ~= "table" then return end
+  local spells, retained = {}, {}
   for _, id in ipairs(ids) do
-    if known(id) and type(id) == "number" then
+    if publicMountValue(id) and type(id) == "number" then
       local read, _, spell, _, _, usable, _, _, _, _, hidden, collected = pcall(journal.GetMountInfoByID, id)
-      if read and known(spell) and type(spell) == "number" and known(usable) and usable == true
-        and known(hidden) and hidden == false and known(collected) and collected == true then
-        local checked, mayUse = pcall(journal.GetMountUsabilityByID, id, true)
-        if checked and known(mayUse) and mayUse == true then spells[#spells + 1] = spell end
+      if read and publicMountValue(spell) and type(spell) == "number" and publicMountValue(usable)
+        and type(usable) == "boolean" and publicMountValue(hidden) and hidden == false
+        and publicMountValue(collected) and collected == true then
+        local confirmed
+        if outside then
+          confirmed = usable and mountCheck(journal.GetMountUsabilityByID, true, id, true)
+          if confirmed then retained[id] = spell end
+        elseif earlier[id] == spell then
+          -- An instance may still forbid the mount when the indoor flag is
+          -- ignored. Keep its earlier observation but never export a refusal.
+          retained[id] = spell
+          confirmed = mountCheck(journal.GetMountUsabilityByID, true, id, false)
+            and (usable or mountCheck(journal.GetMountUsabilityByID, false, id, true))
+        end
+        if confirmed then spells[#spells + 1] = spell end
       end
     end
   end
+  if guid and QuestRelayDB then
+    if not cache then cache = {}; QuestRelayDB.outdoorMountsByGuid = cache end
+    cache[guid] = {build=build, mounts=retained}
+    if outside then self.outdoorMountsScanned = true end
+  end
+  if not outside and #spells == 0 then return end
   table.sort(spells)
   return spells, build
+end
+
+function QuestRelay:ObserveOutdoorMounts()
+  if not self.outdoorMountsScanned and mountCheck(IsOutdoors, true) and mountCheck(IsInInstance, false) then
+    self:UsableMountSpells()
+  end
 end
 
 function QuestRelay:BuildProfile()

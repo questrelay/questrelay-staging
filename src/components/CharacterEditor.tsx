@@ -101,7 +101,7 @@ export function CharacterEditor({
 
       {pasting && (
         <div className="inline-import">
-          <p className="muted small">In game, type <code>/qr profile</code> and paste the text here. Export outdoors on dry land to include your usable ground mounts.</p>
+          <p className="muted small">In game, type <code>/qr profile</code> and paste the text here. Visit dry outdoor ground once to record your usable mounts.</p>
           <textarea className="text-area" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPROFILE:{...}" />
           <div className="row end">
             <Button size="sm" variant="ghost" onClick={() => setPasting(false)}>Cancel</Button>

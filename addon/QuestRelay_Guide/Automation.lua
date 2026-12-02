@@ -66,10 +66,48 @@ local function checkTestedSample(step, sample, bagsSettled)
   QuestRelay:MarkDone(step.id, true)
 end
 
+-- A failed one-time follower attempt loses its escort credit. Its next real
+-- acceptance must replay the escort, even if the old attempt reached turn-in.
+local function interruptedFollower(self, step)
+  local id = step.quest
+  if not (self.FollowerQuests and self.FollowerQuests[id]) then return false end
+  local live, _, failed = self:QuestLogEntry(step.questName, id)
+  local state = self:State()
+  if not state or (state.turnedIn and state.turnedIn[id]) then return false end
+  if not failed then
+    if live and state.interruptedFollower == id then state.interruptedFollower = nil end
+    return not live and state.interruptedFollower == id
+  end
+  if state.interruptedFollower == id then return true end
+  state.interruptedFollower = id
+  local first, trip
+  for _, card in ipairs(self:Steps()) do
+    local own = card.quest == id
+    for _, ref in ipairs(card.objectives or {}) do if ref.quest ~= id then own = false break end end
+    if own and (card.kind == "accept" or card.kind == "collect" or card.kind == "explore") then
+      state.done[card.id] = nil
+      first = first or card
+      trip = card.kind == "explore" and {} or nil
+    elseif trip and own and card.kind == "turnin" then
+      for _, travelId in ipairs(trip) do state.done[travelId] = nil end
+      break
+    elseif trip and (not card.quest or card.quest == 0) and (card.kind == "travel" or card.kind == "fly" or card.kind == "transport"
+        or (card.kind == "hearth" and (card.title or ""):match("^Hearth to "))) then
+      trip[#trip+1] = card.id
+    else
+      trip = nil
+    end
+  end
+  if first then state.current = first.id end
+  self:RefreshAll()
+  if self.OnProgressChanged then self:OnProgressChanged() end
+  return true
+end
+
 function QuestRelay:CheckCurrentObjectives(bagsSettled)
   if self:IsBrowsing() then return end
   local step = self:CurrentStep()
-  if not step then return end
+  if not step or interruptedFollower(self, step) then return end
   local sample = testedSample(step)
   if sample then checkTestedSample(step, sample, bagsSettled); return end
   if step.reputationTarget then
@@ -571,6 +609,10 @@ end
 
 function QuestRelay:OnQuestAccepted(questId)
   if not questId then return end
+  if self.FollowerQuests and self.FollowerQuests[questId] then
+    local state = self:State()
+    if state and state.interruptedFollower == questId then state.interruptedFollower = nil end
+  end
   self:MarkAccept(questId)
   self:RefreshAll()
 end
@@ -942,6 +984,8 @@ frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("ZONE_CHANGED")
 frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+frame:RegisterEvent("ZONE_CHANGED_INDOORS")
+pcall(frame.RegisterEvent, frame, "NEW_MOUNT_ADDED")
 frame:RegisterEvent("QUEST_ACCEPTED")
 frame:RegisterEvent("QUEST_TURNED_IN")
 frame:RegisterEvent("QUEST_LOG_UPDATE")
@@ -992,7 +1036,11 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
       QuestRelay:RefreshAll()
       QuestRelay:CheckTravel()
     end
+  elseif event == "ZONE_CHANGED_INDOORS" or event == "NEW_MOUNT_ADDED" then
+    if event == "NEW_MOUNT_ADDED" then QuestRelay.outdoorMountsScanned = nil end
+    if QuestRelay.ObserveOutdoorMounts then QuestRelay:ObserveOutdoorMounts() end
   elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" then
+    if QuestRelay.ObserveOutdoorMounts then QuestRelay:ObserveOutdoorMounts() end
     if QuestRelay.Frame then
       QuestRelay:RefreshAll()
       QuestRelay:CheckTravel()

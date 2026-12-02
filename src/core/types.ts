@@ -500,6 +500,8 @@ export interface ClassRequirement {
 export interface DatasetMeta {
   /** One-time quests whose turn-ins permanently close an introductory offer. */
   permanentBreadcrumbTargets?: number[];
+  /** Same-name quests confirmed one-time by the source offer and reset flags. */
+  oneTimeSharedTitleIds?: number[];
   reputationBases?: Record<string, { races: number; classes: number; points: number }[]>;
   edition: Edition;
   editionName: string;

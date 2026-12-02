@@ -566,7 +566,7 @@ function QuestRelay:ShowProfileWindow()
   self:ShowTextWindow(
     "Character profile",
     text,
-    "Paste this on the Addon page under Character profile. Export outdoors on dry land to include usable mounts.",
+    "Paste this on the Addon page under Character profile. Visit dry outdoor ground once to record usable mounts.",
     function() return QuestRelay:ProfileJSON() end
   )
 end

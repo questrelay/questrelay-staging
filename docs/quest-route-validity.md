@@ -29,7 +29,7 @@ Tallow offers *The Hammer May Fall* until the player accepts Drum Fel’s first 
 
 During sync and regeneration, a partial addon export can omit earlier turn-ins. Quest Relay carries forward confirmed completions for the same character when the catalog verifies that the quest permanently closes an introduction. This includes the first *Call to Arms*. An earlier acceptance alone leaves the player free to abandon the quest and return to Tallow.
 
-All three stages of *Call to Arms* share a title. When the quest log returns a translated title without its ID, the addon checks the same log entry for its numeric quest ID. A fresh profile export can recover the exact stage for route generation.
+All three stages share the title *Call to Arms*. If an older export lists that title as completed, every possible stage establishes that the character turned in the first Witherbark hunt. If both earlier turn-ins are known, an active *Call to Arms* belongs to the third stage. When the quest log returns a translated title, a fresh addon export checks the same entry for its numeric quest ID.
 
 The addon checks the unfinished guide before it accepts a ready quest or claims a reward at an NPC. For example, bringing eight Painted Gnoll Armbands to Deputy Rainer leaves *Westbrook Garrison Needs Help!* open until its planned hand-in. The same rule protects the Horde introduction *Sergra Darkthorn* when the player already has the beaks for *Plainstrider Menace*.
 

@@ -540,6 +540,11 @@ local function trackerData(self, guide, step)
     end
   elseif (step.quest and step.quest ~= 0) or (step.questName and step.questName ~= "") or step.objectives then
     local focused, others, quests = self:StepObjectives(step)
+    local status, action, hint = self:QuestAttemptNotice(step, quests)
+    if status then
+      data.kind, data.title, data.detail = status:upper(), action, hint
+      return data
+    end
     data.focused, data.others = focused, others
     local names = {}
     for _, quest in ipairs(quests) do names[#names + 1] = quest.name end

@@ -2346,13 +2346,18 @@ def main() -> None:
     # These introductory quests close for good once their target is rewarded.
     # A missing template flag cannot establish whether a quest resets.
     resetting = {record["id"] for record in repeatables if record["schedule"] != "once"}
-    permanent_breadcrumb_targets = sorted(
-        r["id"] for r in quest_rows if quest_by_id.get(r["id"], {}).get("breadcrumb")
+    one_time = {
+        r["id"] for r in quest_rows if r["id"] in quest_by_id
         and r["special_flags"] in (0, 2) and r["quest_flags"] is not None
         and not (r["quest_flags"] & (0x1000 | 0x8000)) and r["id"] not in resetting
-    )
+    }
+    def title_key(quest):
+        return " ".join(quest["name"].lower().split())
+
+    title_counts = Counter(title_key(q) for q in quests)
     meta = {
-        "permanentBreadcrumbTargets": permanent_breadcrumb_targets,
+        "permanentBreadcrumbTargets": sorted(i for i in one_time if quest_by_id[i].get("breadcrumb")),
+        "oneTimeSharedTitleIds": sorted(i for i in one_time if title_counts[title_key(quest_by_id[i])] > 1),
         "reputationBases": reputation_bases,
         "edition": "forever",
         "editionName": "WoW Forever",
