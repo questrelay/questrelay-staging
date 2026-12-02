@@ -42,7 +42,16 @@ OFFERS = {
 VENDOR_LOT_COPPER = {159: 25, 2686: 50, 18629: 500000, 18663: 1500000, 18670: 500000}
 
 
-def apply_item(item):
+@cache
+def recorded_standing_lots():
+    result = defaultdict(list)
+    with Path(__file__).with_name("forever-vendor-standing-prices.csv").open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            result[int(row["item"])].append(tuple(int(row[k]) for k in ("npc", "faction", "lot_units", "standing", "lot_copper")))
+    return result
+
+
+def apply_item(item, npcs):
     if item["id"] in VENDOR_LOT_COPPER:
         item["vendorLotCopper"] = VENDOR_LOT_COPPER[item["id"]]
     elif offers := recorded_lots().get(item["id"]):
@@ -61,6 +70,15 @@ def apply_item(item):
                 raise ValueError(f"Conflicting vendor lot size for item {item['id']}")
     if item["id"] in VENDOR_PACKS:
         item["vendorPackSize"] = VENDOR_PACKS[item["id"]]
+    if quotes := recorded_standing_lots().get(item["id"]):
+        eligible = {s["id"] for s in item["sources"] if s["type"] == "vendor" and s.get("locations") and not s.get("maxCount")}
+        for npc, faction, units, rank, copper in quotes:
+            if npc not in eligible or npcs.get(str(npc), {}).get("reputationFaction") != faction:
+                continue
+            if (recorded_lots()[item["id"]].get(npc) != (item.get("vendorLotCopper"), units)
+                    or units != item.get("vendorPackSize", 1) or not 0 < copper < item["vendorLotCopper"]):
+                raise ValueError(f"Standing price conflicts with the verified base lot for {item['id']} at {npc}")
+            item.setdefault("vendorStandingLots", {}).setdefault(npc, {})[rank] = copper
     offer = OFFERS.get(item["id"])
     if offer:
         item["vendorRequirements"] = offer

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { currentStep, stepQuestIds, stepTravelDetail } from "../core/guide";
+import { catalogQuestMatches } from "../core/questLookup";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
 import { FarmStanding } from "./FarmStanding";
 import { Badge, SearchInput } from "./ui";
@@ -54,7 +55,7 @@ function revealStep(entry: HTMLDivElement | null) {
 
 export function GuideStepList({
   guide,
-  questById,
+  dataset,
   progress,
   profile,
   onToggle,
@@ -62,7 +63,7 @@ export function GuideStepList({
   compact = false,
 }: {
   guide: Guide;
-  questById: Dataset["questById"];
+  dataset: Dataset;
   progress: GuideProgress;
   profile: CharacterProfile | null;
   onToggle: (stepId: string, done: boolean) => void;
@@ -89,9 +90,9 @@ export function GuideStepList({
     const terms = [step.title, stepTravelDetail(step), step.zoneName, step.npcName, step.questName];
     for (const ref of step.objectiveRefs ?? []) terms.push(ref.name);
     for (const reward of step.questRewards ?? []) terms.push(reward.name);
-    for (const id of ids) terms.push(questById.get(id)?.name);
+    for (const id of ids) terms.push(dataset.questById.get(id)?.name);
     return { step, ids, text: terms.join(" ").toLowerCase() };
-  }), [guide.steps, questById]);
+  }), [guide.steps, dataset]);
 
   const steps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -100,9 +101,12 @@ export function GuideStepList({
       if (filter === "quests" && !ids.size) return false;
       if (filter === "travel" && step.kind !== "travel" && step.kind !== "fly" && step.kind !== "transport" && step.kind !== "hearth") return false;
       if (filter === "extras" && !["dungeon", "profession", "train", "reputation", "note"].includes(step.kind)) return false;
-      return !q || (questId !== undefined && ids.has(questId)) || text.includes(q);
+      return questId !== undefined ? ids.has(questId) : !q || text.includes(q);
     }).map(entry => entry.step);
   }, [entries, filter, query]);
+
+  const catalog = useMemo(() => !steps.length && (filter === "all" || filter === "quests")
+    ? catalogQuestMatches(dataset, guide, query) : [], [dataset, guide, query, steps.length, filter]);
 
   let lastZone = 0;
   return (
@@ -186,7 +190,17 @@ export function GuideStepList({
             </div>
           );
         })}
-        {steps.length === 0 && <p className="muted small empty-inline">No steps match this filter.</p>}
+        {catalog.length > 0 ? (
+          <section className="catalog-matches" aria-label="Quest catalog matches">
+            <h3>Outside this guide</h3>
+            {catalog.map(({ quest, reason }) => (
+              <div key={quest.id}>
+                <strong>{quest.name} <small>#{quest.id}</small></strong>
+                <p>{reason}</p>
+              </div>
+            ))}
+          </section>
+        ) : steps.length === 0 && <p className="muted small empty-inline">No steps match this filter.</p>}
       </div>
     </div>
   );

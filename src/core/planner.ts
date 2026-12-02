@@ -56,7 +56,7 @@ import type {
   StepKind,
   ZoneSummary,
 } from "./types";
-import { filterExclusiveGoals, formatMoney, standingFor, standingLabel, standingPoints } from "./guide";
+import { filterExclusiveGoals, formatMoney, reputationStanding, standingFor, standingLabel, standingPoints } from "./guide";
 import { applyPlanningOverrides } from "./planningOverrides";
 import { normalizeProfessions } from "./professions";
 import { carriedQuestId, isCarriedQuestPickup, missingQuestItems, openingBagItems, missingTurnInMaterials, wornQuestMaterials, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
@@ -71,11 +71,11 @@ import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes, LEARN_FLIGHT_MINUTES, transitFare } from "./flightRoutes";
 import { sameMapPosition } from "./mapWalks";
-import { sourcesBeforeAuction } from "./auctionStandings";
+import { sourcesBeforeAuction, supportedAuctionPoints } from "./auctionStandings";
 import { combineAuctionTrips } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
-import { canAcquireItem, canBuyQuestItem, vendorPurchaseCopper, vendorPurchaseUnits, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
+import { canAcquireItem, canBuyQuestItem, vendorPurchaseCopper, vendorPurchaseStanding, vendorPurchaseUnits, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
 import { prerequisiteOrders } from "./reputationPrerequisites";
 import { orderReputationQuests, type ReputationQuestStop } from "./reputationOrder";
 
@@ -625,7 +625,7 @@ function preservesEarlyRewards(candidate: Guide, incumbent: Guide, dataset: Data
 function preferFarmRoute(candidate: Guide, incumbent: Guide, acceptTimeSaving = false): boolean {
   const next = scoreRoute(candidate);
   const current = scoreRoute(incumbent);
-  const goals = incumbent.summary.reputations;
+  const progress = compareReputationProgress(next, current);
   const required = incumbent.preferences.mandatoryDungeons ?? [];
   if (required.length) {
     const covered = new Set(candidate.steps.filter(step => step.kind === "dungeon").map(step => step.dungeonId));
@@ -633,9 +633,7 @@ function preferFarmRoute(candidate: Guide, incumbent: Guide, acceptTimeSaving = 
       required.includes(step.dungeonId) && !covered.has(step.dungeonId))) return false;
   }
   return next.reached && next.missingMandatory <= current.missingMandatory &&
-    goals.every(g => next.reputationDeficits[g.factionId] <= current.reputationDeficits[g.factionId]) &&
-    (goals.some(g => next.reputationDeficits[g.factionId] < current.reputationDeficits[g.factionId]) ||
-      (acceptTimeSaving && next.minutes < current.minutes - 1e-8));
+    (progress === 1 || (progress === 0 && acceptTimeSaving && next.minutes < current.minutes - 1e-8));
 }
 
 /** A second replay is useful only for selected rewards that can expire or
@@ -967,7 +965,6 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
     partialSteps: state.steps,
   });
 
-  summarizePayouts(state, summary);
   const guide: Guide = {
     format: "questrelay",
     version: 1,
@@ -1009,10 +1006,12 @@ export interface RouteScore {
   manualTransfers?: number;
   /** Remaining points for each selected standing, capped at zero once reached. */
   reputationDeficits: Record<number, number>;
+  /** Shortfalls larger than the projected deficit if auction purchases are unavailable. */
+  auctionDeficits?: Record<number, number>;
 }
 
 export function scoreRoute(guide: Guide, mandatoryDungeons = guide.preferences.mandatoryDungeons ?? []): RouteScore {
-  return routeScore(guide.summary, guide.steps, mandatoryDungeons);
+  return routeScore(guide.summary, guide.steps, mandatoryDungeons, guide.character);
 }
 
 export function missingRequiredDungeons(steps: GuideStep[], required: number[]): number[] {
@@ -1021,7 +1020,21 @@ export function missingRequiredDungeons(steps: GuideStep[], required: number[]):
   return required.filter(id => !run.has(id));
 }
 
-function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons: number[] = []): RouteScore {
+function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons: number[] = [], character?: CharacterProfile): RouteScore {
+  const deficits: Record<number, number> = {};
+  let auctionDeficits: Record<number, number> | undefined;
+  const goals = summary.reputations ?? [];
+  const legacy = goals.some(g => g.auctionIndependentFloor == null) ? sourcesBeforeAuction(steps) : undefined;
+  for (const goal of goals) {
+    const id = goal.factionId;
+    deficits[id] = Math.max(0, goal.targetPoints - goal.earned);
+    const opening = character?.reputations?.find(r => r.id === id)?.value ?? goal.startingPoints;
+    // A legacy mixed ledger can hide losses, even for a standing met at sync.
+    const floor = supportedAuctionPoints(goal, opening, legacy) ?? (legacy ? CLASSIC_RANK_START[0] : undefined);
+    if (floor == null) continue;
+    const shortfall = Math.max(0, goal.targetPoints - floor);
+    if (shortfall > deficits[id]) (auctionDeficits ??= {})[id] = shortfall;
+  }
   return {
     reached: summary.reachedLevel >= summary.targetLevel,
     minutes: summary.estimatedMinutes,
@@ -1031,7 +1044,8 @@ function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons
     steps: summary.stepCount,
     missingMandatory: missingRequiredDungeons(steps, mandatoryDungeons).length,
     manualTransfers: steps.filter(s => s.manualTransfer).length,
-    reputationDeficits: Object.fromEntries((summary.reputations ?? []).map(r => [r.factionId, Math.max(0, r.targetPoints - r.earned)])),
+    reputationDeficits: deficits,
+    ...(auctionDeficits && { auctionDeficits }),
   };
 }
 
@@ -1041,22 +1055,32 @@ export function compareRouteScores(candidate: RouteScore, best: RouteScore): num
   if (candidate.reached !== best.reached) return candidate.reached ? 1 : -1;
   if (candidate.missingMandatory !== best.missingMandatory) return best.missingMandatory - candidate.missingMandatory;
   if (!candidate.reached && candidate.level !== best.level) return candidate.level - best.level;
+  const progress = compareReputationProgress(candidate, best);
+  if (progress !== 0) return progress;
+  if (!candidate.reached && candidate.totalXp !== best.totalXp) return candidate.totalXp - best.totalXp;
+  if ((candidate.manualTransfers ?? 0) !== (best.manualTransfers ?? 0)) return (best.manualTransfers ?? 0) - (candidate.manualTransfers ?? 0);
+  if (Math.abs(candidate.minutes - best.minutes) > 1e-8) return best.minutes - candidate.minutes;
+  return candidate.quests - best.quests;
+}
+
+/** Both projected and independently supported progress must be non-regressive for each goal. */
+function compareReputationProgress(candidate: RouteScore, best: RouteScore): number | null {
   let progress = 0;
   const factions = Object.keys(best.reputationDeficits);
   if (factions.length !== Object.keys(candidate.reputationDeficits).length) return null;
   for (const key of factions) {
     const id = Number(key);
     if (!Object.hasOwn(candidate.reputationDeficits, id)) return null;
-    const diff = Math.sign(best.reputationDeficits[id] - candidate.reputationDeficits[id]);
-    if (!diff) continue;
-    if (progress && diff !== progress) return null;
-    progress = diff;
+    const planned = Math.sign(best.reputationDeficits[id] - candidate.reputationDeficits[id]);
+    const supported = Math.sign((best.auctionDeficits?.[id] ?? best.reputationDeficits[id]) -
+      (candidate.auctionDeficits?.[id] ?? candidate.reputationDeficits[id]));
+    for (const direction of [planned, supported]) {
+      if (!direction) continue;
+      if (progress && direction !== progress) return null;
+      progress = direction;
+    }
   }
-  if (progress) return progress;
-  if (!candidate.reached && candidate.totalXp !== best.totalXp) return candidate.totalXp - best.totalXp;
-  if ((candidate.manualTransfers ?? 0) !== (best.manualTransfers ?? 0)) return (best.manualTransfers ?? 0) - (candidate.manualTransfers ?? 0);
-  if (Math.abs(candidate.minutes - best.minutes) > 1e-8) return best.minutes - candidate.minutes;
-  return candidate.quests - best.quests;
+  return progress;
 }
 
 export function betterRoute(candidate: RouteScore, best: RouteScore): boolean {
@@ -1338,7 +1362,11 @@ function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | 
   }
   if (full.vendorCopper != null) {
     state.moneyCopper = Math.max(0, state.moneyCopper - full.vendorCopper);
-    full.detail = [full.detail, `Budget ${formatMoney(full.vendorCopper)} before vendor discounts`].filter(Boolean).join(" · ");
+    const faction = full.npcId != null ? state.dataset.npcs[full.npcId]?.reputationFaction : undefined;
+    const pricing = full.vendorStanding != null && faction != null
+      ? `${reputationStanding(full.vendorStanding).label} with ${state.dataset.factionById.get(faction)?.name ?? `Faction ${faction}`}`
+      : "base price before vendor discounts";
+    full.detail = [full.detail, `Budget ${formatMoney(full.vendorCopper)} (${pricing})`].filter(Boolean).join(" · ");
   }
   state.steps.push(full);
   if (step.objectiveIndex != null && step.questId) {
@@ -1631,7 +1659,9 @@ function polishRoute(state: PlannerState): void {
       && !state.index.hasQuestKillAwards(quest)
       && !quest.unavailableWhileActive && !quest.unavailableSpells && !quest.requiredSpell && !(quest.rewardSpell && state.index.gateSpells.has(quest.rewardSpell))
       && !state.index.dungeonFor(quest)
-      && steps.slice(first, last + 1).every((s) => !s.group && s.zone === step.zone && s.level === step.level);
+      && steps.slice(first, last + 1).every((s) => !s.group && s.zone === step.zone && s.level === step.level &&
+        // Moving a purchase past another hand-in can change the buyer's standing.
+        !(s.shoppingItem && s.npcId && state.dataset.items[s.shoppingItem.id]?.vendorStandingLots?.[s.npcId]));
     const end = steps[last];
     if (!complete || !located(step) || !located(end)) {
       optimize();
@@ -2302,7 +2332,7 @@ const AUCTION_PURCHASE_MINUTES = 0.5;
 
 interface ObjectiveDestination {
   location: Location | null;
-  purchase?: { kind: "auction" | "vendor"; name: string; maxCount?: number; copper?: number; unverifiedPrice?: boolean };
+  purchase?: { kind: "auction" | "vendor"; name: string; maxCount?: number; copper?: number; standing?: number; unverifiedPrice?: boolean };
   workMinutes?: number;
   xp?: number;
 }
@@ -2828,12 +2858,13 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
     if (point.source === "vendor" && point.sourceId != null) {
       if (!fitsBagAddition(state.dataset, state.character, state.bagItems, objective.target, vendorPurchaseUnits(item, objective.amount))) continue;
       if (!canBuyQuestItem(item, objective.amount, state.character.reputations, state.reputation, state.merchantsFavor) || !canSpeakToNpc(state, point.sourceId)) continue;
-      const copper = vendorPurchaseCopper(item, objective.amount, point.sourceId);
+      const standing = vendorPurchaseStanding(item, point.sourceId, state.dataset.npcs[point.sourceId]?.reputationFaction, state.character, state.reputation);
+      const copper = vendorPurchaseCopper(item, objective.amount, point.sourceId, standing);
       const unverifiedPrice = !!item?.vendorCopperSellers && copper == null;
       if (state.character.moneyCopper != null && (unverifiedPrice || (copper != null && copper > suppliesBudget))) continue;
       const name = state.dataset.npcs[point.sourceId]?.name ?? "the vendor";
       const maxCount = item?.sources.find(source => source.type === "vendor" && source.id === point.sourceId)?.maxCount;
-      consider(point, AUCTION_PURCHASE_MINUTES, { kind: "vendor", name, maxCount, copper, unverifiedPrice });
+      consider(point, AUCTION_PURCHASE_MINUTES, { kind: "vendor", name, maxCount, copper, standing, unverifiedPrice });
     } else {
       if (MARKET_CRAFTS.has(objective.target) && !hasLootEvidence(point)) continue;
       consider(point, sourceWorkMinutes(state, questLevel, objective.amount, point, objective.target));
@@ -3302,6 +3333,10 @@ function withReputationPrerequisites(state: PlannerState, quest: Quest, finish: 
   }, state.inLog);
   for (const order of orders) {
     throwIfAborted(state);
+    // Only the first prerequisite sees the current purse, standing and inventory.
+    // Later quests can become affordable or eligible as this order is played.
+    const first = order[0];
+    if (isOutdoorReputationQuest(state, first) && !availableReputationQuest(state, first)) continue;
     const trial = forkPlannerState(state);
     if (!order.every(parent => playReputationPrerequisite(trial, parent)) || !finish(trial)) continue;
     const steps = trial.steps.slice(state.steps.length);
@@ -3595,7 +3630,7 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
       zone: location.zone, x: location.x, y: location.y, questId: quest.id, questName: quest.name,
       shoppingItem: { id: item.id, quantity, bagTarget }, xp: xp || undefined,
       ...(purchase?.kind === "auction" && { auctionPurchase: true }),
-      ...(purchase?.kind === "vendor" ? { npcId: location.sourceId, npcName: purchase.name, vendorCopper: purchase.copper } : {}),
+      ...(purchase?.kind === "vendor" ? { npcId: location.sourceId, npcName: purchase.name, vendorCopper: purchase.copper, vendorStanding: purchase.standing } : {}),
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
     });
     addXp(state, xp ?? 0, "mobs");
@@ -3671,6 +3706,26 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
     }
     const times = turnIn(trial, count, true);
     if (!times) continue;
+    if (onlyId == null && trial.steps.slice(state.steps.length).some(step => step.auctionPurchase)) {
+      // Two writs can grant the same standing. Use the material already in
+      // the bags if its actual delivery preserves every selected standing.
+      let supplied: PlannerState | undefined;
+      for (const { record: other } of candidates) {
+        if (other === record || !other.requiredItems.length ||
+            !other.requiredItems.every(item => (state.bagItems.get(item.id) ?? 0) >= item.amount)) continue;
+        const option = forkPlannerState(state);
+        if (!addReputationDelivery(option, faction, name, target, expiringOnly, other.id, r => r === other) ||
+            option.steps.slice(state.steps.length).some(step => step.auctionPurchase)) continue;
+        if ((option.reputation.get(faction) ?? 0) < Math.min(target, trial.reputation.get(faction) ?? 0)) continue;
+        if ([...state.repTargets].some(([id, standing]) => (option.reputation.get(id) ?? 0) <
+            Math.min(standingPoints(standing), trial.reputation.get(id) ?? 0))) continue;
+        if (!supplied || option.minutes < supplied.minutes) supplied = option;
+      }
+      if (supplied) {
+        Object.assign(state, supplied);
+        return true;
+      }
+    }
     Object.assign(state, trial);
 
     const alreadyThere = library && state.steps.at(-1)?.dungeonId === library.id && state.steps.at(-1)?.npcId === record.end?.id;
@@ -5757,7 +5812,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       shoppingItem,
       ...(purchase?.kind === "auction" && { auctionPurchase: true }),
       ...(ridingFee != null ? { ridingFee } : {}),
-      ...(purchase?.copper != null ? { vendorCopper: purchase.copper } : {}),
+      ...(purchase?.copper != null ? { vendorCopper: purchase.copper, vendorStanding: purchase.standing } : {}),
       objectiveRefs: (objective.containerContents ?? [objective]).map(o => ({ questId: quest.id, index: o.i, name: objective.componentOf ?? o.name ?? undefined })),
       optional: isProfessionQuest(quest),
     });
@@ -6804,7 +6859,7 @@ function summarize(state: PlannerState): GuideSummary {
     entry.levelMin = Math.min(entry.levelMin, step.level ?? entry.levelMin);
     entry.levelMax = Math.max(entry.levelMax, step.level ?? entry.levelMax);
   }
-  return {
+  const summary: GuideSummary = {
     startLevel: state.character.level,
     targetLevel: state.prefs.targetLevel,
     reachedLevel: state.level,
@@ -6832,6 +6887,8 @@ function summarize(state: PlannerState): GuideSummary {
       };
     }),
   };
+  summarizePayouts(state, summary);
+  return summary;
 }
 
 function defaultName(dataset: Dataset, character: CharacterProfile, target: number): string {

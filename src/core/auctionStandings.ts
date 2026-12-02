@@ -35,17 +35,21 @@ function goalStatus(goal: ReputationResult, guide: Guide, early: ReadonlySet<str
   const opening = guide.character.reputations?.find(r => r.id === goal.factionId)?.value ?? goal.startingPoints;
   const metAtStart = opening != null && opening >= goal.targetPoints;
   if (!early) return metAtStart ? "Met at start" : "Reached";
+  const floor = supportedAuctionPoints(goal, opening, early);
+  if (floor != null) return floor >= goal.targetPoints ? (metAtStart ? "Met at start" : "Before auctions") : "Projected";
+  return "Projected";
+}
+
+export function supportedAuctionPoints(goal: ReputationResult, opening: number | undefined, early: ReadonlySet<string> | undefined) {
   let floor = goal.auctionIndependentFloor;
-  if (floor == null && opening != null && goal.sources?.every(s => /^(quest|delivery)\/\d+$/.test(s.key)) &&
+  if (floor == null && early && opening != null && goal.sources?.every(s => /^(quest|delivery)\/\d+$/.test(s.key)) &&
       Math.abs(opening + goal.sources.reduce((n, s) => n + s.points, 0) - goal.earned) < 0.00001) {
     // Older saves have net totals only. Ordinary quest rewards have a fixed
     // sign. A net farm or kill amount can hide losses, so leave it unassigned.
     floor = opening + goal.sources.reduce((n, s) => n + (early.has(s.key) ? s.points : Math.min(0, s.points)), 0);
   }
-  if (floor != null) return floor >= goal.targetPoints ? (metAtStart ? "Met at start" : "Before auctions") : "Projected";
-  // With no payout ledger, the original snapshot still proves an opening
-  // standing. This label makes no claim about when unrecorded gains occurred.
-  return metAtStart && !goal.sources ? "Met at start" : "Projected";
+  // With no payout ledger, the original snapshot still proves an opening standing.
+  return floor ?? (early && !goal.sources ? opening : undefined);
 }
 
 export function auctionStandingOutlook(guide: Guide | null | undefined) {

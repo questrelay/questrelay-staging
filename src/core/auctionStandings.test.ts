@@ -3,7 +3,7 @@ import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { auctionStandingOutlook } from "./auctionStandings";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
-import { planRoute } from "./planner";
+import { planRoute, scoreRoute } from "./planner";
 import type { Dataset, Guide } from "./types";
 
 let world: Dataset;
@@ -40,6 +40,7 @@ it.each([[1, 7796, 72, 47, 2586, 94221], [6, 7825, 81, 76, 2587, 94227]])(
     for (const old of [false, true]) {
       const guide = old ? { ...route, summary: { ...route.summary, reputations: route.summary.reputations.map(r =>
         ({ ...r, auctionIndependentFloor: undefined })) } } : route;
+      expect(scoreRoute(guide).auctionDeficits).toEqual({ [supplier]: 75 });
       const outlook = auctionStandingOutlook(guide);
       expect(outlook.statuses.get(already)).toBe("Met at start");
       expect(outlook.statuses.get(city)).toBe("Before auctions");
@@ -54,6 +55,12 @@ it("keeps repeated and unplaced rewards conservative and respects subsequent los
   const goal = guide.summary.reputations.find(r => r.factionId === 72)!;
   const one: Guide = { ...guide, summary: { ...guide.summary, reputations: [{ ...goal, auctionIndependentFloor: undefined }] } };
   const status = (g: Guide) => auctionStandingOutlook(g).statuses.get(72);
+  // The old aggregate kill ledger cannot rule out losses around the auction.
+  const ambiguous: Guide = { ...one, character: { ...one.character, reputations: [] }, summary: { ...one.summary,
+    reputations: [{ ...goal, startingPoints: 3000, auctionIndependentFloor: undefined,
+      sources: [{ key: "kill/1", name: "Unplaced kills", points: 0 }] }] } };
+  expect(status(ambiguous)).toBe("Projected");
+  expect(scoreRoute(ambiguous).auctionDeficits?.[72]).toBeGreaterThan(0);
   expect(status({ ...one, steps: [...one.steps, { ...reward, id: "later-delivery" }] })).toBe("Projected");
   expect(status({ ...one, summary: { ...one.summary, reputations: [{ ...goal, auctionIndependentFloor: undefined,
     sources: [{ key: "kill/1", name: "Unplaced kill", points: 50 }] }] } })).toBe("Projected");

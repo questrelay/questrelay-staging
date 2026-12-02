@@ -90,7 +90,10 @@ the original giant spawn once when estimating how many can be farmed.
 Selected vendor prices pair the Forever client's full lot price and quantity with a
 regular merchant quote for the same NPC and item. The observations come from
 Efficient Games' EG Link datasets under CC BY 4.0. Quest Relay filters these
-records and checks the reference merchant's stock and offer conditions.
+records and checks the reference merchant's stock and offer conditions. Where a
+character has a known standing, the planner can use the ordinary price recorded
+for that merchant, item, lot and rank. Unsampled ranks use the base lot.
+[Standing price observations](scripts/forever-vendor-standing-prices.csv) ·
 [Merchant recordings](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf) ·
 [Recording format](https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/DATASETS.md#vendors) ·
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

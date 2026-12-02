@@ -252,7 +252,7 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
               <summary>{totals.knownCosts ? `Known route costs · ${formatMoney(totals.knownCosts)}` : "Prices to confirm"}</summary>
               <dl>
                 {totals.flights > 0 && <><dt>Flight base fares</dt><dd>{formatMoney(totals.flights)}</dd></>}
-                {totals.vendors > 0 && <><dt>Vendor base prices</dt><dd>{formatMoney(totals.vendors)}</dd></>}
+                {totals.vendors > 0 && <><dt>Vendor purchases</dt><dd>{formatMoney(totals.vendors)}</dd></>}
                 {totals.training > 0 && <><dt>Riding training</dt><dd>{formatMoney(totals.training)}</dd></>}
                 {totals.fees > 0 && <><dt>Quest hand-in fees</dt><dd>{formatMoney(totals.fees)}</dd></>}
                 {totals.unpricedFlights > 0 && <><dt>Unpriced flight bookings</dt><dd>{totals.unpricedFlights}</dd></>}

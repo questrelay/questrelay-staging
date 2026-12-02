@@ -1,5 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
+import { decodeGuide, encodeGuide } from "./addon";
 import { vendorPurchaseCopper } from "./combat";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
@@ -13,14 +14,18 @@ beforeAll(async () => {
 });
 
 async function purchase(questId: number, race: number, npcId: number, moneyCopper: number | undefined, bags: Record<number, number>,
-  professions: CharacterProfile["professions"] = []) {
+  professions: CharacterProfile["professions"] = [], reputations: CharacterProfile["reputations"] = []) {
   const quest = world.questById.get(questId)!;
   const level = Math.max(quest.level, 10);
   const data = { ...world, quests: [quest], questById: new Map([[questId, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
   const { zone, x, y } = world.npcs[npcId].locations![0];
-  const character = { ...emptyCharacter(race, 1, level), zone, x, y, moneyCopper, bagItems: bags, professions,
+  const character = { ...emptyCharacter(race, 1, level), zone, x, y, moneyCopper, bagItems: bags, professions, reputations,
     questLog: [{ questId, title: quest.name }], questsDone: quest.preAny };
-  return (await planRoute(data, { character, preferences: { ...defaultPreferences(level + 1), professions: professions.map(p => p.id) } })).steps;
+  const guide = await planRoute(data, { character, preferences: { ...defaultPreferences(level + 1), professions: professions.map(p => p.id) } });
+  const exported = decodeGuide(encodeGuide(guide)).steps;
+  for (const step of guide.steps.filter(s => s.vendorCopper != null))
+    expect(exported.find(s => s.id === step.id)?.detail).toContain(step.detail!);
+  return guide.steps;
 }
 
 it("charges Barkeep Dobbins's recorded 6s75c when buying rum for Dry Times", async () => {
@@ -79,4 +84,53 @@ it("budgets whole lots from a witnessed vendor and never quotes other payment ty
   expect(vendorPurchaseCopper(world.items[3371], 6, 999999)).toBeUndefined();
   expect(world.items[270887].vendorLotCopper).toBeUndefined();
   expect(world.items[13724].vendorLotCopper).toBeUndefined();
+});
+
+const rank = (id: number, value: number) => [{ id, name: String(id), standing: value >= 21000 ? 7 : 6,
+  value, min: value >= 21000 ? 21000 : 9000, max: value >= 21000 ? 42000 : 21000 }];
+
+it("budgets Joseph Moore's witnessed Honored Undercity thread for The Chill of Death", async () => {
+  const held = { 2876: 5 };
+  const steps = await purchase(375, 5, 4589, 9, held, [], rank(68, 9000));
+  expect(steps.find(s => s.shoppingItem?.id === 2320)).toMatchObject({
+    npcId: 4589, vendorCopper: 9, vendorStanding: 6, detail: expect.stringContaining("Honored with Undercity"),
+  });
+  expect(steps.at(-1)?.kind).toBe("turnin");
+  expect((await purchase(375, 5, 4589, 8, held, [], rank(68, 9000))).some(s => s.vendorCopper === 9)).toBe(false);
+  expect((await purchase(375, 5, 4589, 10, held, [], rank(76, 21000))).find(s => s.npcId === 4589)?.vendorCopper).toBe(10);
+  expect((await purchase(375, 5, 4589, 10, held, [], rank(68, 21000))).find(s => s.npcId === 4589)?.vendorCopper).toBe(10);
+});
+
+it("charges four Honored Stormwind lots of Alterac Swiss for Clamlette Surprise", async () => {
+  const held = { 12207: 12, 7974: 10, 8932: 4 };
+  const cooking = [{ id: 185, name: "Cooking", skill: 225, max: 225 }];
+  const steps = await purchase(6610, 1, 295, 14400, held, cooking, rank(72, 20999));
+  expect(steps.find(s => s.shoppingItem?.id === 8932)).toMatchObject({
+    npcId: 295, vendorCopper: 14400, vendorStanding: 6,
+    shoppingItem: { quantity: 20 }, detail: expect.stringContaining("Honored with Stormwind"),
+  });
+  expect(steps.at(-1)?.kind).toBe("turnin");
+  const rum = (await purchase(116, 1, 465, 675, { 1262: 1, 1941: 1, 1942: 1 }, [], rank(72, 9000)))
+    .find(s => s.shoppingItem?.id === 1939);
+  expect(rum).toMatchObject({ npcId: 465, vendorCopper: 675 });
+  expect(rum?.vendorStanding).toBeUndefined();
+});
+
+it("uses the standing reached before the purchase when another quest crosses Honored", async () => {
+  const receipt = world.questById.get(447)!;
+  const request = world.questById.get(375)!;
+  const quests = [receipt, request];
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const contact = receipt.end!.locations[0];
+  const character = { ...emptyCharacter(5, 1, 11), zone: contact.zone, x: contact.x, y: contact.y, moneyCopper: 9,
+    reputations: [{ id: 68, name: "Undercity", standing: 5, value: 8910, min: 3000, max: 9000 }],
+    questLog: [{ questId: receipt.id, title: receipt.name, readyForTurnIn: true }, { questId: request.id, title: request.name }],
+    bagItems: { 2876: 5, ...Object.fromEntries(receipt.objectives.filter(o => o.type === "item").map(o => [o.target!, o.amount])) } };
+  const guide = await planRoute(data, { character, preferences: defaultPreferences(12) });
+  const handIn = guide.steps.findIndex(s => s.kind === "turnin" && s.questId === receipt.id);
+  const purchase = guide.steps.findIndex(s => s.shoppingItem?.id === 2320);
+  expect(handIn).toBeGreaterThanOrEqual(0);
+  expect(purchase).toBeGreaterThan(handIn);
+  expect(guide.steps[purchase]).toMatchObject({ vendorCopper: 9, vendorStanding: 6, detail: expect.stringContaining("Honored with Undercity") });
+  expect(guide.steps.at(-1)).toMatchObject({ questId: request.id, kind: "turnin" });
 });

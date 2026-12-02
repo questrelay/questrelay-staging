@@ -77,6 +77,18 @@ def matching_build(records, item, lot, copper):
     return max(builds, default=None)
 
 
+def standing_quotes(records, item, lot, copper):
+    if not matching_build(records, item, lot, copper):
+        return
+    # These are client standing indices. "bartered" is a separate payment
+    # context even when its numbers happen to match an ordinary shop window.
+    for rank in (6, 7, 8):
+        observations = [(build, row["costs"][str(rank)]) for build, row in records if str(rank) in row.get("costs", {})]
+        prices = {price for _, price in observations}
+        if len(prices) == 1 and next(iter(prices)) < copper:
+            yield rank, prices.pop(), max(build for build, _ in observations)
+
+
 def build_rows(packets, catalog, records, sellers):
     items = json.loads(catalog.read_bytes())
     wanted = {(s["id"], int(item)) for item, row in items.items() for s in row["sources"]
@@ -107,7 +119,7 @@ def build_rows(packets, catalog, records, sellers):
             continue
         build = matching_build(observed, item, stack, copper)
         if build:
-            yield item, npc, copper, stack, build
+            yield (item, npc, copper, stack, build), list(standing_quotes(observed, item, stack, copper))
 
 
 def main():
@@ -118,6 +130,8 @@ def main():
     parser.add_argument("--vmangos", type=Path, required=True)
     parser.add_argument("--catalog", type=Path, default=ROOT / "public/data/forever/items.json")
     parser.add_argument("--out", type=Path, default=PRICES)
+    parser.add_argument("--npcs", type=Path, default=ROOT / "public/data/forever/npcs.json")
+    parser.add_argument("--standings-out", type=Path, default=PRICES.with_name("forever-vendor-standing-prices.csv"))
     args = parser.parse_args()
     with sqlite3.connect(args.vmangos.resolve().as_uri() + "?mode=ro", uri=True) as connection:
         sellers = ordinary_sellers(connection)
@@ -127,8 +141,16 @@ def main():
     with args.out.open("w", encoding="utf-8", newline="") as target:
         writer = csv.writer(target, lineterminator="\n")
         writer.writerow(["item", "npc", "lot_copper", "lot_units", "build"])
-        writer.writerows(rows)
-    print(f"{len(rows)} vendor offers across {len({r[0] for r in rows})} items")
+        writer.writerows(base for base, _ in rows)
+    npcs = json.loads(args.npcs.read_bytes())
+    with args.standings_out.open("w", encoding="utf-8", newline="") as target:
+        writer = csv.writer(target, lineterminator="\n")
+        writer.writerow(["item", "npc", "faction", "lot_units", "standing", "lot_copper", "build"])
+        for (item, npc, _, stack, _), quotes in rows:
+            faction = npcs.get(str(npc), {}).get("reputationFaction")
+            if faction:
+                writer.writerows((item, npc, faction, stack, rank, price, build) for rank, price, build in quotes)
+    print(f"{len(rows)} vendor offers across {len({base[0] for base, _ in rows})} items")
 
 
 if __name__ == "__main__":

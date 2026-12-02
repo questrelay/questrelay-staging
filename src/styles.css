@@ -461,6 +461,11 @@ code {
 .empty-state h3 { font-size: 20px; }
 .empty-state p { max-width: 460px; }
 .empty-inline { padding: 16px; }
+.catalog-matches { padding: 12px; }
+.catalog-matches h3 { margin: 0 0 10px; }
+.catalog-matches div + div { margin-top: 12px; }
+.catalog-matches small { color: var(--text-soft); font-weight: 400; }
+.catalog-matches p { margin: 4px 0 0; color: var(--text-soft); }
 .empty.small { padding: 20px; color: var(--muted); font-size: 13px; }
 
 .loading-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }

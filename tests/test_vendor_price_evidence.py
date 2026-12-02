@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from recorded_vendor_prices import item_rows, matching_build, ordinary_sellers
+from recorded_vendor_prices import item_rows, matching_build, ordinary_sellers, standing_quotes
 
 
 class OrdinaryVendorEvidence(unittest.TestCase):
@@ -21,6 +21,17 @@ class OrdinaryVendorEvidence(unittest.TestCase):
             self.assertIsNone(matching_build([first, (latest[0], {**regular, **fields})], 3371, 5, 20))
         for recorded in [{"costs": {"6": 18}}, {"bartered": {"2": {"4": 20}}}]:
             self.assertIsNone(matching_build([(latest[0], {"itemId": 3371, "stack": 5, **recorded})], 3371, 5, 20))
+
+    def test_exact_ordinary_rank_requires_consistent_price_and_verified_lot(self):
+        def window(build, prices, **extra):
+            return build, {"itemId": 3371, "stack": 5, "costs": prices, **extra}
+        first, last = "1.60.1.70938", "1.60.1.71139"
+        captures = [window(first, {"5": 20, "6": 18, "7": 17}),
+                    window(last, {"6": 18, "7": 18}, bartered={"8": 15})]
+        self.assertEqual(list(standing_quotes(captures, 3371, 5, 20)), [(6, 18, last)])
+        self.assertEqual(list(standing_quotes(captures, 3371, 1, 20)), [])
+        self.assertEqual(list(standing_quotes([window(last, {"6": 18})], 3371, 5, 20)), [])
+        self.assertEqual(list(standing_quotes(captures + [window(last, {"6": 18}, costItems=[1])], 3371, 5, 20)), [])
 
     def test_only_current_unconditional_free_merchant_rows_are_eligible(self):
         with sqlite3.connect(":memory:") as db:

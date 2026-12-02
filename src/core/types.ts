@@ -497,6 +497,8 @@ export interface ItemRecord {
   vendorLotCopper?: number;
   /** Merchant IDs whose ordinary payment method and full base price were corroborated. */
   vendorCopperSellers?: number[];
+  /** Exact ordinary lot prices by merchant ID and client standing index. */
+  vendorStandingLots?: Record<number, Record<number, number>>;
   vendorRequirements?: { faction: number; points: number; merchantsFavor?: number };
   /** This item is restricted to specific object templates or individual chest placements. */
   objectLootScope?: "source" | "spawn";
@@ -861,7 +863,9 @@ export interface GuideStep {
   auctionPurchase?: true;
   /** Copper paid at the trainer for an Apprentice Riding objective. */
   ridingFee?: number;
-  /** Undiscounted copper reserved for this vendor purchase. */
+  /** The observed ordinary rank used for this purchase, when discounted. */
+  vendorStanding?: number;
+  /** Copper reserved for the entire purchase at the selected merchant. */
   vendorCopper?: number;
   optional?: boolean;
   done?: boolean;

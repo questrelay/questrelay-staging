@@ -1,5 +1,6 @@
 import { grayMobLevel, raceInfo, raceMaskIncludes, zoneDistance } from "./data";
 import { ENGINEERING_SUMMONS } from "./foreverData";
+import { CLASSIC_RANK_START } from "./reputationSources";
 import { canGather } from "./professions";
 import { sharedCampAt } from "./lootTiming";
 import type { CharacterProfile, Dataset, Dungeon, ItemRecord, ItemSource, Location, ProfessionState, Quest, QuestObjective, ReputationState } from "./types";
@@ -11,9 +12,21 @@ export function vendorPurchaseUnits(item: ItemRecord | undefined, needed: number
   return Math.ceil(needed / pack) * pack;
 }
 
-export function vendorPurchaseCopper(item: ItemRecord | undefined, needed: number, npc?: number): number | undefined {
+/** Only a known character standing can be advanced to an observed merchant price. */
+export function vendorPurchaseStanding(item: ItemRecord | undefined, npc: number, faction: number | undefined,
+  profile: CharacterProfile, standings: ReadonlyMap<number, number>): number | undefined {
+  const quotes = item?.vendorStandingLots?.[npc];
+  if (!quotes || faction == null || !profile.reputations?.some(r => r.id === faction)) return;
+  const points = standings.get(faction);
+  if (points == null) return;
+  const rank = CLASSIC_RANK_START.filter(start => points >= start).length;
+  return quotes[rank] != null ? rank : undefined;
+}
+
+export function vendorPurchaseCopper(item: ItemRecord | undefined, needed: number, npc?: number, standing?: number): number | undefined {
   if (item?.vendorLotCopper == null || (item.vendorCopperSellers && (npc == null || !item.vendorCopperSellers.includes(npc)))) return undefined;
-  return Math.ceil(needed / (item.vendorPackSize ?? 1)) * item.vendorLotCopper;
+  const lotCopper = npc != null && standing != null ? item.vendorStandingLots?.[npc]?.[standing] : undefined;
+  return Math.ceil(needed / (item.vendorPackSize ?? 1)) * (lotCopper ?? item.vendorLotCopper);
 }
 
 export function canBuyQuestItem(item: ItemRecord | undefined, count: number, reputations?: readonly ReputationState[],

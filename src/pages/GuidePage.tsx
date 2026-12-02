@@ -243,7 +243,7 @@ export function GuidePage({ id }: { id: string }) {
                   }} icon={<Trash2 size={14} />} aria-label="Delete guide" />
                 </div>
               </div>
-              <GuideStepList guide={guide} questById={dataset.questById} progress={progress} profile={profile} onToggle={toggle} onSelect={focus} />
+              <GuideStepList guide={guide} dataset={dataset} progress={progress} profile={profile} onToggle={toggle} onSelect={focus} />
             </Card>
             <div className="guide-map-pane">
               <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={current?.id} profile={profile} title="Route map" defaultMode="zone" fill />

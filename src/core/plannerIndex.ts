@@ -1,3 +1,4 @@
+import { questOfferRelations } from "./questOfferRelations";
 import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
 import { canDoUnmappedInstanceObjective, canPickChestLock, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
 import { canShopForQuestItem } from "./foreverData";
@@ -185,9 +186,9 @@ export class PlannerQuestIndex {
   private readonly byFaction = new Map<number, Quest[]>();
   private readonly killSources = new Map<number, Dataset["mobReputation"]>();
   private readonly campsByFaction = new Map<number, ReputationCamp[]>();
-  readonly exclusiveWith = new Map<number, Set<number>>();
-  readonly heldConflicts = new Map<number, Set<number>>();
-  readonly introductions = new Map<number, Set<number>>();
+  readonly exclusiveWith: Map<number, Set<number>>;
+  readonly heldConflicts: Map<number, Set<number>>;
+  readonly introductions: Map<number, Set<number>>;
   readonly starterReplacements = new Map<number, Quest[]>();
   private readonly eligible: Quest[];
   readonly eligibleQuestIds: ReadonlySet<number>;
@@ -200,6 +201,10 @@ export class PlannerQuestIndex {
 
   constructor(private readonly dataset: Dataset, private readonly request: PlanRequest) {
     const { character, preferences } = request;
+    const relations = questOfferRelations(dataset);
+    this.exclusiveWith = relations.exclusiveWith;
+    this.heldConflicts = relations.heldConflicts;
+    this.introductions = relations.introductions;
     this.uncertainHistory = new Set(character.ambiguousCompletedQuestIds);
     const records = new Map(dataset.repeatables.map(record => [record.id, record]));
     for (const quest of dataset.quests) {
@@ -286,34 +291,9 @@ export class PlannerQuestIndex {
         else this.pickupsByZone.set(zone, [quest]);
       }
     }
-    const block = (index: Map<number, Set<number>>, id: number, other: number) => {
-      const peers = index.get(id);
-      if (peers) peers.add(other);
-      else index.set(id, new Set([other]));
-    };
     for (const quest of dataset.quests) {
       if (quest.requiredSpell) this.gateSpells.add(Math.abs(quest.requiredSpell));
       for (const spell of quest.unavailableSpells ?? []) this.gateSpells.add(spell);
-      // A breadcrumb can be turned in before taking its destination. Taking
-      // the destination first closes the breadcrumb, and both cannot be held.
-      for (const lead of quest.breadcrumb) {
-        block(this.introductions, quest.id, lead);
-        block(this.exclusiveWith, lead, quest.id);
-        block(this.heldConflicts, lead, quest.id);
-        block(this.heldConflicts, quest.id, lead);
-      }
-      if (quest.unavailableAfter) block(this.introductions, quest.unavailableAfter, quest.id);
-      const during = quest.pickupWhileActive ?? quest.activeParent;
-      if (during && quest.reputationRewards.some(r => r.amount > 0)) block(this.introductions, during, quest.id);
-      for (const other of quest.exclusive) {
-        if (other === quest.id || other === quest.activeParent || dataset.questById.get(other)?.activeParent === quest.id ||
-          other === quest.replacesStarterFor) continue;
-        block(this.exclusiveWith, quest.id, other);
-        block(this.heldConflicts, quest.id, other);
-        block(this.heldConflicts, other, quest.id);
-        if (other !== quest.unavailableAfter && !dataset.questById.get(other)?.breadcrumb.includes(quest.id))
-          block(this.exclusiveWith, other, quest.id);
-      }
       const region = regionOf(quest.zone);
       if (region === null) continue;
       const list = this.byRegion.get(region);

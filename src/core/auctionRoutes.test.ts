@@ -2,7 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
-import { planRoute } from "./planner";
+import { compareRouteScores, planRoute, scoreRoute } from "./planner";
 import { auctionShoppingList } from "./shoppingTrips";
 import type { Dataset, GuideStep } from "./types";
 
@@ -84,4 +84,36 @@ it("reads saved auction steps, groups the quantities, and ignores looted or vend
   expect(auctionShoppingList([legacy])).toEqual([{ name: "Frost Oil", quantity: 2 }]);
   expect(auctionShoppingList([step("Buy Golden Rod at the auction house"), step("Another locale", 2, true),
     step("Collect Golden Rod"), step("Buy Golden Rod from a vendor")])).toEqual([{ id: 11128, quantity: 3 }]);
+});
+
+it.each([[1, 2586], [6, 2587]])("keeps a supported writ ahead of a faster unpriced alternative for race %i", async (race, faction) => {
+  const choices = [94227, 94221], bags = { 264021: 1, 264027: 1, 11128: 1 };
+  const knifeReceipt = await route([94227], race, faction, 100, bags);
+  // The single-writ control and mixed guide use the same opening standing.
+  const quests = choices.map(id => world.questById.get(id)!);
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), children: new Map(),
+    repeatables: choices.map(id => world.repeatables.find(r => r.id === id)!), mobReputation: [], dungeons: [] };
+  const result = await planRoute(data, { character: knifeReceipt.character, preferences: knifeReceipt.preferences });
+  expect(result.summary.reputations[0].earned).toBe(3000);
+  expect(result.steps.some(s => s.questId === 94221 && s.deliveryCount === 1)).toBe(true);
+  expect(auctionShoppingList(result.steps)).toEqual([]);
+  expect(knifeReceipt.summary.estimatedMinutes).toBeLessThan(result.summary.estimatedMinutes);
+  expect(compareRouteScores(scoreRoute(result), scoreRoute(knifeReceipt))).toBeGreaterThan(0);
+  expect(compareRouteScores(scoreRoute(knifeReceipt), scoreRoute(result))).toBeLessThan(0);
+  const onlyMarket = await planRoute(data, { character: { ...knifeReceipt.character, bagItems: { 264027: 1 } }, preferences: knifeReceipt.preferences });
+  expect(onlyMarket.summary.reputations[0].reached).toBe(true);
+  expect(auctionShoppingList(onlyMarket.steps)).toEqual([{ id: 3848, quantity: 1 }]);
+});
+
+it("keeps supported partial progress and treats a loss exchanged between selected goals as incomparable", async () => {
+  const market = await route([94221], 1, 2586, 100, { 264021: 1 });
+  const base = scoreRoute(market);
+  expect(base.auctionDeficits).toEqual({ 2586: 75 });
+  // When neither route has confirmed supplies, an auction option may still improve a partial route.
+  const partial = { ...base, reputationDeficits: { 2586: 75 }, auctionDeficits: undefined };
+  expect(compareRouteScores(base, partial)).toBeGreaterThan(0);
+  const a = { ...base, reputationDeficits: { 2586: 0, 47: 0 }, auctionDeficits: { 2586: 75, 47: 0 } };
+  const b = { ...a, minutes: a.minutes - 10, auctionDeficits: { 2586: 0, 47: 50 } };
+  expect(compareRouteScores(a, b)).toBeNull();
+  expect(compareRouteScores(b, a)).toBeNull();
 });

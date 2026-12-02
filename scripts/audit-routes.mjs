@@ -13,6 +13,7 @@ try {
   const { loadDataset, hasClass, hasRace, defaultDungeons } = await server.ssrLoadModule("/src/core/data.ts");
   const { planRoute, inspectQuestCandidate } = await server.ssrLoadModule("/src/core/planner.ts");
   const { carriedQuestId, completedQuestHistory } = await server.ssrLoadModule("/src/core/questInventory.ts");
+  const { vendorPurchaseCopper, vendorPurchaseStanding } = await server.ssrLoadModule("/src/core/combat.ts");
   const { startingReputation } = await server.ssrLoadModule("/src/core/reputationSources.ts");
   const { APPRENTICE_RIDING, openingSpells, ridingReward } = await server.ssrLoadModule("/src/core/riding.ts");
   const { defaultPreferences, emptyCharacter, formatMoney } = await server.ssrLoadModule("/src/core/guide.ts");
@@ -143,6 +144,20 @@ try {
       const addonStep = exported[i];
       if (card.kind === "fly" && card.fareCopper != null && !addonStep.detail?.includes(
         card.fareCopper === 0 ? "Free flight" : `Base fare ${formatMoney(card.fareCopper)}`)) report("addon export lost the flight fare");
+      if (card.vendorCopper != null) {
+        const purchase = card.shoppingItem;
+        const item = purchase && world.items[purchase.id];
+        const faction = world.npcs[card.npcId]?.reputationFaction;
+        if (!purchase?.quantity || vendorPurchaseCopper(item, purchase.quantity, card.npcId, card.vendorStanding) !== card.vendorCopper)
+          report("vendor purchase does not match the merchant's recorded lot price");
+        if (card.vendorStanding != null && (!item?.vendorStandingLots?.[card.npcId]?.[card.vendorStanding] ||
+            !character.reputations?.some(r => r.id === faction)))
+          report("discount lacks an observed merchant price or known character reputation");
+        if (standing && !uncertainAwards.has(faction) && card.vendorStanding !== vendorPurchaseStanding(item, card.npcId, faction, character, standing))
+          report("vendor price uses a different rank than the player has at this step");
+        if (!addonStep.detail?.includes(`Budget ${formatMoney(card.vendorCopper)}`))
+          report("addon export lost the vendor purchase amount");
+      }
       if (character.moneyCopper != null) {
         copper -= (card.vendorCopper ?? 0) + (card.fareCopper ?? 0) + Number(card.auctionPurchase === true);
         if (copper < 0) report("bookings, purchases or training exceeded the purse at this step");
@@ -262,7 +277,7 @@ try {
         if (riding) spells.add(riding).add(APPRENTICE_RIDING);
         for (const r of record?.rewards ?? q.reputationRewards) {
           if (inline) uncertainAwards.add(r.faction);
-          else if (standing) standing.set(r.faction, Math.max(-42000, Math.min(42999, (standing.get(r.faction) ?? 0) + r.amount)));
+          else if (standing && (!r.races || hasRace({ races: r.races }, race))) standing.set(r.faction, Math.max(-42000, Math.min(42999, (standing.get(r.faction) ?? 0) + r.amount)));
         }
         completed.add(q.id);
       }

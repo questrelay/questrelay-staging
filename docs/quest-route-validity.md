@@ -43,6 +43,8 @@ Tallow offers *The Hammer May Fall* until the player accepts Drum Fel’s first 
 
 During sync and regeneration, a partial addon export can omit earlier turn-ins. Quest Relay carries forward confirmed completions for the same character when the catalog verifies that the quest permanently closes an introduction. This includes the first *Call to Arms*. An earlier acceptance alone leaves the player free to abandon the quest and return to Tallow.
 
+If the guide omits the quest, search for *The Hammer May Fall* or `#676` in the Steps tab. When the saved starting profile contains *Call to Arms*, the search names the quest that blocked Tallow’s offer.
+
 All three stages share the title *Call to Arms*. If an older export lists that title as completed, every possible stage establishes that the character turned in the first Witherbark hunt. If both earlier turn-ins are known, an active *Call to Arms* belongs to the third stage. When the quest log returns a translated title, a fresh addon export checks the same entry for its numeric quest ID.
 
 The original addon sometimes copied a quest ID from a later guide step with the same title. If an original-format export pairs the last *Call to Arms* ID with all three Witherbark objectives from the first stage, the planner keeps the stage unresolved. Abandoning the first hunt then leaves Tallow's offer available.

@@ -229,6 +229,25 @@ it("keeps both selected faction goals when a lane offers a reputation trade", as
   expect(await run.result).toMatchObject({ guide: winner, score: better });
 });
 
+it("keeps each independently supported goal when comparing workers before decoding their full guides", async () => {
+  const run = search(2);
+  const [lead] = SimulatedWorker.pool;
+  const conditional = { ...score, minutes: 21, reputationDeficits: { 76: 0, 81: 0, 2587: 0 }, auctionDeficits: { 81: 50, 2587: 75 } };
+  lead.send({ ...initial, score: conditional });
+  await vi.advanceTimersByTimeAsync(0);
+  const other = SimulatedWorker.pool[1];
+  const supported = { ...conditional, minutes: 27, auctionDeficits: { 2587: 75 } };
+  const winner = { ...guide, id: "thunder-bluff-before-auction" };
+  other.send({ type: "candidate", score: supported });
+  expect(other.sendPayload(winner)).toHaveBeenCalledOnce();
+  lead.send({ type: "candidate", score: { ...conditional, minutes: 20 } });
+  expect(lead.sendPayload(guide)).not.toHaveBeenCalled();
+  lead.send({ type: "candidate", score: { ...conditional, auctionDeficits: { 81: 50 } } });
+  expect(lead.sendPayload(guide)).not.toHaveBeenCalled();
+  run.finish();
+  expect(await run.result).toMatchObject({ guide: winner, score: supported });
+});
+
 it("replaces an expired incumbent with a lower scoring guide and skips outdated payloads", async () => {
   const run = search(2, false, 3);
   const [lead] = SimulatedWorker.pool;

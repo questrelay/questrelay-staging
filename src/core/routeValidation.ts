@@ -129,7 +129,11 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
     }
     if (s.vendorCopper != null) {
       const purchase = s.shoppingItem;
-      if (!purchase?.quantity || s.vendorCopper !== vendorPurchaseCopper(world.items[purchase.id], purchase.quantity, s.npcId))
+      const item = purchase && world.items[purchase.id];
+      if (s.vendorStanding != null && (!s.npcId || item?.vendorStandingLots?.[s.npcId]?.[s.vendorStanding] == null ||
+          !player.reputations?.some(r => r.id === world.npcs[s.npcId!]?.reputationFaction)))
+        return problem("vendor standing has no matching merchant quote or observed reputation");
+      if (!purchase?.quantity || s.vendorCopper !== vendorPurchaseCopper(item, purchase.quantity, s.npcId, s.vendorStanding))
         return problem("invalid vendor purchase price");
       if (player.moneyCopper != null && s.vendorCopper > copper) return problem("vendor purchase exceeds available money");
       copper = Math.max(0, copper - s.vendorCopper);

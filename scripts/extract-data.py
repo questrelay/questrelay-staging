@@ -2709,7 +2709,7 @@ def main() -> None:
                reviewed.ENTITIES.get(f"item/{iid}", {}).get("auctionRestricted") else {}),
             "sources": exported_sources,
         }
-        reviewed_vendor_offers.apply_item(item_out[str(iid)])
+        reviewed_vendor_offers.apply_item(item_out[str(iid)], npc_out)
 
     reviewed_local_loot.add_recorded_quest_camps(quests, npc_out)
     meta["counts"].update(npcs=len(npc_out), objects=len(object_out))

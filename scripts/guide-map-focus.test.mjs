@@ -58,6 +58,28 @@ async function openGuide(context) {
   return page;
 }
 
+test("an exact quest search explains a closed Hammerfall pickup from the guide's starting log", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const saved = { ...guide, character: { ...guide.character, source: "addon",
+    questLog: [{ questId: 677, title: "Call to Arms" }] },
+    steps: [{ ...guide.steps[0], title: "Collect 676 supplies" }] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const search = page.getByPlaceholder("Find a step or quest…");
+  for (const query of ["The Hammer May Fall", "676", "#676"]) {
+    await search.fill(query);
+    const result = page.getByRole("region", { name: "Quest catalog matches" });
+    await result.waitFor({ timeout: 3000 });
+    assert.match(await result.innerText(), /The Hammer May Fall/);
+    assert.match(await result.innerText(), /Call to Arms \(#677\) was already in the quest log/i);
+    assert.equal(await page.getByRole("button", { name: "Collect 676 supplies", exact: true }).count(), 0);
+  }
+  await page.getByRole("button", { name: "Travel", exact: true }).click();
+  assert.equal(await page.getByRole("region", { name: "Quest catalog matches" }).count(), 0);
+});
+
 test("quest search finds shared objectives and the dungeon run that earns the quest reward", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

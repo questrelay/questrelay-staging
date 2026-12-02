@@ -4,6 +4,7 @@ import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
 import { decodeGuide, encodeGuide } from "./addon";
+import { catalogQuestMatches } from "./questLookup";
 import type { CharacterProfile, Dataset } from "./types";
 
 let world: Dataset;
@@ -12,6 +13,18 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try { world = await loadDataset(); }
   finally { vi.unstubAllGlobals(); }
+});
+
+it("explains Hammerfall against the starting snapshot, keeping active, permanent and uncertain closures distinct", () => {
+  const lookup = (patch: Partial<CharacterProfile>, query = "#676") => catalogQuestMatches(world,
+    { character: { ...emptyCharacter(6, 1, 46), ...patch }, preferences: defaultPreferences(60) }, query);
+  const active = { questLog: [{ questId: 677, title: "Call to Arms" }] };
+  expect(lookup(active)[0].reason).toMatch(/Call to Arms \(#677\) was already in the quest log/);
+  expect(lookup({ questsDone: [679] })[0].reason).toMatch(/Turning in Call to Arms \(#677\) closed/);
+  expect(lookup({ ambiguousCompletedQuestIds: [677] })[0].reason).toMatch(/uncertain/);
+  expect(lookup({ questsDone: [676] }, "#677")[0].reason).not.toMatch(/closed|blocks/);
+  expect(lookup({ race: 1 }, "The Hammer May Fall")[0].reason).toMatch(/selected race/);
+  expect(lookup({}, "not a quest")).toEqual([]);
 });
 
 it("protects Tallow's introduction at Drum Fel or an earlier Hammerfall stop in a newly generated guide", async () => {
