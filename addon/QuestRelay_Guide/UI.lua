@@ -1298,6 +1298,16 @@ function QuestRelay:NpcMarkerIndex()
       -- while the quest is actually there to hand in.
       if questTurnedIn(questId) then
         wanted = false
+        if lootSource then
+          -- The same creature can supply two quests at this stop. One
+          -- turn-in leaves its marker useful while the other still needs loot.
+          for _, row in ipairs(self:StepObjectives(step)) do
+            if row.quest.id ~= questId and not row.objective.done then
+              wanted = true
+              break
+            end
+          end
+        end
       elseif kind == "accept" and questInLog(questId) then
         wanted = false
       elseif kind == "turnin" and not questInLog(questId) then

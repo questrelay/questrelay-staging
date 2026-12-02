@@ -88,6 +88,24 @@ do
     step = {id=detail,kind="collect",npc=674,npcName="Venture Co. Strip Miner",detail=detail}
     assert(not QuestRelay:NpcMarkerKind("target"), "only an explicit single-creature loot source gets this marker")
   end
+  -- The combined Dizzy's Eye/Snuff stop survives handing in Keep An Eye Out first.
+  local oldCompleted = C_QuestLog.IsQuestFlaggedCompleted
+  C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 576 end
+  quests[2] = {questID=587, title="Up to Snuff"}
+  live[587] = {{text="Snuff", numFulfilled=7, numRequired=15}}
+  step = {id="shared-raider", kind="collect", npc=1561, npcName="Bloodsail Raider",
+    title="Collect Dizzy's Eye ×1 and Snuff ×15", quest=576, questName="Keep An Eye Out",
+    detail="For Keep An Eye Out and Up to Snuff · Loot from Bloodsail Raider",
+    objectives={{quest=576,index=1,name="Dizzy's Eye"}, {quest=587,index=1,name="Snuff"}}}
+  guid = "Creature-0-1-2-3-1561-ABC"
+  assert(QuestRelay:NpcMarkerKind("target") == "collect", "keep the shared loot source marked while Snuff is still needed")
+  guid = "Creature-0-1-2-3-1562-ABC"
+  assert(not QuestRelay:NpcMarkerKind("target"), "changing target must not transfer the shared farm's marker")
+  guid = "Creature-0-1-2-3-1561-DEF"
+  live[587][1].numFulfilled = 15
+  QuestRelay:InvalidateNpcMarkers()
+  assert(not QuestRelay:NpcMarkerKind("target"), "stop highlighting the mob once the remaining loot has actual credit")
+  quests[2], live[587], C_QuestLog.IsQuestFlaggedCompleted = nil, nil, oldCompleted
   UnitGUID, UnitName, strsplit = savedGuid, savedName, savedSplit
   step = fly
   QuestRelay:InvalidateNpcMarkers()
