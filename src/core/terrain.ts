@@ -5,6 +5,14 @@ import { floorKey, TerrainSearch } from "./terrainSearch";
 import type { Floor } from "./terrainSearch";
 
 interface WorldPoint { map: number; north: number; west: number }
+interface TerrainEndpoint {
+  zone: number;
+  x: number;
+  y: number;
+  z?: number;
+  world: WorldPoint;
+  floor?: Floor;
+}
 interface Barriers {
   islands: Map<number, Set<number>>;
   mesa?: { map: number; ground: number; top: number };
@@ -39,6 +47,7 @@ const pierDoor = [
 export class TerrainRouter {
   private index: TerrainIndex;
   private search: TerrainSearch;
+  private readonly endpoints = new WeakMap<Location, TerrainEndpoint>();
   private snaps = new BoundedCache<string | number, Floor | null>(32768);
   private nearAreas = new BoundedCache<number, number[]>(4096);
   private barriers?: Barriers;
@@ -130,11 +139,24 @@ export class TerrainRouter {
     return true;
   }
 
+  private endpoint(point: Location) {
+    const { zone, x, y, z } = point;
+    const cached = this.endpoints.get(point);
+    // Route candidates reuse their waypoints. A moving character can also
+    // reuse a location object, so its position and floor must still match.
+    if (cached && cached.zone === zone && cached.x === x && cached.y === y && cached.z === z) return cached;
+    const world = terrainWorldPoint(this.zones.get(zone), point);
+    if (!world) return;
+    const endpoint = { zone, x, y, z, world, floor: this.snap(world, z) };
+    this.endpoints.set(point, endpoint);
+    return endpoint;
+  }
+
   private ends(from: Location, to: Location) {
-    const p = terrainWorldPoint(this.zones.get(from.zone), from), q = terrainWorldPoint(this.zones.get(to.zone), to);
-    if (!p || !q || p.map !== q.map) return;
-    const a = this.snap(p, from.z), b = this.snap(q, to.z);
-    if (a && b) return { a, b, p, q };
+    const start = this.endpoint(from), end = this.endpoint(to);
+    if (start?.floor && end?.floor && start.world.map === end.world.map) {
+      return { a: start.floor, b: end.floor, p: start.world, q: end.world };
+    }
   }
 
   /** Look for the surrounding land or swimmable surface. A missing interior

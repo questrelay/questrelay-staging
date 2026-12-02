@@ -162,3 +162,19 @@ it("preserves a one-way exit from a small recorded ledge beside a large walkable
   expect(terrain.distance(at(32, 0), at(31, 0))).toBe(Infinity);
   expect(terrain.distance(at(32, 0), at(31))).toBeUndefined();
 });
+
+it("recomputes the floor and projection when a reused location moves", () => {
+  const { terrain, at } = ledge();
+  const road = at(32, 0), moving = { ...road };
+  expect(terrain.distance(road, moving)).toBe(0);
+  moving.z = 12;
+  expect(terrain.distance(road, moving)).toBe(Infinity);
+  Object.assign(moving, at(33));
+  expect(terrain.distance(road, moving)).toBeCloseTo(12.5);
+  moving.y = 0;
+  expect(terrain.distance(road, moving)).toBeUndefined();
+  Object.assign(moving, road, { zone: -1 });
+  expect(terrain.distance(road, moving)).toBeUndefined();
+  Object.assign(moving, road);
+  expect(terrain.distance(road, moving)).toBe(0);
+});
