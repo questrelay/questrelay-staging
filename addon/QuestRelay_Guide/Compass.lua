@@ -170,6 +170,19 @@ local function stepCoordinates(step)
   end
 end
 
+local function relativeBearing(dn, dw)
+  local bearing = math.atan2(dw, dn) -- counter-clockwise from north, west positive
+  local turn
+  if GetPlayerFacing then
+    local ok, facing = pcall(GetPlayerFacing)
+    if ok and type(facing) == "number" and not (issecretvalue and issecretvalue(facing)) then
+      turn = (bearing - facing) % (2 * math.pi)
+    end
+  end
+  local distance = math.sqrt(dn * dn + dw * dw)
+  return turn, distance, (-math.deg(bearing)) % 360
+end
+
 local function bearingToMapPoint(self, map, x, y)
   if not map or not x or not y then return nil end
   local pc, pn, pw = self:PlayerWorldPos()
@@ -178,11 +191,7 @@ local function bearingToMapPoint(self, map, x, y)
   if not tc or not tn or not tw then return nil end
   if tc ~= pc then return nil, nil, nil, "Other continent" end
   local dn, dw = tn - pn, tw - pw
-  local bearing = math.atan2(dw, dn) -- counter-clockwise from north, west positive
-  local facing = GetPlayerFacing and GetPlayerFacing()
-  local turn = facing and (bearing - facing) % (2 * math.pi)
-  local distance = math.sqrt(dn * dn + dw * dw)
-  return turn, distance, (-math.deg(bearing)) % 360
+  return relativeBearing(dn, dw)
 end
 
 -- Quest proximity and automation always measure the objective itself.
@@ -191,7 +200,7 @@ function QuestRelay:BearingTo(step)
   if not x then return nil end
   -- Some dungeon maps retain the outdoor entrance position. It cannot be used
   -- for either a compass bearing or automatic progress on an outdoor step.
-  if self.ZoneMaps and self.ZoneMaps[step.zone] and IsInInstance and IsInInstance() then
+  if IsInInstance and IsInInstance() and self:IsOutdoorNavigationStep(step) then
     return nil, nil, nil, "Inside instance"
   end
   return bearingToMapPoint(self, step.mapID or self:MapForZone(step.zoneName, step.zone), x, y)
@@ -267,9 +276,20 @@ local function placeBearing(self)
   if frame:GetHeight() ~= height then frame:SetHeight(height) end
 end
 
+local function needsOutdoorContact(self, step)
+  if not self:IsOutdoorNavigationStep(step) then return false end
+  if step.kind == "fly" or step.kind == "transport" then return true end
+  if step.kind ~= "accept" and step.kind ~= "turnin" then return false end
+  -- Indoor quest contacts can use the entrance as their outdoor approach pin.
+  if (step.detail or ""):match("^Inside ") then return false end
+  local quest = self.DungeonData and self.DungeonData.quests[step.quest]
+  local contact = quest and quest[step.kind == "accept" and "start" or "finish"]
+  return not (contact and contact.inside)
+end
+
 local function updateBearing(self, step)
   local point, index, points, status, phase
-  local turn, distance, bearing, reason
+  local turn, distance, bearing, reason, exitPortal
   if self:IsBagPickupStep(step) then
     status, reason = "Use item", "In your bags"
   elseif self.WalkingTarget then
@@ -277,11 +297,20 @@ local function updateBearing(self, step)
   end
   if point then
     turn, distance, bearing, reason = bearingToMapPoint(self, point.mapID, point.x, point.y)
+  elseif status == "Inside instance" and needsOutdoorContact(self, step)
+      and self.NearbyInstanceDoor and not (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) then
+    local id, _, dn, dw = self:NearbyInstanceDoor()
+    if id then
+      turn, distance, bearing = relativeBearing(dn, dw)
+      exitPortal = true
+    end
   elseif not status then
     turn, distance, bearing, reason = self:BearingTo(step)
   end
   self.CompassDistance:SetText(distance and self:FormatDistance(distance) or status or "Position unavailable")
-  if not distance then
+  if exitPortal then
+    self.CompassDirection:SetText("Exit portal")
+  elseif not distance then
     self.CompassDirection:SetText(reason or "")
   elseif point and phase == "rejoin" then
     self.CompassDirection:SetText("Rejoin route")
@@ -455,6 +484,12 @@ function QuestRelay:RefreshCompass()
   local frame = self.Compass
   if not frame then return end
   if not QuestRelayDB.settings.compass then
+    -- A waypoint placed via the command or by the previously visible compass
+    -- survives frame:Hide(). Retire its external marker at the zone transition.
+    if self.lastWaypoint and IsInInstance and IsInInstance()
+        and (self.lastTurn or self:IsOutdoorNavigationStep(self.lastWaypoint)) then
+      self:ClearNavigationWaypoint()
+    end
     frame:Hide()
     return
   end

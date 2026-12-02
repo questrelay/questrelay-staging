@@ -1,38 +1,59 @@
 import type { CharacterProfile, Dataset } from "./types";
 
-/** Remaining ordinary slots after modeled changes. The snapshot already counted
- * every other occupied slot. A specialty bag or unreadable item never supplies
- * a new ordinary slot. Existing split stacks can receive more of the same item. */
-export function fitsBagStock(data: Dataset, character: CharacterProfile, stock: ReadonlyMap<number, number>): boolean {
-  const initial = character.bagItems;
-  if (character.bagFreeSlots == null || !initial) return true;
-  let free = character.bagFreeSlots;
-  for (const [key, original] of Object.entries(initial)) {
-    const id = Number(key);
-    const count = stock.get(id) ?? 0;
-    const ordinary = data.meta.generalBagStacks?.[id];
-    if (!ordinary || count === original || !original) continue;
-    const size = character.bagStackSizes?.[id] ?? ordinary;
-    const minimum = Math.ceil(original / size);
-    const split = character.bagSplitStacks?.[id];
-    const stacks = split && split > minimum && split <= original ? split : minimum;
-    if (count > original) free -= Math.max(0, Math.ceil(count / size) - stacks);
-    // When some items remain, their exact distribution after consumption is unknown.
-    // Only credit slots that cannot possibly still contain one of those items.
-    else free += Math.max(0, stacks - count);
-  }
-  for (const [id, count] of stock) {
-    const size = data.meta.generalBagStacks?.[id];
-    if (!initial[id] && size) free -= Math.ceil(count / size);
-  }
-  return free >= 0;
-}
+/** Ordinary slots the route can use, measured once from the character snapshot.
+ * Each trial supplies its own current stock. Unrelated occupied slots and
+ * specialty bags never enter the available capacity. */
+export class BagSpace {
+  private readonly sizes: Record<number, number>;
+  private readonly opening = new Map<number, { count: number; size: number; stacks: number }>();
+  private readonly capacity: number;
 
-/** Test the full vendor lot or other addition against the current carried stock. */
-export function fitsBagAddition(data: Dataset, character: CharacterProfile, stock: ReadonlyMap<number, number>,
-  id: number, quantity: number): boolean {
-  if (character.bagFreeSlots == null || !character.bagItems || !data.meta.generalBagStacks?.[id]) return true;
-  const after = new Map(stock);
-  after.set(id, (after.get(id) ?? 0) + quantity);
-  return fitsBagStock(data, character, after);
+  constructor(data: Dataset, character: CharacterProfile) {
+    this.sizes = data.meta.generalBagStacks ?? {};
+    if (character.bagFreeSlots == null || !character.bagItems) {
+      this.capacity = Infinity;
+      return;
+    }
+    let capacity = character.bagFreeSlots;
+    for (const [key, count] of Object.entries(character.bagItems)) {
+      const id = Number(key);
+      const ordinary = this.sizes[id];
+      if (!ordinary || !count) continue;
+      const size = character.bagStackSizes?.[id] ?? ordinary;
+      const minimum = Math.ceil(count / size);
+      const split = character.bagSplitStacks?.[id];
+      const stacks = split && split > minimum && split <= count ? split : minimum;
+      this.opening.set(id, { count, size, stacks });
+      capacity += stacks;
+    }
+    this.capacity = capacity;
+  }
+
+  private occupied(id: number, count: number): number {
+    const original = this.opening.get(id);
+    if (original) {
+      // A consumed item might have come from any split stack. Credit a released
+      // slot only when fewer items remain than there were stacks.
+      if (count <= original.count) return Math.min(count, original.stacks);
+      return Math.max(original.stacks, Math.ceil(count / original.size));
+    }
+    const size = this.sizes[id];
+    return size ? Math.ceil(count / size) : 0;
+  }
+
+  fits(stock: ReadonlyMap<number, number>, extraSlots = 0): boolean {
+    if (this.capacity === Infinity) return true;
+    let free = this.capacity - extraSlots;
+    for (const [id, count] of stock) {
+      free -= this.occupied(id, count);
+      if (free < 0) return false;
+    }
+    return free >= 0;
+  }
+
+  fitsAddition(stock: ReadonlyMap<number, number>, id: number, quantity: number): boolean {
+    if (this.capacity === Infinity || !this.sizes[id]) return true;
+    const count = stock.get(id) ?? 0;
+    return this.fits(stock, this.occupied(id, count + quantity) - this.occupied(id, count));
+  }
 }

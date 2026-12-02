@@ -3,6 +3,8 @@
 Evidence and the retained exceptions are documented in docs/observed-quest-rewards.md.
 """
 
+import forever_city_quests
+
 # Quest: (faction, previous Classic amount or None, standard Forever amount).
 REWARDS = {
     890: ((470, 10, 50),),
@@ -36,3 +38,4 @@ def apply(quest, rewards):
             # Intersect the quest's Skyborne-only mask with the faction's client
             # race mask: High Order is Alliance, Windshapers is Horde.
             reward["races"] = 1 << (33 if faction == 2778 else 32)
+    forever_city_quests.apply(quest, rewards)

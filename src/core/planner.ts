@@ -1,4 +1,4 @@
-import { fitsBagAddition, fitsBagStock } from "./bagSpace";
+import { BagSpace } from "./bagSpace";
 import {
   bestObjectiveLocation,
   bestLocation,
@@ -132,6 +132,7 @@ interface PlannerState {
    * the final sequence can reserve all required purchases and hand-ins. */
   spentOnFlights: number;
   merchantsFavor: number;
+  bagSpace: BagSpace;
   bagItems: Map<number, number>;
   wornExchangeItems: ReadonlySet<number>;
   unidentifiedLogEntries: number;
@@ -744,6 +745,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     inLog,
     importedDeadlines, unmeasuredTimers,
     initialHearthReadyMinutes: Math.max(0, (character.hearthCooldownSeconds ?? 0) - snapshotAge) / 60,
+    bagSpace: new BagSpace(dataset, character),
     bagItems: openingStock,
     wornExchangeItems: new Set(character.equippedGear),
     merchantsFavor: character.merchantsFavor ?? 0,
@@ -2443,14 +2445,14 @@ function pickupBagStock(state: PlannerState, quest: Quest, level: number): Map<n
   const starter = held ?? quest.sourceItem;
   const wornStarter = held != null && !stock.has(held) && state.wornExchangeItems.has(held);
   if (starter && !stock.has(starter) && !wornStarter) {
-    if (!fitsBagAddition(state.dataset, state.character, stock, starter, 1)) return null;
+    if (!state.bagSpace.fitsAddition(stock, starter, 1)) return null;
     stock.set(starter, 1);
   }
   if (quest.itemOnAccept && !stock.has(quest.itemOnAccept) &&
-      !fitsBagAddition(state.dataset, state.character, stock, quest.itemOnAccept, 1)) return null;
+      !state.bagSpace.fitsAddition(stock, quest.itemOnAccept, 1)) return null;
   applyPickupItems(stock, quest, starter, state.index.itemCosts.get(quest.id));
   if (wornStarter && held != null) stock.delete(held);
-  return fitsBagStock(state.dataset, state.character, stock) ? stock : null;
+  return state.bagSpace.fits(stock) ? stock : null;
 }
 
 /** All pickups in a batch precede its deliveries. Reserve handouts and reusable
@@ -2460,9 +2462,9 @@ function reserveBagPickups(state: PlannerState, stock: Map<number, number>, ques
   if (!needsKit && (state.inLog.has(quest.id) || !quest.itemOnAccept && !quest.sourceItem && !quest.alternateStarterItems?.length)) return stock;
   const preview = { ...state, bagItems: stock };
   const after = pickupBagStock(preview, quest, state.level);
-  if (!after) return null;
-  if (needsKit) for (const id of quest.dungeonVendorKit!.items) after.set(id, Math.max(1, after.get(id) ?? 0));
-  return fitsBagStock(state.dataset, state.character, after) ? after : null;
+  if (!after || !needsKit) return after;
+  for (const id of quest.dungeonVendorKit!.items) after.set(id, Math.max(1, after.get(id) ?? 0));
+  return state.bagSpace.fits(after) ? after : null;
 }
 
 function canPickUpQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon): boolean {
@@ -2568,7 +2570,7 @@ function dungeonKitPurchase(state: PlannerState, quest: Quest) {
     const stock = pickupBagStock(state, quest, state.level);
     if (!stock) return null;
     for (const id of missing) stock.set(id, 1);
-    if (!fitsBagStock(state.dataset, state.character, stock)) return null;
+    if (!state.bagSpace.fits(stock)) return null;
   }
   const tools = missing.map(id => ({ id, copper: vendorPurchaseCopper(state.dataset.items[id], 1) ?? Infinity }));
   const cost = tools.reduce((sum, tool) => sum + tool.copper, 0);
@@ -2851,7 +2853,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
   // A loose drop can fit when a full vendor pack cannot. Both still require
   // space for the actual deliverable before the quest can be handed in.
   if ((canBuy || objective.locations.some(p => p.source === "vendor")) &&
-      !fitsBagAddition(state.dataset, state.character, state.bagItems, objective.target, objective.amount)) return best;
+      !state.bagSpace.fitsAddition(state.bagItems, objective.target, objective.amount)) return best;
   if (canBuy && (state.character.moneyCopper == null || suppliesBudget > 0)) {
     const auction = nearestAuctionHouse(state.dataset, state.character, from, state.prefs.excludedZones,
       point => journeyMinutes(state, from, point), state.reputation);
@@ -2860,7 +2862,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
   for (const point of objective.locations) {
     // workObjectives has already screened these sources for combat, access and stock.
     if (point.source === "vendor" && point.sourceId != null) {
-      if (!fitsBagAddition(state.dataset, state.character, state.bagItems, objective.target, vendorPurchaseUnits(item, objective.amount))) continue;
+      if (!state.bagSpace.fitsAddition(state.bagItems, objective.target, vendorPurchaseUnits(item, objective.amount))) continue;
       if (!canBuyQuestItem(item, objective.amount, state.character.reputations, state.reputation, state.merchantsFavor) || !canSpeakToNpc(state, point.sourceId)) continue;
       const standing = vendorPurchaseStanding(item, point.sourceId, state.dataset.npcs[point.sourceId]?.reputationFaction, state.character, state.reputation);
       const copper = vendorPurchaseCopper(item, objective.amount, point.sourceId, standing);
@@ -3996,6 +3998,14 @@ function addReputationGrind(state: PlannerState, faction: number, name: string, 
   for (const mob of state.index.forKillReputation(faction)) {
     if (mob.minLevel == null || mob.minLevel > state.level) continue;
     if (!canFightNpc(state.dataset, mob.creatureId, state.level, outdoorCombat(state), mob.minLevel)) continue;
+    // Reputation-controlled clans can be at peace with this character. A
+    // synced peace setting or friendly standing rules out an automatic farm.
+    const owner = state.dataset.npcs[mob.creatureId]?.reputationFaction;
+    if (owner && mob.awards.some(a => a.faction === owner && a.amount < 0)) {
+      const relation = state.character.reputations?.find(r => r.id === owner);
+      const points = state.reputation.get(owner) ?? 0;
+      if (points >= -3000 && !relation?.atWar && (relation || points >= 3000)) continue;
+    }
     const after = killStandings(mob, state.reputation, state.level, side);
     const gain = (after.get(faction) ?? before) - before;
     if (gain <= 0) continue;

@@ -9,6 +9,7 @@ time = os.time
 QuestRelay:InitDB()
 function QuestRelay:Print() end
 function QuestRelay:RefreshAll() end
+local nativeMapForZone = QuestRelay.MapForZone
 function QuestRelay:MapForZone() return 1 end
 local added = 0
 TomTom = { AddWaypoint = function(_, map, x, y, options)
@@ -147,4 +148,43 @@ local _, _, _, reason = QuestRelay:WalkingTarget(npc)
 assert(reason == "Inside instance" and not QuestRelay:SetWaypoint(npc) and not native, "an outdoor NPC still has a waypoint inside the dungeon")
 inside = false
 assert(QuestRelay:SetWaypoint(npc) and native, "leaving the instance restores the current objective's waypoint")
-print("Waypoint validity and clipboard round trips passed")
+-- With the compass hidden the player may still set Quest Relay's waypoint by
+-- command. At a portal, zone events call RefreshCompass without an OnUpdate.
+QuestRelay.Compass = {Hide=function() end}
+QuestRelayDB.settings.compass=false
+QuestRelay:RefreshCompass()
+assert(native, "a hidden compass must preserve an explicit outdoor waypoint")
+inside=true
+QuestRelay:RefreshCompass()
+assert(not native, "retire a hidden compass's outdoor waypoint when entering the dungeon")
+inside=false
+assert(QuestRelay:SetWaypoint(npc))
+local other=UiMapPoint.CreateFromCoordinates(1,.25,.75)
+native=other
+inside=true
+QuestRelay:RefreshCompass()
+assert(native==other, "preserve the replacement set by the player")
+inside=false
+local uid, removed={},nil
+TomTom = {AddWaypoint=function() return uid end, RemoveWaypoint=function(_,key) removed=key end}
+assert(QuestRelay:SetWaypoint(npc))
+inside=true
+QuestRelay:RefreshCompass()
+assert(removed==uid and native==other, "remove only Quest Relay's TomTom pin across the portal")
+-- QR1 also accepts a zone name without an area ID. Its native map can still
+-- resolve to Feralas while the player is inside and the API caches the exterior.
+TomTom=nil
+QuestRelay.MapForZone=nativeMapForZone
+QuestRelay.mapIndex={Feralas=QuestRelay.ZoneMaps[357]}
+assert(QuestRelay:ImportGuideString("QR1~Old route~1~60\ns1~turnin~~Feralas~76.18~43.83~4120~The Strength of Corruption~Turn in: The Strength of Corruption~To Talo Thornhoof"))
+local handin=QuestRelayDB.imported["Old route"].steps[1]
+assert(handin.zone==0 and handin.zoneName=="Feralas")
+assert(not QuestRelay:SetWaypoint(handin) and native==other, "name-only outdoor steps must respect the instance boundary")
+local _,_,_,why=QuestRelay:BearingTo(handin)
+assert(why=="Inside instance")
+inside=false
+assert(QuestRelay:SetWaypoint(handin) and native.uiMapID==QuestRelay.ZoneMaps[357], "the native outdoor waypoint must resume on exit")
+inside=true
+QuestRelay:RefreshCompass()
+assert(native==nil, "a hidden legacy waypoint must also be retired")
+print("Waypoint validity, portal cleanup and clipboard round trips passed")

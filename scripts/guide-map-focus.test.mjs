@@ -262,6 +262,22 @@ test("reward cards use the guide character's race and label conditional standing
   }
 });
 
+test("Old Fire-Eye shows whole-point ranges for allied shares and its exact Earthen Ring payout", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const saved = { ...guide, character: { ...guide.character, race: 5, class: 2, level: 26 },
+    steps: [{ ...guide.steps[0], kind: "turnin", questId: 95140, questName: "Old Fire-Eye", title: "Turn in: Old Fire-Eye" }] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const rows = page.getByRole("region", { name: "Selected quest rewards" }).locator(".quest-reward-stats small");
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.allTextContents(), [
+    "+56–57 Horde (if below Revered at hand-in)", "+168–169 Undercity", "+112–113 Orgrimmar",
+    "+56–57 Thunder Bluff", "+56–57 Darkspear Trolls", "+150 Earthen Ring",
+  ]);
+});
+
 test("shared quest rewards show each quest, its recorded payout, and guaranteed versus choice items", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

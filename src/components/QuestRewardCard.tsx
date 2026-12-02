@@ -4,6 +4,12 @@ import { formatMoney, formatStandingPoints, formatXp, stepQuestIds } from "../co
 import type { Dataset, GuideStep } from "../core/types";
 import { Badge } from "./ui";
 
+function reputationAmount(amount: number): string {
+  const low = Math.floor(amount).toLocaleString(), high = Math.ceil(amount).toLocaleString();
+  if (Number.isInteger(amount)) return amount > 0 ? `+${low}` : low;
+  return amount > 0 ? `+${low}–${high}` : `${low} to ${high}`;
+}
+
 export function QuestRewardCard({ dataset, step, race, level, xpLimit = Infinity }: { dataset: Dataset; step: GuideStep; race: number; level: number; xpLimit?: number }) {
   const [selected, setSelected] = useState<number>();
   const choices = [...stepQuestIds(step)].flatMap(id => {
@@ -56,8 +62,7 @@ export function QuestRewardCard({ dataset, step, race, level, xpLimit = Infinity
                   const faction = dataset.factionById.get(reward.faction)?.name ?? `Faction ${reward.faction}`;
                   return (
                     <small key={reward.faction} className={reward.amount < 0 ? "quest-reward-negative" : ""}>
-                      {reward.amount > 0 ? "+" : ""}
-                      {reward.amount.toLocaleString()} {faction}
+                      {reputationAmount(reward.amount)} {faction}
                       {reward.standingBelow != null && ` (if below ${formatStandingPoints(reward.standingBelow)} at hand-in)`}
                     </small>
                   );

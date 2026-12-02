@@ -1,6 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { parseProfile } from "./addon";
+import { decodeGuide, encodeGuide, parseProfile } from "./addon";
 import { loadDataset } from "./data";
 import { defaultPreferences } from "./guide";
 import { planRoute } from "./planner";
@@ -94,6 +94,9 @@ it("keeps a stacked Dire Maul landing on its measured floor while pricing the op
     const catalog = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), repeatables: [], mobReputation: [] };
     const guide = await planRoute(catalog, { character, preferences: { ...defaultPreferences(59), dungeons: [] } });
     expect(guide.steps[0]).toMatchObject({ kind: "turnin", questId: quest.id, walkFrom: landing });
+    expect(decodeGuide(encodeGuide(guide)).steps[0]).toMatchObject({
+      kind: "turnin", questId: 4120, npcId: 7776, zone: 357, x: 76.18, y: 43.83,
+    });
     const costs = terrain.mock.calls.filter(([from, to]) => from.zone === landing.zone && from.x === landing.x &&
       from.y === landing.y && to.zone === inn.zone && to.x === inn.x && to.y === inn.y);
     expect(costs.length).toBeGreaterThan(0);

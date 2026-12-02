@@ -675,13 +675,15 @@ end
 
 -- Test the short doorway between the exit trigger and the return teleport's
 -- landing in three dimensions. UnitPosition gives north, west, height, world.
-local function observedInstanceExit(self, area, zoneName)
-  if not area or not self.InstanceDoors or not UnitPosition or not GetBuildInfo then return end
-  local ok, id = pcall(function()
+function QuestRelay:NearbyInstanceDoor(area, zoneName)
+  if not self.InstanceDoors or not UnitPosition or not GetBuildInfo then return end
+  local ok, id, build, north, west = pcall(function()
     local n, w, z, world = UnitPosition("player")
+    if issecretvalue and (issecretvalue(n) or issecretvalue(w) or issecretvalue(z) or issecretvalue(world)) then return end
     local group = self.InstanceDoors[world]
-    if not group or group.area ~= area or not IsInInstance or IsInInstance() ~= true or not GetInstanceInfo then return end
+    if not group or (area and group.area ~= area) or not IsInInstance or IsInInstance() ~= true or not GetInstanceInfo then return end
     local name, kind, _, _, _, _, _, instance = GetInstanceInfo()
+    if not zoneName then zoneName = GetRealZoneText and GetRealZoneText() end
     if instance ~= world or kind ~= "party" or type(name) ~= "string" or name == "" or name ~= zoneName then return end
     local _, build = GetBuildInfo()
     if tonumber(build) ~= group.build or type(n) ~= "number" or type(w) ~= "number" or type(z) ~= "number" then return end
@@ -693,12 +695,12 @@ local function observedInstanceExit(self, area, zoneName)
       local t = math.max(0, math.min(1, (pn*dn + pw*dw + pz*dz) / (dn*dn + dw*dw + dz*dz)))
       if (pn-t*dn)^2 + (pw-t*dw)^2 + (pz-t*dz)^2 <= 3^2 then
         if found then return end
-        found = door.id
+        found = door
       end
     end
-    if found then return { trigger = found, build = group.build } end
+    if found then return found.id, group.build, found.trigger[1] - n, found.trigger[2] - w end
   end)
-  if ok then return id end
+  if ok then return id, build, north, west end
 end
 
 -- Effective Forever 71139 spells. The extra speed lasts until the form or
@@ -770,6 +772,8 @@ function QuestRelay:BuildProfile()
   local knownSpells, checkedSpells = self:KnownQuestSpells()
   local mountSpells, mountBuild = self:UsableMountSpells()
   local class = self:ClassID()
+  local door, doorBuild
+  if zone then door, doorBuild = self:NearbyInstanceDoor(zone, zoneName) end
   local travelOk, classTravel
   if x and y then travelOk, classTravel = pcall(classTravelSnapshot, class, level) end
   local profile = {
@@ -791,7 +795,7 @@ function QuestRelay:BuildProfile()
     onTaxi = onTaxi and true or nil,
     zone = zone,
     tramPlatform = tramPlatform(zone),
-    instanceExit = observedInstanceExit(self, zone, zoneName),
+    instanceExit = door and {trigger = door, build = doorBuild} or nil,
     x = x,
     y = y,
     questsDone = self:CompletedQuestIds(),

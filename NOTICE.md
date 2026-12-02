@@ -146,6 +146,19 @@ Relay matches six changes from the same turn-in to the game’s faction table.
 [Recording snapshot](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf) ·
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
+For seven Magram centaurs, recorded kills give 20 Gelkis reputation and cost
+100 Magram reputation. Six Deadwood and Winterfall furbolgs give 5 Timbermaw
+reputation. The amounts match the corresponding VMaNGOS 1.12 reward slots.
+The planner uses the Classic rank limits as estimates and uses identified
+Forever outdoor spawns to place the farms. Each repeated pull uses one
+Questie position matched to a single-species Classic spawn within 12 yards.
+Patrols, pooled positions and slots that can produce a different mob are
+excluded from the estimated population. The records contain no pre-kill
+standings that would establish live caps. [Magram recordings](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.70888/creatures.json) ·
+[Furbolg recordings](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71037/creatures.json) ·
+[Classic snapshot](https://github.com/vmangos/core/releases/tag/db_latest) ·
+[Creature list and verification script](scripts/recorded_clan_farms.py)
+
 Quest Relay also uses solo corpse loot recorded by EG Link to corroborate quest-item
 sources. The bundled observation list gives the item, NPC, confirmed drop count
 and applicable quest. A quest ID of zero denotes ordinary loot recorded outside

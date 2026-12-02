@@ -228,8 +228,9 @@ function QuestRelay:ActiveWalk(step, previewRadius)
     return nil, nil, nil, "In transit"
   end
   local hasWalk = state.rejoin or state.approach or state.arrival or state.previousArrival or state.boarded
-  local outdoorMap = self.ZoneMaps and self.ZoneMaps[step.zone]
-  if (hasWalk or outdoorMap) and IsInInstance and IsInInstance() then return nil, nil, nil, "Inside instance" end
+  if IsInInstance and IsInInstance() and (hasWalk or self:IsOutdoorNavigationStep(step)) then
+    return nil, nil, nil, "Inside instance"
+  end
   if not hasWalk then return end
   local pc, pn, pw = self:PlayerWorldPos()
   if not pc or not pn or not pw then return end

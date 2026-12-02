@@ -77,6 +77,7 @@ import forever_client_starters
 import reviewed_prerequisites
 import reviewed_class_actions
 import reviewed_combat_camps
+import recorded_clan_farms
 import negolash
 from forever_item_actions import apply_item_action
 
@@ -2342,7 +2343,7 @@ def main() -> None:
             for source_id, source in cartel_recipients.items() if source["ParentFactionID"] == 169
         }
         parents = {f["faction"]: f["parent"] for f in classic_catalog.get("faction_metadata", [])}
-        for record in classic_catalog.get("kill_records", []):
+        for record in recorded_clan_farms.with_recorded_farms(classic_catalog.get("kill_records", []), npcs, farm_points):
             creature_id = int(record.get("creature_id") or 0)
             if not creature_id:
                 continue
@@ -2355,6 +2356,8 @@ def main() -> None:
                 if amount:
                     faction = int(award["faction"])
                     rule = {"faction": faction, "amount": amount, "maxRank": award["max_standing_rank_inclusive"]}
+                    if record.get("recorded_amounts"):
+                        rule["source"] = "forever"
                     if (creature_id, faction) in FOREVER_KILL_REWARDS:
                         rule["amount"], rule["maxRank"] = FOREVER_KILL_REWARDS[creature_id, faction]
                         rule["source"] = "forever"
@@ -2392,7 +2395,7 @@ def main() -> None:
                     "locations": locations[:8],
                     "awards": awards,
                     "outdoor": outdoor,
-                    **({"spawnPoints": farm_points[creature_id]} if outdoor else {}),
+                    **({"spawnPoints": record.get("fixed_spawns", farm_points[creature_id])} if outdoor else {}),
                     **({"respawnSeconds": respawns[creature_id]} if outdoor and creature_id in respawns else {}),
                 }
             )

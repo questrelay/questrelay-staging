@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.62"
+QuestRelay.VERSION = "0.0.63"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1763,6 +1763,19 @@ function QuestRelay:MapForZone(zoneName, area)
   local map = area and self.ZoneMaps and self.ZoneMaps[area]
   if map and (not C_Map or not C_Map.GetMapInfo or C_Map.GetMapInfo(map)) then return map end
   return (zoneName and self:MapIndex()[zoneName]) or map
+end
+
+-- A name-only imported step can still resolve to a known outdoor map. An
+-- explicit instance floor keeps its own map identity.
+function QuestRelay:IsOutdoorNavigationStep(step)
+  if not self.ZoneMaps or not step then return false end
+  if self.ZoneMaps[step.zone] then return true end
+  local map = step.mapID
+  if not map and (not step.zone or step.zone == 0) then map = self:MapForZone(step.zoneName) end
+  if map then
+    for _, id in pairs(self.ZoneMaps) do if id == map then return true end end
+  end
+  return false
 end
 
 -- A map point (0-1) as continent-wide world coordinates: continent, north, west (yards).

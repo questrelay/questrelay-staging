@@ -523,4 +523,51 @@ QuestRelay:RefreshCompass()
 check(QuestRelay.CompassMain.fontFace == STANDARD_TEXT_FONT and QuestRelay.CompassMain.fontSize == 17,
   "an unavailable font still applies the chosen size using the locale font")
 GetLocale, STANDARD_TEXT_FONT, QuestRelayDB.settings = savedLocale, savedStandard, savedSettings
-print("Compass navigation, readable live objectives, sizing and scrolling passed")
+-- The normal #4120 turn-in is at Talo Thornhoof outdoors. Its map target must
+-- remain separate from the nearby, physically observed Dire Maul portal.
+dofile("addon/QuestRelay_Guide/DungeonData.lua")
+dofile("addon/QuestRelay_Guide/Walking.lua")
+dofile("addon/QuestRelay_Guide/Profile.lua")
+local handin = {kind="turnin", quest=4120, zone=357, zoneName="Feralas", x=76.18,y=43.83}
+local world, build, z, ghost = 429, "71139", -3.4647, false
+local n, w = -65.6559, 159.561
+function IsInInstance() return true, "party" end
+function GetInstanceInfo() return "Dire Maul","party",1,"",5,0,false,world end
+function GetRealZoneText() return "Dire Maul" end
+function GetBuildInfo() return "1.60.1",build end
+function UnitPosition() return n,w,z,429 end
+function UnitIsDeadOrGhost() return ghost end
+facing = 0
+QuestRelay:UpdateCompassBearing(handin)
+check(QuestRelay.CompassDistance.text == "10 yd" and QuestRelay.CompassDirection.text == "Exit portal"
+  and QuestRelay.CompassArrow:IsShown(), "Direct the player to the verified inside trigger at this return portal")
+check(math.abs(QuestRelay.CompassArrow.rotation-math.atan2(.306,9.6901))<.001, "Aim at the trigger from the chamber side")
+check(QuestRelay:DistanceTo(handin)==nil and not QuestRelay:IsNear(handin,40), "The portal cannot complete Talo's outdoor hand-in")
+n,w,z = -55.9658,159.867,-3.46206
+QuestRelay:UpdateCompassBearing(handin)
+check(QuestRelay.CompassDirection.text=="Exit portal" and not QuestRelay.CompassArrow:IsShown(), "A player on the trigger gets a label")
+local function noDoor(step)
+  QuestRelay:UpdateCompassBearing(step or handin)
+  check(not QuestRelay.CompassArrow:IsShown() and QuestRelay.CompassDirection.text~="Exit portal", "Never guess an indoor route")
+end
+z=z+8; noDoor(); z=z-8
+world=189; noDoor(); world=429
+build="99999"; noDoor(); build="71139"
+ghost=true; noDoor(); ghost=false
+noDoor({kind="dungeon",zone=357,x=58,y=33})
+noDoor({kind="hearth",zone=357,x=76,y=43})
+
+-- A dungeon contact can inherit its outdoor entrance pin in both old and
+-- current exports. Even at a real portal the player must stay for this NPC.
+noDoor({kind="turnin",quest=7643,zone=357,x=59,y=31})
+noDoor({kind="accept",zone=357,x=59,y=31,detail="Inside Dire Maul · From Lorekeeper Lydros"})
+noDoor({kind="travel",zone=357,x=59,y=31,title="Travel to Dire Maul"})
+issecretvalue=function(value) return value==z end
+noDoor(); issecretvalue=nil
+n,w,z=-65.6559,159.561,-3.4647
+QuestRelay:UpdateCompassBearing({kind="fly",zone=357,x=75.41,y=44.38})
+check(QuestRelay.CompassDirection.text=="Exit portal","Use the same observed portal before boarding a flight outdoors")
+GetPlayerFacing=function() error("facing unavailable") end
+QuestRelay:UpdateCompassBearing(handin)
+check(QuestRelay.CompassDistance.text == "10 yd" and not QuestRelay.CompassArrow:IsShown(), "A restricted heading can still show portal distance")
+print("Compass bearings, objective layout and verified dungeon exits passed")
