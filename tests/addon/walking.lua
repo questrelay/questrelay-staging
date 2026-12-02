@@ -155,6 +155,17 @@ assert(not QuestRelay:WalkingTarget(connection))
 riding = false
 stand(1415, .1, .11)
 target(connection, .1, .25)
+-- A horizontal crossing can also be a bridge over a lower trail. A player
+-- reversing from the flight master remains on the known segment through it.
+local crossing = {id="crossing", kind="fly", zoneName="East", x=50, y=10,
+  walkPath="1415:10000,20000;90000,20000;90000,50000;50000,50000;50000,10000"}
+stand(1415, .5, .1)
+target(crossing, .5, .1)
+stand(1415, .5, .2)
+target(crossing, .5, .1)
+-- A teleport onto a genuinely earlier section can reacquire that section.
+stand(1415, .25, .2)
+target(crossing, .9, .2)
 -- Boats do not set UnitOnTaxi. Once the player leaves the boarding point
 -- aboard the ship the guide should never send them back to the dock.
 stand(1415, .4, .5)

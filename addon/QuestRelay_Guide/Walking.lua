@@ -95,7 +95,14 @@ local function locate(self, path, pc, pn, pw, radius)
   if not b or b.id ~= pc then return end
   local x, y = (pw - b.west) / b.width, (pn - b.north) / b.height
   local points, best, index, fraction = path.points, radius ^ 2
-  for i = path.nextTurn or 2, #points do
+  local first = path.nextTurn or 2
+  if path.retrace and first > 2 then
+    -- Keep the current leg at a crossing. Search earlier turns only once
+    -- the player has actually left the segment leading to the flight master.
+    local _, distanceSquared = project(points[first - 1], points[first], x, y, b)
+    if distanceSquared > TURN_YARDS ^ 2 then first = 2 end
+  end
+  for i = first, #points do
     local t, error2 = project(points[i - 1], points[i], x, y, b)
     if error2 < best then
       index, best, fraction = i, error2, t
@@ -142,7 +149,7 @@ end
 
 local function useLeg(state, path, index, fraction, phase, preview)
   if preview then return path.map, path.points, index, nil, phase end
-  if index == path.nextTurn then fraction = math.max(path.fraction, fraction) end
+  if index == path.nextTurn and not path.retrace then fraction = math.max(path.fraction, fraction) end
   path.nextTurn, path.fraction = index, fraction
   state.lastPath, state.lastPhase = path, phase
   return path.map, path.points, index, nil, phase, fraction
@@ -157,10 +164,20 @@ local function trackBoarding(self, state, pc, pn, pw)
   end
   if not state.boardNorth or not state.boardWest then return end
   local dist2 = (pn - state.boardNorth)^2 + (pw - state.boardWest)^2
-  if state.atBoard and (pc ~= state.boardID or dist2 > CORRIDOR_YARDS ^ 2) then
-    state.boarded = true
-  elseif pc == state.boardID and dist2 <= TURN_YARDS ^ 2 then
+  local away = pc ~= state.boardID or dist2 > TURN_YARDS ^ 2
+  if state.atBoard and away then
+    local departed = pc ~= state.boardID or dist2 > CORRIDOR_YARDS ^ 2
+    if state.step.kind == "fly" and UnitOnTaxi then
+      -- ActiveWalk has already checked the taxi flag. Walking away without
+      -- taking a flight can put the player back before a previously passed turn.
+      if departed then state.atBoard = false end
+      if state.approach then state.approach.retrace = true end
+    elseif departed then
+      state.boarded = true
+    end
+  elseif not away then
     state.atBoard = true
+    if state.approach then state.approach.retrace = nil end
   end
 end
 

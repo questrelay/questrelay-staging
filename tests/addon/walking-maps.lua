@@ -172,6 +172,35 @@ assert(hasSegment(moving,80,-240,120,-240), "World map did not switch to the cal
 QuestRelayDB.settings.minimapRoute = true
 QuestRelay:RefreshMinimapWalk()
 assert(hasSegment(linesIn(Minimap),0,0,10,0), "Minimap did not switch to the calculated return walk")
+-- Reaching the flight master does not mean a player has paid for the flight.
+local flight = {id="t", kind="fly", zoneName="Eastern Kingdoms", x=65, y=40,
+  walkPath=steps[1].walkPath, arrivalPath=steps[1].arrivalPath}
+steps, current = {flight}, flight
+tick(.65, .4)
+QuestRelay:RefreshMinimapWalk()
+assert(#linesIn(Minimap) == 0, "the approach ends at the flight master")
+-- Walk back along the approach and around the corner to visit a vendor.
+tick(.635, .4)
+QuestRelay:RefreshMinimapWalk()
+assert(hasSegment(linesIn(Minimap),0,0,15,0), "the nearby flight master must still have a visible approach on foot")
+tick(.59, .4)
+local returned = tick(.45, .46)
+local turn, _, _, status = QuestRelay:WalkingTarget(flight)
+assert(turn and turn.x == .45 and turn.y == .4 and not status, "walking away on foot must restore the turn back to the flight master")
+QuestRelay:RefreshMinimapWalk()
+assert(hasSegment(linesIn(Minimap),0,0,0,30), "the minimap must show the approach ahead after walking back")
+assert(hasSegment(returned,200,-120,200,0), "the world map must resume at the player's current projection")
+-- Returning to the flight master and actually boarding still hands off to the landing leg.
+tick(.65, .4)
+function UnitOnTaxi() return true end
+local inFlight, _, _, ridingStatus = QuestRelay:WalkingTarget(flight)
+assert(not inFlight and ridingStatus == "In transit")
+QuestRelay:RefreshMinimapWalk()
+assert(#linesIn(Minimap) == 0)
+function UnitOnTaxi() return false end
+tick(.55, .54)
+local landingTurn, _, _, _, phase = QuestRelay:WalkingTarget(flight)
+assert(landingTurn and landingTurn.x == .56 and landingTurn.y == .56 and phase == "arrival")
 current = nil
 QuestRelay:RefreshWorldWalk(canvas, 77, 800, 400, 1)
 assert(#linesIn(canvas) == 0, "Finished guide left a stale trail")
