@@ -580,6 +580,17 @@ export interface FlightKnowledge {
   availableFrom?: [number, number][];
 }
 
+/** A direct fare read from this character's native flight-master window. */
+export interface TaxiMenu {
+  build: number;
+  playerGuid: string;
+  from: number;
+  master: number;
+  standing: number;
+  flierRank: number;
+  fares: [destination: number, copper: number][];
+}
+
 export type FlightTransport = {
   from: number;
   to: number;
@@ -715,6 +726,7 @@ export interface CharacterProfile {
   moneyCopper?: number;
   merchantsFavor?: number;
   flightPoints?: FlightKnowledge;
+  taxiMenu?: TaxiMenu;
   /** Collected mount spells the game confirmed usable by this character at export. */
   usableMountSpells?: number[];
   /** Client build that confirmed mount eligibility. */
@@ -780,6 +792,7 @@ export interface JourneyOrigin {
   z?: number;
   estimated?: boolean;
   departureSpell?: CharacterProfile["classTravel"];
+  openingTaxi?: true;
 }
 
 export interface GuideStep {
@@ -845,8 +858,11 @@ export interface GuideStep {
   landingWalkMinutes?: number;
   /** Neither the outdoor terrain nor the available transit network connects this leg. */
   manualTransfer?: boolean;
-  /** Total base fare for the booked taxi legs, before any in-game discounts. */
+  /** Base fare unless the player's native opening menu supplied the complete ticket price. */
   fareCopper?: number;
+  observedFare?: true;
+  /** Personal payment retained when an addon guide is imported without its full route data. */
+  routePaymentCopper?: number;
   /** Destination of a flight, or the master to visit on a discovery step. */
   flightTo?: number;
   /** Per-quest rewards for a dungeon run, so the addon can list them. */

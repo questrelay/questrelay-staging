@@ -1,5 +1,6 @@
 import { hasClass, hasRace, sameQuestCamp } from "./data";
 import { importedQuestTimer } from "./questTimers";
+import { verifiedTaxiMenu } from "./taxiMenu";
 import { eligibleItemLocations, vendorPurchaseCopper } from "./combat";
 import { carriedQuestId, missingTurnInMaterials, openingBagItems, questLogReady, questStarterProblem } from "./questInventory";
 import type { PlannerQuestIndex } from "./plannerIndex";
@@ -102,6 +103,12 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
     stepIds.add(s.id);
     if (s.fareCopper != null) {
       if (s.kind !== "fly" || !Number.isSafeInteger(s.fareCopper) || s.fareCopper < 0) return problem("invalid flight fare");
+      if (s.observedFare) {
+        const menu = i === 0 && verifiedTaxiMenu(world, player);
+        const origin = menu ? world.flightById.get(menu.from) : undefined;
+        if (!menu || !origin || origin.zone !== s.zone || origin.x !== s.x || origin.y !== s.y ||
+            !menu.fares.some(([to, fare]) => to === s.flightTo && fare === s.fareCopper)) return problem("flight fare came from a different boarding");
+      }
       if (player.moneyCopper != null) {
         if (s.fareCopper > copper) return problem("flight fare exceeds available money");
         copper -= s.fareCopper;

@@ -787,6 +787,7 @@ function QuestRelay:BuildProfile()
     moneyCopper = GetMoney and GetMoney() or nil,
     hearthCooldownSeconds = self:HearthCooldownSeconds(),
     flightPoints = self:FlightKnowledge(),
+    taxiMenu = not onTaxi and self.ProfileTaxiMenu and self:ProfileTaxiMenu() or nil,
     onTaxi = onTaxi and true or nil,
     zone = zone,
     tramPlatform = tramPlatform(zone),
@@ -843,6 +844,13 @@ function QuestRelay:ProfileJSON()
   end
   if profile.moneyCopper ~= nil then
     parts[#parts + 1] = '"moneyCopper":' .. tostring(profile.moneyCopper) .. ","
+  end
+  local menu = profile.taxiMenu
+  if menu then
+    local fares = {}
+    for i, row in ipairs(menu.fares) do fares[i] = "[" .. row[1] .. "," .. row[2] .. "]" end
+    parts[#parts + 1] = string.format('"taxiMenu":{"build":%d,"playerGuid":%s,"from":%d,"master":%d,"standing":%d,"flierRank":%d,"fares":[%s]},',
+      menu.build, jsonString(menu.playerGuid), menu.from, menu.master, menu.standing, menu.flierRank, table.concat(fares, ","))
   end
   if profile.hearthCooldownSeconds ~= nil then
     parts[#parts + 1] = '"hearthCooldownSeconds":' .. tostring(profile.hearthCooldownSeconds) .. ","

@@ -1,4 +1,5 @@
 import { CLASS_TRAVEL_SPELLS, sanitizeClassTravel } from "./classTravel";
+import { verifiedTaxiMenu } from "./taxiMenu";
 import type {
   AppSettings,
   CharacterProfile,
@@ -135,9 +136,9 @@ export function groundTravelPace(dataset: Dataset, character: CharacterProfile):
 
 /** Keep route timing guidance out of the objective text used for quest matching. */
 export function stepTravelDetail(step: GuideStep): string {
-  const base = step.kind === "fly" && step.fareCopper != null
-    ? [step.detail, step.fareCopper === 0 ? "Free flight" : `Base fare ${formatMoney(step.fareCopper)}`].filter(Boolean).join(" · ")
-    : step.detail;
+  const fare = step.kind === "fly" && step.fareCopper != null ?
+    (step.fareCopper === 0 ? "Free flight" : `${step.observedFare ? "Quoted fare" : "Base fare"} ${formatMoney(step.fareCopper)}`) : undefined;
+  const base = fare && !step.detail?.split(" · ").includes(fare) ? [step.detail, fare].filter(Boolean).join(" · ") : step.detail;
   const spell = step.travelSpell && CLASS_TRAVEL_SPELLS[step.travelSpell];
   if (spell) return [base, `Use ${spell.name} on the outdoor approach.`].filter(Boolean).join(" · ");
   if (step.rideApproach !== true) return base ?? "";
@@ -661,6 +662,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),
     bagSplitStacks: sanitizeItemCounts(profile.bagSplitStacks),
     classTravel: profile.source === "addon" ? sanitizeClassTravel(profile.classTravel, cls, level) : undefined,
+    taxiMenu: verifiedTaxiMenu(dataset, profile),
     usableMountBuild: Number.isSafeInteger(profile.usableMountBuild) && profile.usableMountBuild! > 0 ? profile.usableMountBuild : undefined,
     usableMountSpells: Array.isArray(profile.usableMountSpells)
       ? [...new Set(profile.usableMountSpells.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,

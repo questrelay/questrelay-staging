@@ -146,7 +146,7 @@ local function wrap(text, width)
   return table.concat(lines, "\n")
 end
 
-function QuestRelay:EncodeGuideText(guide)
+function QuestRelay:EncodeGuideText(guide, omitPayments)
   local lines = {
     table.concat({ "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60),
       tostring(#(guide.steps or {})) }, "~"),
@@ -196,6 +196,8 @@ function QuestRelay:EncodeGuideText(guide)
       (step.kind == "transport" or step.kind == "fly") and self:IsValidTransportLanding(step.arrival)
         and table.concat({step.arrival.zone,step.arrival.mapID,step.arrival.x,step.arrival.y}, ":") or "",
       shopping and shopping.perObjectiveCredit or "",
+      step.kind == "fly" and step.quotedFare or "",
+      not omitPayments and not (step.kind == "fly" and step.quotedFare) and step.routePaymentCopper or "",
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -285,6 +287,8 @@ function QuestRelay:ImportGuideString(text)
       local refs = {}
       local item, target, quantity = (fields[20] or ""):match("^(%d+):(%d+):?(%d*)$")
       local perCredit = tonumber(fields[30])
+      local payment = tonumber((fields[32] or ""):match("^(%d+)$") or "")
+      local quote = fields[2] == "fly" and tonumber((fields[31] or ""):match("^%d+$") or "")
       item, target, quantity = tonumber(item), tonumber(target), tonumber(quantity)
       local killTarget = tonumber((fields[21] or ""):match("^%d+$") or "")
       local killTargets = {}
@@ -319,7 +323,9 @@ function QuestRelay:ImportGuideString(text)
         detail = fields[10],
         xp = tonumber(fields[11]) or 0,
         optional = fields[12] == "1",
+        routePaymentCopper = payment and payment <= 9007199254740991 and payment or nil,
         flightTo = tonumber(fields[13]) or 0,
+        quotedFare = quote and quote < 2147483648 and quote or nil,
         npc = tonumber(fields[14]) or 0,
         npcName = fields[15] or "",
         killTarget = killTarget and killTarget > 0 and killTarget < math.huge and killTarget or nil,
@@ -357,8 +363,12 @@ function QuestRelay:ImportGuideString(text)
     signature = #payload .. "/" .. lib:Adler32(payload)
   end
   local same = previous and self:GuideMatchesPlayer(previous) and ((signature and signature == previous.importSignature) or
-      self:EncodeGuideText(previous) == self:EncodeGuideText(guide))
+      self:EncodeGuideText(previous, true) == self:EncodeGuideText(guide, true))
   if same then
+    -- Adding a price to an unchanged itinerary must keep its completion marks.
+    for i, step in ipairs(guide.steps) do
+      if step.routePaymentCopper ~= nil then previous.steps[i].routePaymentCopper = step.routePaymentCopper end
+    end
     previous.importSignature = signature
   else
     guide.importSignature = signature

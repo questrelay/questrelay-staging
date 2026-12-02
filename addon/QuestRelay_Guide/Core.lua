@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.61"
+QuestRelay.VERSION = "0.0.62"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -340,6 +340,7 @@ local function inheritRouteData(imported, written)
   for index, step in ipairs(a) do
     if not hasWalks then step.walkPath, step.arrivalPath = b[index].walkPath, b[index].arrivalPath end
     step.farmInfo = step.farmInfo or b[index].farmInfo
+    if step.routePaymentCopper == nil then step.routePaymentCopper = b[index].routePaymentCopper end
     if step.kind == "transport" or step.kind == "fly" then step.arrival = step.arrival or b[index].arrival end
     if step.kind == "dungeon" then step.rewards = step.rewards or b[index].rewards end
   end

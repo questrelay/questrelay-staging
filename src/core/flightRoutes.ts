@@ -1,4 +1,4 @@
-import type { Dataset, FlightKnowledge, FlightPoint, FlightTransport } from "./types";
+import type { Dataset, FlightKnowledge, FlightPoint, FlightTransport, TaxiMenu } from "./types";
 import { terrainTravelMinutes, worldDistance } from "./data";
 
 /** Legacy taxi APIs supply localized names. A name only identifies a station
@@ -50,6 +50,7 @@ interface TravelLeg {
   boardingMinutes?: number;
   /** Undiscounted copper for this taxi edge. Older catalogs can lack a quote. */
   fareCopper?: number;
+  observedFare?: true;
 }
 
 interface Connection {
@@ -60,6 +61,7 @@ interface Connection {
 
 interface FlightSearch {
   priced: boolean;
+  opening?: boolean;
   connections: Map<number, Connection[]>;
   fastest: Map<number, Map<number, StationPath[]>>;
   affordable: Map<number, Map<number, StationPath[]>>;
@@ -96,7 +98,7 @@ type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTranspo
 /** Each variation uses the same faction-filtered network. Search once per
  * departure station, including unreachable destinations, and reuse the legs. */
 export class FlightRoutes {
-  private readonly searches = new Map<boolean, FlightSearch>();
+  private readonly searches = new Map<number, FlightSearch>();
   private readonly neighbors = new Map<number, TravelLeg[]>();
   private readonly forcedConnections = new Map<string, boolean>();
   private discoveries?: Map<number, WeakRef<FlightRoutes>>;
@@ -105,7 +107,7 @@ export class FlightRoutes {
   private readonly blocked = new Map<number, Set<number>>();
   private readonly availableFrom: [number, number][];
 
-  constructor(private readonly dataset: FlightNetwork, knowledge?: FlightKnowledge) {
+  constructor(private readonly dataset: FlightNetwork, knowledge?: FlightKnowledge, readonly taxiMenu?: TaxiMenu) {
     this.known = knowledge && new Set(knowledge.known);
     this.availableFrom = knowledge?.availableFrom ?? [];
     this.unavailable = new Set(knowledge?.unavailable?.filter(id => !this.known?.has(id)));
@@ -165,17 +167,19 @@ export class FlightRoutes {
       unavailable: [...this.unavailable].filter(other => other !== id),
       availableFrom: this.availableFrom,
       unavailableFrom: [...this.blocked].flatMap(([from, stops]) => [...stops].map((to): [number, number] => [from, to])),
-    });
+    }, this.taxiMenu);
     // Reuse branches that discover the same stop without retaining speculative networks.
     (this.discoveries ??= new Map()).set(id, new WeakRef(network));
     return network;
   }
 
-  path(fromId: number, toId: number, budget = Infinity, priced = Number.isFinite(budget)): readonly TravelLeg[] | null {
+  path(fromId: number, toId: number, budget = Infinity, priced = Number.isFinite(budget), openingTaxi = false): readonly TravelLeg[] | null {
     if (fromId === toId) return null;
-    let search = this.searches.get(priced);
+    const opening = openingTaxi && fromId === this.taxiMenu?.from;
+    const key = Number(priced) + (opening ? 2 : 0);
+    let search = this.searches.get(key);
     if (!search) {
-      this.searches.set(priced, search = { priced, connections: new Map(), fastest: new Map(), affordable: new Map() });
+      this.searches.set(key, search = { priced, opening, connections: new Map(), fastest: new Map(), affordable: new Map() });
     }
     const best = this.stationPaths(fromId, search, false).get(toId)?.[0];
     if (!best) return null;
@@ -205,7 +209,19 @@ export class FlightRoutes {
     for (let i = 0; i < queue.length; i++) {
       const current = queue[i];
       if (!states.get(current.arrival)!.get(current.station)!.includes(current)) continue;
-      for (const connection of this.bookableConnections(current.station, search)) {
+      let connections = this.bookableConnections(current.station, search);
+      if (current === start && search.opening) {
+        // A native one-hop offer prices that whole click only. Rebuilding its
+        // connection prevents the adjustment leaking into onward or through fares.
+        const offers = new Map(this.taxiMenu!.fares);
+        connections = connections.filter(c => c.legs[0].kind !== "taxi" || !offers.has(c.legs.at(-1)!.to.id));
+        for (const leg of this.outgoing(from)) {
+          const fare = offers.get(leg.to.id);
+          if (leg.kind === "taxi" && fare !== undefined && this.canBook(from, leg.to.id))
+            connections.push({ legs: [{ ...leg, fareCopper: fare, observedFare: true }], minutes: leg.minutes, fare });
+        }
+      }
+      for (const connection of connections) {
         const leg = connection.legs[0];
         const station = connection.legs[connection.legs.length - 1].to.id;
         const arrival = arrivalMode(leg.kind);

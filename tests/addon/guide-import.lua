@@ -171,3 +171,32 @@ UnitLevel = function() return 60 end
 assert(QuestRelay:StepXpAllowance(wool) == 0 and QuestRelay:DisplayStepDetail(wool, 0) == "",
   "a pasted legacy guide must not promise XP on the player's pending max-level hand-in")
 print("Guide import, duplicate names, character selection and progress passed")
+
+local priced = {name="Payment export",startLevel=45,targetLevel=46,steps={
+  {id="fee",kind="turnin",title="Turn in: Libram of Rumination",routePaymentCopper=300000},
+  {id="free",kind="fly",title="Free flight",routePaymentCopper=0},
+  {id="unknown",kind="fly",title="Manually chosen flight"},
+}}
+local priceText = QuestRelay:EncodeGuideText(priced)
+assert(QuestRelay:ImportGuideString(priceText))
+local imported = QuestRelay:GetGuide()
+assert(imported.steps[1].routePaymentCopper == 300000 and imported.steps[2].routePaymentCopper == 0
+  and imported.steps[3].routePaymentCopper == nil, "QR1 keeps exact prices, free travel and unknown fares distinct")
+assert(QuestRelay:EncodeGuideText(imported) == priceText)
+
+local stateBeforePriceUpdate = QuestRelay:State()
+stateBeforePriceUpdate.done.fee = true
+local withoutPrices = QuestRelay:EncodeGuideText({name=priced.name,startLevel=45,targetLevel=46,steps={
+  {id="fee",kind="turnin",title="Turn in: Libram of Rumination"},
+  {id="free",kind="fly",title="Free flight"},{id="unknown",kind="fly",title="Manually chosen flight"},
+}})
+assert(QuestRelay:ImportGuideString(withoutPrices))
+assert(QuestRelay:State().done.fee and QuestRelay:GetGuide().steps[2].routePaymentCopper == 0,
+  "importing an older copy of the same itinerary keeps prices and progress")
+-- A saved clipboard guide from the previous release learns new prices without losing marks.
+local old = QuestRelay:GetGuide()
+old.steps[1].routePaymentCopper, old.steps[2].routePaymentCopper = nil, nil
+old.importSignature = nil
+assert(QuestRelay:ImportGuideString(priceText))
+assert(QuestRelay:State().done.fee and QuestRelay:GetGuide().steps[1].routePaymentCopper == 300000,
+  "refreshing prices on the same itinerary preserves its progress")

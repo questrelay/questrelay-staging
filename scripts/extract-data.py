@@ -2546,6 +2546,8 @@ def main() -> None:
     npc_ids.update(mob["creatureId"] for mob in mob_reputation)
     npc_ids.update(starter_encounter_npcs)
     npc_ids.update(inn["id"] for inn in inns)
+    # Native taxi quotes use the reputation of the NPC who sold the ticket.
+    npc_ids.update(nid for nid, npc in npcs.items() if (npc.get("npc_flags") or 0) & 8)
     limited_stock = {
         (r["item_id"], r["npc_id"]): r["max_count"]
         for r in rows(con, "SELECT item_id, npc_id, max_count FROM m_vendor_stock WHERE max_count > 0")

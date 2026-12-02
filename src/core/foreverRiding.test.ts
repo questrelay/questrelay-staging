@@ -1,3 +1,4 @@
+import { decodeGuide, encodeGuide } from "./addon";
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
@@ -38,6 +39,10 @@ async function trollRoute(profile: Partial<CharacterProfile>) {
   const catalog = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
   const character = { ...emptyCharacter(8, 1, 40), zone: 14, x: 55, y: 75, ...profile };
   const guide = await planRoute(catalog, { character, preferences: { ...defaultPreferences(41), reputationGoals: [{ factionId: 530, target: "exalted" }] } });
+  const exported = decodeGuide(encodeGuide(guide)).steps;
+  for (const step of guide.steps.filter(s => s.ridingFee != null)) {
+    expect(exported.find(s => s.id === step.id)?.routePaymentCopper).toBe(step.ridingFee);
+  }
   return guide.steps.filter(s => ids.includes(s.questId ?? 0));
 }
 it("charges for Apprentice Riding once and awards the racial mount separately", async () => {

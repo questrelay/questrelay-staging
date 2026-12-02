@@ -1,4 +1,5 @@
 import { beforeAll, expect, it, vi } from "vitest";
+import { decodeGuide, encodeGuide, guideToLua } from "./addon";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
@@ -36,6 +37,10 @@ it("can fund the return to Orgrimmar after a penniless Horde warrior delivers th
   expect(flight).toBeGreaterThan(first);
   expect(last).toBeGreaterThan(flight);
   expect(route.steps[first].handInCopper).toBe(6600);
+  const exported = decodeGuide(encodeGuide(route)).steps;
+  expect(exported[first].routePaymentCopper).toBeUndefined();
+  expect(exported[flight].routePaymentCopper).toBe(route.steps[flight].fareCopper);
+  expect(guideToLua([route], route.id)).toContain(`routePaymentCopper=${route.steps[flight].fareCopper},`);
   const replay = replayRewards(route.steps, data, character);
   expect(replay.stepTotals[first].money).toBe(6600);
   expect(replay.stepTotals[last].money).toBe(16700);
@@ -51,4 +56,19 @@ it("keeps a saved hand-in's quoted income or fee through catalog changes and cou
     { ...base, kind: "turnin", id: "older", title: "Turn in" },
   ], world);
   expect(ledger.stepTotals.map(s => [s.money, s.fees])).toEqual([[0, 0], [90, 0], [90, 10], [6690, 10]]);
+});
+
+it("exports a real paid Libram hand-in and preserves known reservations on addon re-export", async () => {
+  const quest = world.questById.get(4463)!;
+  const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const { zone, x, y } = quest.end!.locations[0];
+  const character = { ...emptyCharacter(1, 1, 55), zone, x, y, moneyCopper: 300000,
+    questLog: [{ title: quest.name, questId: quest.id, readyForTurnIn: true }],
+    bagItems: Object.fromEntries(quest.objectives.filter(o => o.type === "item").map(o => [o.target!, o.amount])) };
+  const guide = await planRoute(data, { character, preferences: defaultPreferences(56) });
+  const step = guide.steps.find(s => s.kind === "turnin" && s.questId === quest.id)!;
+  expect(step.handInCopper).toBe(-300000);
+  const imported = decodeGuide(encodeGuide(guide)).steps.find(s => s.id === step.id)!;
+  expect(imported.routePaymentCopper).toBe(300000);
+  expect(guideToLua([{ ...guide, steps: [imported] }], guide.id)).toContain("routePaymentCopper=300000,");
 });

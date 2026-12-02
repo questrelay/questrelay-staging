@@ -156,4 +156,92 @@ money = 125
 fire("PLAYER_MONEY")
 close()
 assert(repairs == 1 and #messages == 1 and messages[1]:match("Repairing"), "use personal funds from manual sales")
+
+-- Merchant visits use the real selected guide and live progress. The player
+-- can also repair manually with Blizzard's own button during the same visit.
+time = os.time
+local function useGuide(steps)
+  local guide = { name="Route costs", id="reserves", steps=steps }
+  QuestRelayGuides = { [guide.name] = guide }
+  QuestRelayActive = guide.name
+  local state = QuestRelay:State()
+  state.done, state.current, state.browsing = {}, nil, false
+  return state
+end
+local function row(id, kind, detail, cost)
+  return {id=id, kind=kind, title=id, detail=detail or "", routePaymentCopper=cost}
+end
+local function protected(steps, purse, expected, reason)
+  useGuide(steps)
+  cost, money, repairs, messages = 125, purse, 0, {}
+  open()
+  fire("PLAYER_MONEY")
+  close()
+  assert(repairs == 0, reason .. " must keep the next guide payment available")
+  assert(#messages == 1 and messages[1]:find(expected, 1, true), reason .. " must name the reservation once")
+end
+protected({row("Book a flight", "fly", "", 500)}, 624, "Book a flight", "fare within one copper of the threshold")
+local quotedFlight = row("Quoted taxi", "fly", "Base fare 7s", 700)
+quotedFlight.quotedFare = 500
+protected({quotedFlight}, 624, "500 copper", "native quoted fare takes precedence over a fallback base fare")
+protected({row("Walk to the trainer", "travel"), row("Accept: Learning to Ride", "accept"), row("Learn Apprentice Riding", "talk", "", 900000)}, 900000,
+  "Learn Apprentice Riding", "walking to a riding fee")
+protected({row("Turn in: Cap of the Scarlet Savant", "turnin", "To an NPC · Pay 50g")}, 500000, "Cap of the Scarlet Savant", "historical hand-in")
+protected({row("Learn Apprentice Riding", "talk", "Pay 90 gold in the training window · Quest: Training")}, 900000,
+  "Learn Apprentice Riding", "historical trainer")
+protected({row("Buy Alterac Swiss", "collect", "Quest: Clamlette Surprise · Budget 1g 44s before vendor discounts")}, 14400,
+  "Buy Alterac Swiss", "historical vendor")
+protected({row("Take the zeppelin", "transport"),row("Fly to Booty Bay", "fly", "From Grom'gol · Base fare 5s")}, 500,
+  "Fly to Booty Bay", "historic flight fare")
+
+local browsing = useGuide({row("Gather ore", "collect"), row("Later flight", "fly", "", 500)})
+browsing.current, browsing.browsing = "Later flight", true
+cost, money, repairs, messages = 125, 125, 0, {}
+open(); close()
+assert(repairs == 1, "previewing a future payment must not reserve its price")
+local bought = row("Buy supplies", "collect", "", 500)
+bought.shoppingItem = { id=2320, bagTarget=5 }
+useGuide({bought})
+QuestRelay.BagItemCount = function(_, id) assert(id == 2320); return 5 end
+cost, money, repairs, messages = 125, 125, 0, {}
+open(); close()
+assert(repairs == 1, "a vendor objective already paid in game cannot reserve coins twice")
+QuestRelay.BagItemCount = nil
+local state = useGuide({row("Flight", "fly", "", 500)})
+cost, money, repairs, messages = 125, 624, 0, {}
+open()
+money = 625
+fire("PLAYER_MONEY")
+fire("PLAYER_MONEY")
+close()
+assert(repairs == 1 and #messages == 1 and messages[1]:match("Repairing"), "sell junk and repair while keeping the exact fare")
+state.done.Flight = true
+cost, money, repairs, messages = 125, 125, 0, {}
+open(); close()
+assert(repairs == 1, "a completed payment cannot reserve coins")
+
+local optional = row("Optional supplies","collect","",500)
+optional.optional = true
+for _, rows in ipairs({
+  {row("Unquoted flight","fly","From town · about 5 min"),row("On landing","turnin","",50)},
+  {row("Unpriced auction","collect","Quest · Budget 20g (ask at auction)")},
+  {optional},
+  {row("Gather ore","collect","A cave"),row("Distant flight","fly","",500)},
+  {row("Get the reward","turnin","From NPC"),row("Future trainer","use","",500)},
+  {row("Unknown local price","collect","Loot · Pay attention to 10g in a quest description")},
+}) do
+  useGuide(rows)
+  cost, money, repairs, messages = 125, 125, 0, {}
+  open(); close()
+  assert(repairs == 1 and #messages == 1, "ordinary repairs should proceed outside an immediate known payment")
+end
+useGuide({row("Paid hand-in","turnin","",200)})
+cost, money, repairs, messages = 125, 200, 0, {}
+open()
+assert(repairs == 0)
+RepairAllItems(false) -- player clicks the native repair button
+cost, money = 0, 75
+fire("PLAYER_MONEY")
+close()
+assert(repairs == 1 and #messages == 0, "manual repair remains under the player's control")
 print("Merchant repairs and junk sales passed")

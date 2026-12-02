@@ -97,3 +97,41 @@ QuestRelay:OnFlightMapOpened()
 assert(#QuestRelay:FlightKnowledge().availableFrom == 0, "a withdrawn flight fails closed")
 assert(not QuestRelay:ProfileJSON():find('"availableFrom"', 1, true))
 print("Scripted taxi overrides require an actual reachable slot at that same flight master")
+
+-- A 71139 native menu as presented by Doras. The modern slot order differs,
+-- one reachable destination involves two hops, and a restricted fare is omitted.
+dofile("addon/QuestRelay_Guide/TaxiFares.lua")
+local guid, build, rank, staged, price = "Player-123-00abc123", "71139", 0, false, 657
+function GetBuildInfo() return "1.60.1", build end
+function UnitGUID(unit) return unit=="npc" and "Creature-0-1-0-2-3310-000000ABCD" or guid end
+function UnitReaction(a,b) assert(a=="npc" and b=="player"); return 6 end
+Constants = {LegacyConsts={LEGACY_TREE_ADVENTURE_ID=599}}
+C_Traits = {
+  GetConfigIDByTreeID=function(tree) assert(tree==599);return 78 end,
+  ConfigHasStagedChanges=function(config) assert(config==78);return staged end,
+  GetTreeNodes=function() return {50,51} end,
+  GetNodeInfo=function(_,id) return {entryIDs={id+100},activeRank=rank} end,
+  GetEntryInfo=function(_,id) return {definitionID=id+200} end,
+  GetDefinitionInfo=function(id) return {spellID=id==351 and 1225490 or 12345} end,
+}
+rows={{name="Gadgetzan",state=1,nodeID=40,slotIndex=4},{name="Orgrimmar",state=0,nodeID=23,slotIndex=3},
+      {name="Thunder Bluff",state=1,nodeID=22,slotIndex=2},{name="Freewind Post",state=1,nodeID=30,slotIndex=1}}
+legacy={{"Orgrimmar","CURRENT"},{"Gadgetzan","REACHABLE"},{"Thunder Bluff","REACHABLE"},{"Freewind Post","REACHABLE"}}
+local secretFare={}
+issecretvalue=function(v) return v==secretFare end
+function GetNumRoutes(slot) return slot==3 and 2 or 1 end
+function TaxiGetNodeSlot(slot,hop,src) assert(hop==1);return src and 1 or slot end
+function TaxiNodeCost(slot) return slot==2 and price or secretFare end
+QuestRelay:OnFlightMapOpened()
+assert(QuestRelay:ProfileJSON():find('"fares":[[40,657]]',1,true))
+dofile("addon/QuestRelay_Guide/TaxiFares.lua") -- the saved reading survives /reload, rechecking the actual live talent
+legacy,rows={},{}
+assert(QuestRelay:ProfileTaxiMenu().from==23 and QuestRelay:ProfileTaxiMenu().master==3310)
+rank=1;assert(not QuestRelay:ProfileTaxiMenu())
+rank,staged=0,true;assert(not QuestRelay:ProfileTaxiMenu())
+staged,build=false,"71138";assert(not QuestRelay:ProfileTaxiMenu())
+build,guid="71139","Player-124-00abc123";assert(not QuestRelay:ProfileTaxiMenu())
+guid="Player-123-00abc123";assert(QuestRelay:ProfileTaxiMenu().fares[1][2]==657)
+C_Traits.GetNodeInfo=function() error("restricted") end
+assert(not QuestRelay:ProfileTaxiMenu())
+print("Native direct fares survive reload for the same player, build and committed Frequent Flier rank")

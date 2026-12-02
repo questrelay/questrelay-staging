@@ -200,3 +200,17 @@ position=17
 tick()
 assert(QuestRelay:IsDone("s92"), "only the confirmed landing completes the flight")
 print("Native taxi fares prevent unaffordable bookings and allow free flights")
+assert(QuestRelay:ImportGuideString((route:gsub("Two Hammerfall flights","Personal quote ceiling"))))
+position=20
+local quotedStep = QuestRelay:CurrentStep()
+quotedStep.quotedFare=500
+assert(QuestRelay:ImportGuideString((QuestRelay:EncodeGuide():gsub("Personal quote ceiling","Imported quote ceiling"))))
+assert(QuestRelay:CurrentStep().quotedFare==500)
+local beforeQuote = #clicks
+TaxiNodeCost,GetMoney=function() return fare end,function() return wallet end
+fare,wallet=540,5000;openMenu(20,17,21)
+assert(#clicks==beforeQuote and message:find("above the guide",1,true),"a surprise price increase must preserve later quest fees")
+fare=secret;openMenu(20,17,21);assert(#clicks==beforeQuote)
+fare,wallet=500,secret;openMenu(20,17,21);assert(#clicks==beforeQuote)
+fare,wallet=499,500;openMenu(20,17,21);assert(#clicks==beforeQuote+1)
+print("The live fare stays within the imported character quote before automatic boarding")

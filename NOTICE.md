@@ -5,6 +5,13 @@ released under the MIT license (see `LICENSE`).
 
 ## Quest data and maps
 
+The taxi fare tests use direct flight-master offers recorded by Efficient Games
+on Forever 1.60.1.71139 under CC BY 4.0. The planner uses each character’s own
+native quote. The addon rechecks the character’s Frequent Flier rank after a
+reload. [Recorded flights](https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf/1.60.1.71139/flights.json) ·
+[Recording format](https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/DATASETS.md#flights) ·
+[Blizzard’s 71139 Legacy tree UI](https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_LegacySystem/Blizzard_LegacyTree.lua)
+
 The Forever quest database, zone metadata, NPC/object/item records, dungeon
 records, reputation catalogs, outdoor walking terrain and map images under `public/data/forever/` are
 derived from the [Factoruide](https://github.com/brouznouf/factoruide) project's

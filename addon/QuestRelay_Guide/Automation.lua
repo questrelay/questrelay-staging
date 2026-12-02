@@ -293,6 +293,7 @@ function QuestRelay:ObserveFlightMap(nodes)
   local current, changed
   for _, node in ipairs(nodes) do if node.state == "CURRENT" then current = node break end end
   local origin = current and (current.id or current.name)
+  if self.ObserveTaxiFares then changed = self:ObserveTaxiFares(nodes, current) end
   local blocked = origin and (connections[origin] or {})
   -- An ordinary menu may override a scripted-only route on this server.
   -- Require a matched native slot at this exact master; modern map snapshots
@@ -400,8 +401,14 @@ function QuestRelay:AutoFly(nodes, current)
   local slot = self:FlightSlot(step, nodes)
   if not slot then return end
   local fare = taxiCopper(TaxiNodeCost, slot)
+  if step.quotedFare and (not fare or fare > step.quotedFare) then
+    self:Print(fare and ("This flight is now " .. fareText(fare) .. ", above the guide's " .. fareText(step.quotedFare) .. ". Choose it manually or update the route.")
+      or "The fare is unavailable. Check the price at the flight master.")
+    return
+  end
   if fare and fare > 0 then
     local balance = taxiCopper(GetMoney)
+    if step.quotedFare and not balance then return end
     if balance and balance < fare then
       self:Print("This flight costs " .. fareText(fare) .. ". You need " .. fareText(fare - balance) .. " more.")
       return
@@ -962,6 +969,69 @@ end
 
 local merchantVisit
 
+-- Older QR1 guides carried generated prices only in the detail line. Match
+-- complete planner phrases so counts, estimated rewards and free-form text
+-- never become a bill. Unrecognized local formats remain unknown.
+local function legacyCopper(text)
+  local values, previous, total = {g=10000, s=100, c=1}, math.huge, 0
+  for token in text:gmatch("%S+") do
+    local digits, unit = token:match("^(%d+)([gsc])$")
+    local value = values[unit]
+    if not value or value >= previous then return nil end
+    previous, total = value, total + tonumber(digits) * value
+  end
+  return total > 0 and total < math.huge and total or nil
+end
+
+local function plannedPayment(step)
+  local amount = (step.kind == "fly" and step.quotedFare) or step.routePaymentCopper
+  if type(amount) == "number" and amount >= 0 and amount < math.huge and amount == math.floor(amount) then return amount end
+  for line in ((step.detail or "") .. " · "):gmatch("(.-) · ") do
+    local quoted
+    if step.kind == "fly" then
+      if line == "Free flight" then return 0 end
+      quoted = line:match("^Base fare (.+)$")
+    elseif step.kind == "turnin" then
+      quoted = line:match("^Pay (.+)$")
+    elseif step.kind == "collect" then
+      quoted = line:match("^Budget (.+) before vendor discounts$") or line:match("^Budget (.+) %(base price before vendor discounts%)$") or
+        line:match("^Budget (.+) %(Honored with [^()]+%)$") or line:match("^Budget (.+) %(Revered with [^()]+%)$") or
+        line:match("^Budget (.+) %(Exalted with [^()]+%)$")
+    elseif step.kind == "talk" or step.kind == "use" then
+      local gold = line:match("^Pay (%d+) gold in the training window$")
+      if gold then quoted = gold .. "g" end
+    end
+    local copper = quoted and legacyCopper(quoted)
+    if copper then return copper end
+  end
+end
+
+local function nextRoutePayment()
+  local state = QuestRelay:State()
+  if not state then return end
+  local steps = QuestRelay:Steps()
+  local start = not state.browsing and QuestRelay:StepIndex(state.current) or nil
+  -- Prev/Next can preview distant or completed payments. Use actual progress.
+  for i = start or 1, #steps do
+    local step = steps[i]
+    if not state.done[step.id] and not step.optional then
+      local amount = plannedPayment(step)
+      if amount and amount > 0 then
+        if step.kind == "collect" and step.shoppingItem and QuestRelay.BagItemCount then
+          local have, target = QuestRelay:ShoppingProgress(step)
+          if have and target and have >= target then return end
+        end
+        return amount, step.title
+      end
+      -- Standard NPC pickups and travel can lead directly to a charge. An
+      -- ordinary hand-in or work objective can earn coins or change the plan.
+      local pickup = step.kind == "accept" and (tonumber(step.item) or 0) == 0
+      if not pickup and step.kind ~= "travel" and step.kind ~= "hearth" and step.kind ~= "transport" and
+          not (step.kind == "fly" and amount == 0) then return end
+    end
+  end
+end
+
 local function repairAtMerchant(visit)
   visit.unpaid = nil
   if not QuestRelayDB or QuestRelayDB.settings.autoRepair ~= true then return end
@@ -972,8 +1042,14 @@ local function repairAtMerchant(visit)
   if type(money) ~= "number" then return end
   local price = GetMoneyString and GetMoneyString(cost) or (cost .. " copper")
   if money < cost then
-    visit.unpaid = price
+    visit.unpaid = "Skipped repairs. You need " .. price .. " to repair all equipment."
   elseif repairable then
+    local reserve, title = nextRoutePayment()
+    if reserve and money - cost < reserve then
+      local amount = GetMoneyString and GetMoneyString(reserve) or (reserve .. " copper")
+      visit.unpaid = "Skipped repairs to keep " .. amount .. " for " .. (title or "the next guide payment") .. "."
+      return
+    end
     RepairAllItems()
     QuestRelay:Print("Repairing equipment for " .. price .. ".")
   end
@@ -1252,7 +1328,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
   elseif event == "MERCHANT_CLOSED" then
     if merchantVisit and merchantVisit.unpaid and QuestRelayDB.settings.autoRepair == true then
-      QuestRelay:Print("Skipped repairs. You need " .. merchantVisit.unpaid .. " to repair all equipment.")
+      QuestRelay:Print(merchantVisit.unpaid)
     end
     merchantVisit = nil
   elseif event == "PLAYER_LEVEL_UP" then

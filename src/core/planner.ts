@@ -70,6 +70,7 @@ import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampS
 import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes, LEARN_FLIGHT_MINUTES, transitFare } from "./flightRoutes";
+import { verifiedTaxiMenu } from "./taxiMenu";
 import { sameMapPosition } from "./mapWalks";
 import { sourcesBeforeAuction, supportedAuctionPoints } from "./auctionStandings";
 import { combineAuctionTrips } from "./shoppingTrips";
@@ -392,7 +393,8 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
   // anything reads the quest table.
   dataset = applyPlanningOverrides(dataset, character, request.preferences.excludedZones);
   const index = new PlannerQuestIndex(dataset, request);
-  const flights = new FlightRoutes(dataset, character.flightPoints);
+  const menu = character === request.character ? verifiedTaxiMenu(dataset, character) : undefined;
+  const flights = new FlightRoutes(dataset, character.flightPoints, menu);
   let lastValid: Guide | undefined;
   const run = async (options: PlanOptions) => {
     const guide = await generateRoute(dataset, index, flights, request, character, options);
@@ -732,6 +734,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     minutes: 0,
     position: {
       departureSpell: character === request.character ? characterDepartureSpell(dataset, character) : undefined,
+      openingTaxi: flights.taxiMenu ? true : undefined,
       zone: character.zone ?? startZone(dataset, character),
       x: character.x ?? (dataset.terrain ? undefined : 50),
       y: character.y ?? (dataset.terrain ? undefined : 50),
@@ -1303,7 +1306,8 @@ function yieldToBrowser(): Promise<void> {
 function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | "level" | "time"> & { level?: number; time?: number }): GuideStep {
   // Using an item from the bag can be the first action without moving at all.
   // Replace the point so other candidate routes retain their opening snapshot.
-  if (state.position.departureSpell) state.position = { ...state.position, departureSpell: undefined };
+  if (state.position.departureSpell || state.position.openingTaxi)
+    state.position = { ...state.position, departureSpell: undefined, openingTaxi: undefined };
   const interaction = step.questId && (step.kind === "turnin" || step.kind === "accept") ? state.dataset.questById.get(step.questId) : undefined;
   if (interaction && step.kind === "accept" && step.sourceItem && carriedStarter(state, interaction) === step.sourceItem) {
     const at = walkOrigin(state.position);
@@ -1706,7 +1710,7 @@ interface InnVisit {
 function flightKnowledgeAtSteps(state: PlannerState): FlightRoutes[] | undefined {
   if (!state.character.flightPoints?.unavailable?.length ||
       !state.steps.some(step => step.kind === "talk" && step.flightTo != null)) return;
-  let flights = new FlightRoutes(state.dataset, state.character.flightPoints);
+  let flights = new FlightRoutes(state.dataset, state.character.flightPoints, state.flights.taxiMenu);
   return state.steps.map(step => {
     const before = flights;
     if (step.kind === "talk" && step.flightTo != null) flights = flights.discover(step.flightTo);
@@ -1995,7 +1999,7 @@ function bestStationPair(state: TransitState, position: Point, destination: Loca
     for (const exit of exits) {
       const walking = approach + exit.walk;
       if (walking >= bestMinutes) continue;
-      const legs = state.flights.path(entry.id, exit.station.id, budget, state.character.moneyCopper != null);
+      const legs = state.flights.path(entry.id, exit.station.id, budget, state.character.moneyCopper != null, position.openingTaxi);
       if (!legs) continue;
       const minutes = walking + transitMinutes(state.flights, legs);
       if (minutes < bestMinutes) { bestMinutes = minutes; best = legs; }
@@ -2097,7 +2101,7 @@ function onwardJourney(state: TransitState, from: Point, to: Location): Journey 
   if (!cache) journeyCaches.set(state.flights, cache = new Map());
   const spell = from.departureSpell;
   const key = `${from.zone}/${from.x}/${from.y}/${from.z}>${to.zone}/${to.x}/${to.y}/${to.z}` +
-    (to.walkOnly ? "/walk" : "") + (spell ? `/${spell.spellId}/${spell.active}/${spell.castMs}` : "");
+    (from.openingTaxi ? "/menu" : "") + (to.walkOnly ? "/walk" : "") + (spell ? `/${spell.spellId}/${spell.active}/${spell.castMs}` : "");
   let best = cache.get(key);
   if (!best) {
     const walk = travelEstimate(state.dataset, from, to);
@@ -2240,6 +2244,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
             walkFrom: index === 0 ? origin : undefined,
             ...(index === 0 && boardingMode && { rideApproach: boardingMode.usesGroundMount, travelSpell: boardingMode.travelSpell }),
             flightTo: end.id,
+            ...(leg.observedFare && { observedFare: true }),
             ...(Number.isFinite(fare) && state.flights.forcedItinerary(legs, index, last) && { fareCopper: fare }),
             arrival: walkOrigin(end),
             journeyDestination: last === legs.length - 1 ? location : undefined,
@@ -2275,9 +2280,9 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           index += 1;
         }
       }
-      if (!origin || departure.departureSpell) {
-        const { zone, x, y, z, estimated, departureSpell } = departure;
-        state.steps[firstCard].journeyOrigin = { zone, x, y, z, estimated, departureSpell };
+      if (!origin || departure.departureSpell || departure.openingTaxi) {
+        const { zone, x, y, z, estimated, departureSpell, openingTaxi } = departure;
+        state.steps[firstCard].journeyOrigin = { zone, x, y, z, estimated, departureSpell, openingTaxi };
       }
       if (!sameMapPosition(leave, location)) state.steps[state.steps.length - 1].landingWalkMinutes = landingWalkMinutes;
       state.position = location;

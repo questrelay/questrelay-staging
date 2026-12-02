@@ -143,7 +143,7 @@ try {
       ids.add(card.id);
       const addonStep = exported[i];
       if (card.kind === "fly" && card.fareCopper != null && !addonStep.detail?.includes(
-        card.fareCopper === 0 ? "Free flight" : `Base fare ${formatMoney(card.fareCopper)}`)) report("addon export lost the flight fare");
+        card.fareCopper === 0 ? "Free flight" : `${card.observedFare ? "Quoted fare" : "Base fare"} ${formatMoney(card.fareCopper)}`)) report("addon export lost the flight fare");
       if (card.vendorCopper != null) {
         const purchase = card.shoppingItem;
         const item = purchase && world.items[purchase.id];
