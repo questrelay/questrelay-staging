@@ -1106,6 +1106,7 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:RegisterEvent("PLAYER_CONTROL_GAINED")
 frame:RegisterEvent("ZONE_CHANGED")
 frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 frame:RegisterEvent("ZONE_CHANGED_INDOORS")
@@ -1160,6 +1161,8 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
       QuestRelay:RefreshAll()
       QuestRelay:CheckTravel()
     end
+  elseif event == "PLAYER_CONTROL_GAINED" then
+    if QuestRelay.profileTakenOnTaxi then QuestRelay:UpdateProfile() end
   elseif event == "ZONE_CHANGED_INDOORS" or event == "NEW_MOUNT_ADDED" then
     if event == "NEW_MOUNT_ADDED" then QuestRelay.outdoorMountsScanned = nil end
     if QuestRelay.ObserveOutdoorMounts then QuestRelay:ObserveOutdoorMounts() end

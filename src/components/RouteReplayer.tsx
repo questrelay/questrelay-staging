@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Dataset, Guide, GuideStep } from "../core/types";
 import { replayRewards, type ReplayItem } from "../core/replayRewards";
-import { formatDuration, formatXp, stepTravelDetail } from "../core/guide";
+import { formatDuration, formatMoney, formatXp, stepTravelDetail } from "../core/guide";
 import { hasMapPosition, sameMapPosition } from "../core/mapWalks";
 import { Badge, Button, Card, EmptyState, ProgressBar, Select, Stat } from "./ui";
 import { ChevronLeft, ChevronRight, Map as MapIcon, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
@@ -34,19 +34,6 @@ const KIND_LABELS: Record<string, string> = {
 
 function kindLabel(kind: GuideStep["kind"]): string {
   return KIND_LABELS[kind] ?? kind;
-}
-
-function formatMoney(copper: number): string {
-  const total = Math.round(copper || 0);
-  const absolute = Math.abs(total);
-  const gold = Math.floor(absolute / 10_000);
-  const silver = Math.floor((absolute % 10_000) / 100);
-  const rest = absolute % 100;
-  const parts: string[] = [];
-  if (gold > 0) parts.push(`${gold.toLocaleString()}g`);
-  if (silver > 0) parts.push(`${silver}s`);
-  if (rest > 0 || parts.length === 0) parts.push(`${rest}c`);
-  return `${total < 0 ? "-" : ""}${parts.join(" ")}`;
 }
 
 function itemRange(min: number, max: number): string {
@@ -169,7 +156,7 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
       <div className="summary-grid replay-stats">
         <Stat label="Level" value={current.level ?? guide.character.level} hint={`Step ${index + 1} / ${steps.length}`} tone="gold" />
         <Stat label="XP so far" value={formatXp(currentTotals.xp)} hint={`of ${formatXp(totals.xp)}`} tone="blue" />
-        <Stat label="Gold earned" value={formatMoney(currentTotals.money)} hint={`of ${formatMoney(totals.money)}${totals.fees ? ` · ${formatMoney(currentTotals.fees)} in fees paid` : ""}`} tone="gold" />
+        <Stat label="Quest income" value={formatMoney(currentTotals.money)} hint={`of ${formatMoney(totals.money)}${totals.knownCosts ? ` · ${formatMoney(currentTotals.knownCosts)} in known costs so far` : ""}`} tone="gold" />
         <Stat label="Quest items" value={itemRange(currentTotals.itemsMin, currentTotals.itemsMax)} hint={`of ${itemRange(totals.itemsMin, totals.itemsMax)} rewarded`} tone="green" />
         <Stat label="Hand-ins" value={`${currentTotals.handins}/${totals.handins}`} hint="earned / in route" tone="purple" />
       </div>
@@ -257,9 +244,22 @@ export function RouteReplayer({ guide, dataset, onShowMap }: RouteReplayerProps)
             <div><span className="eyebrow">Reward ledger</span><h2>{totals.handins.toLocaleString()} {totals.handins === 1 ? "hand-in" : "hand-ins"}</h2></div>
             <div className="replay-ledger-total">
               <strong>{formatXp(rewardXp)} quest XP</strong>
-              <span className="muted small">{formatMoney(totals.money)} earned{totals.fees > 0 && ` · ${formatMoney(totals.fees)} in fees`}</span>
+              <span className="muted small">{formatMoney(totals.money)} earned</span>
             </div>
           </div>
+          {(totals.knownCosts > 0 || totals.unpricedPurchases > 0 || totals.unpricedFlights > 0) && (
+            <details className="replay-expenses">
+              <summary>{totals.knownCosts ? `Known route costs · ${formatMoney(totals.knownCosts)}` : "Prices to confirm"}</summary>
+              <dl>
+                {totals.flights > 0 && <><dt>Flight base fares</dt><dd>{formatMoney(totals.flights)}</dd></>}
+                {totals.vendors > 0 && <><dt>Vendor base prices</dt><dd>{formatMoney(totals.vendors)}</dd></>}
+                {totals.training > 0 && <><dt>Riding training</dt><dd>{formatMoney(totals.training)}</dd></>}
+                {totals.fees > 0 && <><dt>Quest hand-in fees</dt><dd>{formatMoney(totals.fees)}</dd></>}
+                {totals.unpricedFlights > 0 && <><dt>Unpriced flight bookings</dt><dd>{totals.unpricedFlights}</dd></>}
+                {totals.unpricedPurchases > 0 && <><dt>Unpriced shopping steps</dt><dd>{totals.unpricedPurchases}</dd></>}
+              </dl>
+            </details>
+          )}
           <div className="replay-ledger-list" role="region" aria-label="Quest reward entries" tabIndex={0}>
             {rewards.length === 0 && <p className="muted small">No quest turn-ins in this route.</p>}
             {rewards.map((reward) => (

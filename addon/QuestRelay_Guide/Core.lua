@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.59"
+QuestRelay.VERSION = "0.0.60"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",

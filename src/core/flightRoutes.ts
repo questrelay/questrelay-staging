@@ -46,23 +46,45 @@ interface TravelLeg {
   kind: "taxi" | "druid flight" | FlightTransport["kind"];
   minutes: number;
   usesGroundMount?: boolean;
+  startsFlight?: boolean;
+  boardingMinutes?: number;
   /** Undiscounted copper for this taxi edge. Older catalogs can lack a quote. */
   fareCopper?: number;
 }
 
-interface StationPath {
+interface Connection {
+  legs: TravelLeg[];
   minutes: number;
   fare: number;
-  lastLeg?: TravelLeg;
-  legs?: TravelLeg[];
 }
 
-interface FareOption {
+interface FlightSearch {
+  priced: boolean;
+  connections: Map<number, Connection[]>;
+  fastest: Map<number, Map<number, StationPath[]>>;
+  affordable: Map<number, Map<number, StationPath[]>>;
+}
+
+interface StationPath {
   station: number;
   minutes: number;
   fare: number;
-  legs: TravelLeg[];
+  arrival: "ground" | "taxi" | "passenger";
+  previous?: StationPath;
+  connection?: Connection;
+  boardingMinutes?: number;
+  legs?: TravelLeg[];
 }
+
+/** Adjacent staffed services retain the planner's shared transfer allowance.
+ * A new taxi ticket after landing requires another flight-master interaction. */
+function arrivalMode(kind: TravelLeg["kind"]): StationPath["arrival"] {
+  if (kind === "taxi") return "taxi";
+  if (kind === "boat" || kind === "zeppelin" || kind === "skycutter" || kind === "tram" || kind === "druid flight") return "passenger";
+  return "ground";
+}
+
+export const LEARN_FLIGHT_MINUTES = 0.25;
 
 export function transitFare(legs: readonly TravelLeg[]): number {
   return legs.reduce((sum, leg) => sum + (leg.kind === "taxi" ? leg.fareCopper ?? Infinity : 0), 0);
@@ -74,9 +96,8 @@ type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTranspo
 /** Each variation uses the same faction-filtered network. Search once per
  * departure station, including unreachable destinations, and reuse the legs. */
 export class FlightRoutes {
-  private readonly trees = new Map<number, Map<number, StationPath>>();
+  private readonly searches = new Map<boolean, FlightSearch>();
   private readonly neighbors = new Map<number, TravelLeg[]>();
-  private readonly alternatives = new Map<number, Map<number, FareOption[]>>();
   private readonly forcedConnections = new Map<string, boolean>();
   private discoveries?: Map<number, WeakRef<FlightRoutes>>;
   readonly unavailable: ReadonlySet<number>;
@@ -150,79 +171,107 @@ export class FlightRoutes {
     return network;
   }
 
-  path(fromId: number, toId: number, budget = Infinity): readonly TravelLeg[] | null {
+  path(fromId: number, toId: number, budget = Infinity, priced = Number.isFinite(budget)): readonly TravelLeg[] | null {
     if (fromId === toId) return null;
-    let tree = this.trees.get(fromId);
-    if (!tree) {
-      tree = this.shortestPaths(fromId);
-      this.trees.set(fromId, tree);
+    let search = this.searches.get(priced);
+    if (!search) {
+      this.searches.set(priced, search = { priced, connections: new Map(), fastest: new Map(), affordable: new Map() });
     }
-    const destination = tree.get(toId);
-    if (!destination) return null;
-    if (destination.fare > budget) {
-      let options = this.alternatives.get(fromId);
-      if (!options) {
-        options = this.affordablePaths(fromId);
-        this.alternatives.set(fromId, options);
+    const best = this.stationPaths(fromId, search, false).get(toId)?.[0];
+    if (!best) return null;
+    const chosen = best.fare <= budget ? best : this.stationPaths(fromId, search, true).get(toId)?.find(p => p.fare <= budget);
+    if (!chosen) return null;
+    if (!chosen.legs) {
+      const segments: TravelLeg[][] = [];
+      for (let leg: StationPath | undefined = chosen; leg?.connection; leg = leg.previous) {
+        const [head, ...rest] = leg.connection.legs;
+        segments.push([{ ...head, boardingMinutes: leg.boardingMinutes, startsFlight: head.kind === "taxi" }, ...rest]);
       }
-      return options.get(toId)?.find(option => option.fare <= budget)?.legs ?? null;
+      chosen.legs = segments.reverse().flat();
     }
-    if (!destination.legs) {
-      const legs: TravelLeg[] = [];
-      let leg = destination.lastLeg;
-      while (leg) {
-        legs.push(leg);
-        leg = tree.get(leg.from.id)?.lastLeg;
-      }
-      destination.legs = legs.reverse();
-    }
-    return destination.legs;
+    return chosen.legs;
   }
 
-  private shortestPaths(fromId: number): Map<number, StationPath> {
-    const best = new Map<number, StationPath>([[fromId, { minutes: 0, fare: 0 }]]);
-    const visited = new Set<number>();
-    for (;;) {
-      let current: number | undefined;
-      let currentMinutes = Infinity;
-      for (const [id, entry] of best) {
-        if (visited.has(id) || entry.minutes >= currentMinutes) continue;
-        current = id;
-        currentMinutes = entry.minutes;
-      }
-      if (current == null) return best;
-      visited.add(current);
-      const fare = best.get(current)!.fare;
-      for (const leg of this.outgoing(current)) {
-        const minutes = currentMinutes + leg.minutes;
-        if (minutes >= (best.get(leg.to.id)?.minutes ?? Infinity)) continue;
-        best.set(leg.to.id, { minutes, fare: fare + (leg.kind === "taxi" ? leg.fareCopper ?? Infinity : 0), lastLeg: leg });
-      }
-    }
-  }
-
-  /** Keep a slower arrival if it saves money for the rest of the trip. Builds
-   * only when the ordinary fastest itinerary exceeds an observed balance. */
-  private affordablePaths(fromId: number): Map<number, FareOption[]> {
-    const start: FareOption = { station: fromId, fare: 0, minutes: 0, legs: [] };
-    const options = new Map<number, FareOption[]>([[fromId, [start]]]);
+  /** Search between complete bookable rides. The arrival mode determines
+   * the next boarding cost. Within that state, a slower,
+   * cheaper arrival is retained when the fastest journey exceeds the wallet. */
+  private stationPaths(from: number, search: FlightSearch, alternatives: boolean): Map<number, StationPath[]> {
+    const trees = alternatives ? search.affordable : search.fastest;
+    const cached = trees.get(from);
+    if (cached) return cached;
+    const start: StationPath = { station: from, arrival: "ground", minutes: 0, fare: 0 };
+    const states = new Map<StationPath["arrival"], Map<number, StationPath[]>>([["ground", new Map([[from, [start]]])]]);
     const queue = [start];
     for (let i = 0; i < queue.length; i++) {
       const current = queue[i];
-      if (!options.get(current.station)!.includes(current)) continue;
-      for (const leg of this.outgoing(current.station)) {
-        const fare = current.fare + (leg.kind === "taxi" ? leg.fareCopper ?? Infinity : 0);
-        if (!Number.isFinite(fare)) continue;
-        const minutes = current.minutes + leg.minutes;
-        const previous = options.get(leg.to.id) ?? [];
-        if (previous.some(p => p.fare <= fare && p.minutes <= minutes)) continue;
-        const next = { station: leg.to.id, minutes, fare, legs: [...current.legs, leg] };
-        options.set(leg.to.id, [...previous.filter(p => p.fare < fare || p.minutes < minutes), next]);
+      if (!states.get(current.arrival)!.get(current.station)!.includes(current)) continue;
+      for (const connection of this.bookableConnections(current.station, search)) {
+        const leg = connection.legs[0];
+        const station = connection.legs[connection.legs.length - 1].to.id;
+        const arrival = arrivalMode(leg.kind);
+        const boardingMinutes = arrival !== "ground" && (current.arrival === "ground" || (arrival === "taxi" && current.arrival === "taxi")) ? 1 : 0;
+        const learn = leg.kind === "taxi" && this.unavailable.has(leg.from.id) ? LEARN_FLIGHT_MINUTES : 0;
+        const minutes = current.minutes + boardingMinutes + learn + connection.minutes;
+        const fare = current.fare + connection.fare;
+        if (alternatives && !Number.isFinite(fare)) continue;
+        let arrivals = states.get(arrival);
+        if (!arrivals) states.set(arrival, arrivals = new Map());
+        const competing = arrivals.get(station);
+        if (competing?.some(p => p.minutes <= minutes && (!alternatives || p.fare <= fare))) continue;
+        const next: StationPath = { station, arrival, previous: current, connection, boardingMinutes, minutes, fare };
+        const retained = alternatives && competing ? competing.filter(p => p.minutes < minutes || p.fare < fare) : [];
+        retained.push(next);
+        arrivals.set(station, retained);
         queue.push(next);
       }
     }
-    for (const paths of options.values()) paths.sort((a, b) => a.minutes - b.minutes || a.fare - b.fare);
-    return options;
+    const results = new Map<number, StationPath[]>();
+    for (const arrivals of states.values()) {
+      for (const [station, paths] of arrivals) {
+        const list = results.get(station);
+        if (list) list.push(...paths);
+        else results.set(station, paths);
+      }
+    }
+    for (const paths of results.values()) paths.sort((a, b) => a.minutes - b.minutes || a.fare - b.fare);
+    trees.set(from, results);
+    return results;
+  }
+
+  /** All destinations that can be bought with one click at this origin.
+   * Every prefix must itself be bookable. A quoted multi-stop ticket must
+   * follow the unique native itinerary; this restriction is independent of
+   * the fare the player happens to carry. */
+  private bookableConnections(from: number, search: FlightSearch): Connection[] {
+    const { priced, connections } = search;
+    const cached = connections.get(from);
+    if (cached) return cached;
+    const publicRides: Connection[] = [], tickets = new Map<number, Connection[]>();
+    const queue: Connection[] = [{ legs: [], minutes: 0, fare: 0 }];
+    for (let i = 0; i < queue.length; i++) {
+      const ticket = queue[i];
+      const at = ticket.legs.at(-1)?.to.id ?? from;
+      if (at !== from && !tickets.get(at)?.includes(ticket)) continue;
+      for (const leg of this.outgoing(at)) {
+        if (leg.kind !== "taxi") {
+          if (at === from) publicRides.push({ legs: [leg], minutes: leg.minutes, fare: 0 });
+          continue;
+        }
+        if (leg.to.id === from || !this.canBook(from, leg.to.id)) continue;
+        const minutes = ticket.minutes + leg.minutes;
+        const fare = ticket.fare + (leg.fareCopper ?? Infinity);
+        const options = tickets.get(leg.to.id) ?? [];
+        if (options.some(p => p.minutes <= minutes && (!priced || p.fare <= fare))) continue;
+        const legs = [...ticket.legs, leg];
+        if (priced && !this.forcedItinerary(legs, 0, legs.length - 1)) continue;
+        const next = { minutes, fare, legs };
+        tickets.set(leg.to.id, [...options.filter(p => priced && (p.minutes < minutes || p.fare < fare)), next]);
+        queue.push(next);
+      }
+    }
+    const result = [...tickets.values()].flat().concat(publicRides);
+    connections.set(from, result);
+    return result;
   }
 
   private outgoing(id: number): readonly TravelLeg[] {

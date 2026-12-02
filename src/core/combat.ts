@@ -11,8 +11,8 @@ export function vendorPurchaseUnits(item: ItemRecord | undefined, needed: number
   return Math.ceil(needed / pack) * pack;
 }
 
-export function vendorPurchaseCopper(item: ItemRecord | undefined, needed: number): number | undefined {
-  if (item?.vendorLotCopper == null) return undefined;
+export function vendorPurchaseCopper(item: ItemRecord | undefined, needed: number, npc?: number): number | undefined {
+  if (item?.vendorLotCopper == null || (item.vendorCopperSellers && (npc == null || !item.vendorCopperSellers.includes(npc)))) return undefined;
   return Math.ceil(needed / (item.vendorPackSize ?? 1)) * item.vendorLotCopper;
 }
 

@@ -5,6 +5,31 @@ import { firefox } from "playwright";
 import { preview } from "vite";
 
 let server, browser, guide;
+
+test("route replay separates base fares and purchases from quest income", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const steps = [
+    { ...guide.steps[0], kind: "fly", title: "Fly to Grom'gol", fareCopper: 630 },
+    { ...guide.steps[1], title: "Buy Thunder Ale", vendorCopper: 50 },
+    { ...guide.steps[2], kind: "collect", title: "Buy Frost Oil at the auction house" },
+    { ...guide.steps[3], kind: "fly", title: "Flight from an older guide" },
+  ];
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), { ...guide, steps });
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + guide.id);
+  await page.getByRole("tab", { name: "Replay" }).click();
+  const expenses = page.locator(".replay-expenses");
+  const toggle = expenses.locator("summary");
+  await toggle.waitFor();
+  assert.match(await toggle.innerText(), /6s 80c/);
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expenses.getByText("Flight base fares").waitFor();
+  assert.deepEqual(await expenses.locator("dd").allTextContents(), ["6s 30c","50c","1","1"]);
+  await page.getByText(/6s 30c in known costs so far/).waitFor();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByText(/6s 80c in known costs so far/).waitFor();
+});
 before(async () => {
   server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
   browser = await firefox.launch();

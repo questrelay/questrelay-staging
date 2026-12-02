@@ -119,10 +119,18 @@ export function replayRewards(recordedSteps: GuideStep[], dataset: Dataset, star
     }
   });
 
-  const totals = { xp: 0, money: 0, fees: 0, itemsMin: 0, itemsMax: 0, handins: 0 };
+  const totals = { xp: 0, money: 0, fees: 0, flights: 0, vendors: 0, training: 0, knownCosts: 0,
+    unpricedFlights: 0, unpricedPurchases: 0, itemsMin: 0, itemsMax: 0, handins: 0 };
   let rewardXp = 0;
   const stepTotals = steps.map((step, i) => {
     totals.xp += step.xp ?? 0;
+    if (step.kind === "fly") {
+      if (step.fareCopper == null) totals.unpricedFlights++;
+      else totals.flights += step.fareCopper;
+    }
+    if (step.vendorCopper != null) totals.vendors += step.vendorCopper;
+    else if (/^Buy\b/i.test(step.title)) totals.unpricedPurchases++;
+    totals.training += step.ridingFee ?? 0;
     for (const reward of rewardsByStep.get(i) ?? []) {
       totals.money += Math.max(0, reward.money);
       totals.fees += Math.max(0, -reward.money);
@@ -133,6 +141,7 @@ export function replayRewards(recordedSteps: GuideStep[], dataset: Dataset, star
       totals.itemsMin += reward.count * (guaranteed + (choices.length ? Math.min(...choices) : 0));
       totals.itemsMax += reward.count * (guaranteed + (choices.length ? Math.max(...choices) : 0));
     }
+    totals.knownCosts = totals.fees + totals.flights + totals.vendors + totals.training;
     return { ...totals, xp: Math.round(totals.xp) };
   });
   return { steps, rewards, rewardsByStep, totals, stepTotals, rewardXp };

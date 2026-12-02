@@ -22,7 +22,11 @@ class Reader {
     if (this.position > this.bytes.length) throw new Error("Truncated terrain data");
     return this.bytes.subarray(start, this.position);
   }
-  shorts(count: number) { return Uint16Array.from({ length: count }, () => this.short()); }
+  shorts(count: number) {
+    const result = new Uint16Array(count);
+    for (let i = 0; i < count; i++) result[i] = this.short();
+    return result;
+  }
 }
 
 /** Small LRU for reusable search fields, decoded tiles and endpoint lookups. */
@@ -93,13 +97,16 @@ export class FloorTile {
     this.cells = new Uint16Array(floors);
     for (let cell = 0; cell < 4096; cell++) {
       const start = this.offsets[cell];
-      this.offsets[cell + 1] = start + counts[cell];
-      this.cells.fill(cell, start, start + counts[cell]);
+      const end = start + counts[cell];
+      this.offsets[cell + 1] = end;
+      for (let floor = start; floor < end; floor++) this.cells[floor] = cell;
     }
     if (this.offsets[4096] !== floors) throw new Error("Invalid terrain floor count");
     this.flags = data.take(floors);
-    this.areas = Uint32Array.from({ length: floors }, () => data.int());
-    this.heights = Int16Array.from({ length: floors }, () => data.short());
+    this.areas = new Uint32Array(floors);
+    this.heights = new Int16Array(floors);
+    for (let i = 0; i < floors; i++) this.areas[i] = data.int();
+    for (let i = 0; i < floors; i++) this.heights[i] = data.short();
     this.masks = data.take(floors);
     for (let count = data.short(); count > 0; count--) {
       const floor = data.short();

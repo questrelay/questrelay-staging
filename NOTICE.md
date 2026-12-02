@@ -87,6 +87,14 @@ the original giant spawn once when estimating how many can be farmed.
 [Again With the Zapped Giants](https://www.wowhead.com/forever/quest=7725/again-with-the-zapped-giants) ·
 [Zorbin's Ultra-Shrinker](https://www.wowhead.com/forever/item=18904/zorbins-ultra-shrinker)
 
+Selected vendor prices pair the Forever client's full lot price and quantity with a
+regular merchant quote for the same NPC and item. The observations come from
+Efficient Games' EG Link datasets under CC BY 4.0. Quest Relay filters these
+records and checks the reference merchant's stock and offer conditions.
+[Merchant recordings](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf) ·
+[Recording format](https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/DATASETS.md#vendors) ·
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
 A level-47 player recorded 76 ordinary Bloodsail kills on Forever while Friendly
 with Booty Bay. The sample included Deckhands, Mages, Elder Magi, Sea Dogs,
 Raiders, Swabbies, Swashbucklers and Warlocks. Each kill gave 5 Booty Bay

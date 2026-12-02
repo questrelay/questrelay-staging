@@ -6,6 +6,15 @@ import { TerrainRouter } from "./terrain";
 import flightData from "../../public/data/forever/flight.json?raw";
 import zoneData from "../../public/data/forever/zones.json?raw";
 
+it("retains an arrival on the same boat when a quicker arrival at the pier needs another boarding", () => {
+  const flightById = new Map([1, 2, 3].map(id => [id, { id, name: String(id), zone: id, x: 50, y: 50 }]));
+  const routes = new FlightRoutes({ flightById, flightEdges: new Map(), flightTransports:
+    new Map<number, FlightTransport[]>([[1, [{ from: 1, to: 2, kind: "portal", minutes: 1.3 },
+      { from: 1, to: 2, kind: "boat", minutes: 0.6 }]], [2, [{ from: 2, to: 3, kind: "boat", minutes: 0.5 }]]]) });
+  expect(routes.path(1, 2, 0)?.map(leg => leg.kind)).toEqual(["portal"]);
+  expect(routes.path(1, 3, 0)?.map(leg => [leg.kind, leg.boardingMinutes])).toEqual([["boat", 1], ["boat", 0]]);
+});
+
 it("keeps a slower affordable connection to the same station and budgets the whole journey", () => {
   const flightById = new Map([1, 2, 3, 4].map(id => [id, { id, name: String(id), zone: id, x: 50, y: 50 }]));
   const network = { flightById,

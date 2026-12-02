@@ -639,6 +639,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     xp: Math.max(0, Math.round(profile.xp ?? 0)),
     xpMax: profile.xpMax,
     rested: profile.rested,
+    ...(profile.source === "addon" && profile.onTaxi === true && { onTaxi: true as const }),
     ...profileMapPosition(dataset, profile),
     tramPlatform: profile.zone === 2257 && (profile.tramPlatform === 1537 || profile.tramPlatform === 1519)
       ? profile.tramPlatform : undefined,

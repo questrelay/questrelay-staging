@@ -968,6 +968,11 @@ code {
 .replay-reward-mark { color: var(--gold); }
 .replay-ledger { padding: 16px; min-width: 0; }
 .replay-ledger-total { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.replay-expenses { flex: none; font-size: 12px; color: var(--text-soft); }
+.replay-expenses summary { cursor: pointer; padding: 5px 0; }
+.replay-expenses dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin: 3px 0 8px; }
+.replay-expenses dt { color: var(--muted); }
+.replay-expenses dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .replay-ledger-list { display: flex; flex-direction: column; gap: 4px; max-height: 620px; overflow: auto; padding-right: 3px; margin-top: 6px; }
 .replay-ledger-row { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 9px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-soft); text-align: left; cursor: pointer; }
 .replay-ledger-row:hover { background: var(--panel-2); }

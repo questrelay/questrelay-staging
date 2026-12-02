@@ -26,6 +26,7 @@ export function compatibleCharacters(a: CharacterProfile, b: CharacterProfile): 
 function observedZone(character: CharacterProfile, dataset: Dataset): string | undefined {
   if (character.source !== "addon") return undefined;
   const name = profileZoneName(dataset, character)?.trim();
+  if (character.onTaxi === true) return name && name.toLowerCase() !== "unknown" ? `In flight over ${name}` : "In flight";
   if (name && name.toLowerCase() !== "unknown") return name;
   if (character.zone == null) return undefined;
   return dataset.zoneById.get(character.zone)?.name ?? dungeonForArea(dataset, character.zone)?.name;

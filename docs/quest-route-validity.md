@@ -6,12 +6,12 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 60,985 scenarios and replayed 86,198 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 60,985 scenarios and replayed 85,810 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,810 |
-| Starting with the needed materials | 555 |
+| Starting at pickup with the required character eligibility | 3,809 |
+| Starting with the needed materials | 556 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
 | Starting with an explicit client-ready hand-in | 180 |
@@ -21,7 +21,7 @@ The 216 IDs without a hand-in include event-dependent contacts, level-60 quests 
 
 Four timed escorts now reach a hand-in from pickup in the replay. The guide walks with Mist, Shay, Ringo or Kerlonian until the escort objective is complete. Five paid libram enchantments in the Burning Steppes no longer appear in a leveling-only replay, even with the materials in the bags. Each costs 30 gold and awards zero XP. [Libram exchanges](direct-item-exchanges.md)
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 43,686 steps covering 1,471 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 43,690 steps covering 1,471 distinct quests. It found zero violations of the checked rules.
 
 ## Zero-XP quests that help with another task
 

@@ -2,6 +2,26 @@ import { expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
 import { replayRewards } from "./replayRewards";
+import type { GuideStep } from "./types";
+
+it("keeps quoted travel, purchases, training and quest fees separate from income during replay", async () => {
+  vi.stubGlobal("fetch", fetchForeverFixture);
+  const world = await loadDataset().finally(() => vi.unstubAllGlobals());
+  const card = { zone: 33, zoneName: "Stranglethorn Vale" };
+  const steps: GuideStep[] = [
+    { ...card, id: "1", kind: "fly", title: "Fly to Grom'gol", fareCopper: 630 },
+    { ...card, id: "2", kind: "fly", title: "Fly to an older guide's destination" },
+    { ...card, id: "3", kind: "collect", title: "Buy Thunder Ale", vendorCopper: 50 },
+    { ...card, id: "4", kind: "collect", title: "Buy Frost Oil at the auction house" },
+    { ...card, id: "5", kind: "train", title: "Learn Apprentice Riding", ridingFee: 900000 },
+    { ...card, id: "6", kind: "dungeon", title: "Deliver", questRewards: [{ id: 61, name: "Delivery", money: -300, xp: 0 }] },
+    { ...card, id: "7", kind: "fly", title: "Take a free flight", fareCopper: 0 },
+  ];
+  const { totals, stepTotals } = replayRewards(steps, world);
+  expect(totals).toMatchObject({ money: 0, fees: 300, flights: 630, vendors: 50, training: 900000,
+    unpricedPurchases: 1, unpricedFlights: 1, knownCosts: 900980 });
+  expect(stepTotals.map(s => s.knownCosts)).toEqual([630, 630, 680, 680, 900680, 900980, 900980]);
+});
 
 it("replays only attainable XP from historical guides and keeps level-cap hand-ins and fees", async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);

@@ -238,6 +238,16 @@ export function startZoneFor(dataset: Dataset, raceId: number): number | undefin
   return dataset.meta.startZones[String(raceId)];
 }
 
+/** Native taxi stations the player can confirm as the endpoint of this flight. */
+export function taxiLandingChoices(dataset: Dataset, race: number): FlightPoint[] {
+  const faction = raceInfo(dataset, race)?.faction;
+  if (faction !== "Horde" && faction !== "Alliance") return [];
+  const mask = faction === "Horde" ? 2 : 1;
+  const arrivals = new Set(dataset.flightLinks.filter(([from, to]) => from > 0 && to > 0).map(([, to]) => to));
+  return dataset.flightPoints.filter(p => arrivals.has(p.id) && ((p.factionMask ?? 3) & mask) !== 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Outdoor percentages are meaningful only on the map with which they were reported. */
 export function profileMapPosition(dataset: Dataset, profile: Partial<CharacterProfile>) {
   const name = typeof profile.zoneName === "string" ? profile.zoneName.trim().toLowerCase() : "";
@@ -246,7 +256,7 @@ export function profileMapPosition(dataset: Dataset, profile: Partial<CharacterP
     zone = name ? dataset.zones.find(z => z.name.toLowerCase() === name)?.id : undefined;
   }
   const { x, y } = profile;
-  const valid = typeof x === "number" && x >= 0 && x <= 100 && typeof y === "number" && y >= 0 && y <= 100 &&
+  const valid = !(profile.source === "addon" && profile.onTaxi === true) && typeof x === "number" && x >= 0 && x <= 100 && typeof y === "number" && y >= 0 && y <= 100 &&
     !(profile.source === "addon" && x === 0 && y === 0);
   if (valid && zone == null && profile.source === "manual" && profile.zone == null && !name && profile.race != null) {
     zone = startZoneFor(dataset, profile.race);

@@ -6,7 +6,7 @@ import { GenerationView } from "../components/GenerationView";
 import { Badge, Button, Card, PageHeader, SectionTitle, Select } from "../components/ui";
 import { defaultPreferences, emptyCharacter, latestSnapshot } from "../core/guide";
 import { sameCharacterIdentity } from "../core/characterLocations";
-import { classInfo, defaultDungeons, raceInfo, professionName } from "../core/data";
+import { classInfo, defaultDungeons, raceInfo, professionName, taxiLandingChoices } from "../core/data";
 import { suggestedWorkers } from "../core/parallel";
 import type { CharacterProfile, Guide, PlanPreferences, PlanRequest } from "../core/types";
 import { ArrowLeft, ArrowRight, Check, Compass, RefreshCw, Sparkles, UserRound } from "lucide-react";
@@ -67,6 +67,9 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     }
     return source.character;
   });
+  const [landing, setLanding] = useState<{ capture: CharacterProfile; id: number }>();
+  const inFlight = character.source === "addon" && character.onTaxi === true;
+  const startingFlightPoint = inFlight && landing?.capture === character ? landing.id : undefined;
   const [targetLevel, setTargetLevel] = useState(() => source?.summary.targetLevel ?? 60);
   // The dungeon set the wizard picked for us. While the selection still matches it, the
   // default follows the character's level; once the player ticks something themselves we
@@ -125,10 +128,10 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const requestPreview = useMemo<PlanRequest>(
     () => ({
       name: regenerating ? source?.name : name.trim() || undefined,
-      character,
+      character, startingFlightPoint,
       preferences: { ...preferences, targetLevel },
     }),
-    [character, name, preferences, regenerating, source, targetLevel],
+    [character, name, preferences, regenerating, source, startingFlightPoint, targetLevel],
   );
 
   if (!dataset) return null;
@@ -316,6 +319,16 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
               }
             />
             <div className="wizard-review-body">
+              {inFlight && (
+                <label className="field">
+                  <span>Flight destination</span>
+                  <Select value={startingFlightPoint ?? ""} onChange={id => setLanding({ capture: character, id: Number(id) })}>
+                    <option value="">Choose your landing station</option>
+                    {taxiLandingChoices(dataset, character.race).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </Select>
+                  <small className="muted">Your profile was captured during a flight. Start the route at your destination, or sync again after landing.</small>
+                </label>
+              )}
               {regenerating ? (
                 <div className="summary-line">
                   <Sparkles size={16} />
@@ -354,7 +367,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
             </div>
             <div className="wizard-footer">
               <Button variant="ghost" onClick={() => setStep("journey")} icon={<ArrowLeft size={16} />}>Back</Button>
-              <Button variant="primary" size="lg" onClick={generate} icon={<Sparkles size={17} />}>{regenerating ? "Regenerate guide" : "Generate guide"}</Button>
+              <Button variant="primary" size="lg" disabled={inFlight && !startingFlightPoint} onClick={generate} icon={<Sparkles size={17} />}>{regenerating ? "Regenerate guide" : "Generate guide"}</Button>
             </div>
           </Card>
           <aside className="wizard-aside" aria-label="Route summary">

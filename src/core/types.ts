@@ -493,6 +493,8 @@ export interface ItemRecord {
   vendorPackSize?: number;
   /** Standard price in copper for one whole purchase lot, before personal discounts. */
   vendorLotCopper?: number;
+  /** Merchant IDs whose ordinary payment method and full base price were corroborated. */
+  vendorCopperSellers?: number[];
   vendorRequirements?: { faction: number; points: number; merchantsFavor?: number };
   /** This item is restricted to specific object templates or individual chest placements. */
   objectLootScope?: "source" | "spawn";
@@ -687,6 +689,8 @@ export interface CharacterProfile {
   xp: number;
   xpMax?: number;
   rested?: number;
+  /** The addon observed the player aboard a taxi when it captured this profile. */
+  onTaxi?: true;
   zone?: number;
   zoneName?: string;
   x?: number;
@@ -737,6 +741,8 @@ export interface PlanPreferences {
 
 export interface PlanRequest {
   name?: string;
+  /** A destination explicitly selected for an in-flight snapshot. */
+  startingFlightPoint?: number;
   character: CharacterProfile;
   preferences: PlanPreferences;
 }

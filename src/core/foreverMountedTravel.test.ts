@@ -177,8 +177,23 @@ it("books the two cheaper flights separately for Ironband's Progress Report", as
     preferences: defaultPreferences(18) })).steps.filter(s => s.kind === "fly").map(s => [s.flightTo, s.fareCopper]);
   expect(await route(219)).toEqual([]);
   expect(await route(220)).toEqual([[8, 110], [6, 110]]);
+  expect(await route(329)).toEqual([[8, 110], [6, 110]]); // One copper short of the direct ticket.
   expect(await route(330)).toEqual([[6, 330]]);
 });
+
+it.each([[6, 23, 40, 2864, 730, 7.945], [1, 64, 32, 1132, 630, 5.023]] as const)(
+  "uses a faster single booking for race %i from station %i to %i", async (race, from, to, id, fare, elapsed) => {
+    const q = data.questById.get(id)!, start = data.flightById.get(from)!;
+    const scope = { ...data, quests: [q], questById: new Map([[id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+    const character = { ...emptyCharacter(race, 1, q.level), zone: start.zone, x: start.x, y: start.y, z: start.z,
+      moneyCopper: 5000, questLog: [{ questId: id, title: q.name, readyForTurnIn: true }] };
+    const guide = await planRoute(scope, { character, preferences: defaultPreferences(q.level + 1) });
+    expect(guide.steps.filter(s => s.kind === "fly").map(s => [s.flightTo, s.fareCopper])).toEqual([[to, fare]]);
+    const legs = new FlightRoutes(applyPlanningOverrides(data, character)).path(from, to, 5000)!;
+    expect(legs.map(leg => leg.to.id)).toEqual([to]);
+    expect(legs[0].minutes + 1).toBeCloseTo(elapsed, 4);
+  },
+);
 
 it("replans the whole journey to Talvash when a quest fee leaves enough for the Stormwind flight and tram", async () => {
   const q = data.questById.get(2948)!;

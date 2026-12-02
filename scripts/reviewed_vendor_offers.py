@@ -2,6 +2,21 @@
 The Forever Merchant's Favor vendor list records 1,200 currency 3402 for each
 license (270887/270888); m_vendor_stock records stock, not the purchase price.
 """
+import csv
+from collections import defaultdict
+from functools import cache
+from pathlib import Path
+
+
+@cache
+def recorded_lots():
+    result = defaultdict(dict)
+    with Path(__file__).with_name("forever-vendor-prices.csv").open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            result[int(row["item"])][int(row["npc"])] = int(row["lot_copper"]), int(row["lot_units"])
+    return result
+
+
 # Reagent Bot and Repair Bot are deployed at a campfire using Engineering.
 # https://www.wowhead.com/forever/item=279949/repair-bot
 CAMP_BOTS = {242498, 254695}
@@ -30,6 +45,20 @@ VENDOR_LOT_COPPER = {159: 25, 2686: 50, 18629: 500000, 18663: 1500000, 18670: 50
 def apply_item(item):
     if item["id"] in VENDOR_LOT_COPPER:
         item["vendorLotCopper"] = VENDOR_LOT_COPPER[item["id"]]
+    elif offers := recorded_lots().get(item["id"]):
+        sellers = sorted(s["id"] for s in item["sources"] if s["type"] == "vendor" and s.get("locations")
+                         and not s.get("maxCount") and s["id"] in offers)
+        if sellers:
+            # Never transfer an observed price or payment method to another merchant.
+            prices = {offers[npc] for npc in sellers}
+            if len(prices) != 1:
+                raise ValueError(f"Conflicting base lot for item {item['id']}")
+            copper, units = prices.pop()
+            item.update(vendorLotCopper=copper, vendorCopperSellers=sellers)
+            if units > 1:
+                item["vendorPackSize"] = units
+            if item["id"] in VENDOR_PACKS and VENDOR_PACKS[item["id"]] != units:
+                raise ValueError(f"Conflicting vendor lot size for item {item['id']}")
     if item["id"] in VENDOR_PACKS:
         item["vendorPackSize"] = VENDOR_PACKS[item["id"]]
     offer = OFFERS.get(item["id"])

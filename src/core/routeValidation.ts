@@ -125,7 +125,7 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
     }
     if (s.vendorCopper != null) {
       const purchase = s.shoppingItem;
-      if (!purchase?.quantity || s.vendorCopper !== vendorPurchaseCopper(world.items[purchase.id], purchase.quantity))
+      if (!purchase?.quantity || s.vendorCopper !== vendorPurchaseCopper(world.items[purchase.id], purchase.quantity, s.npcId))
         return problem("invalid vendor purchase price");
       if (player.moneyCopper != null && s.vendorCopper > copper) return problem("vendor purchase exceeds available money");
       copper = Math.max(0, copper - s.vendorCopper);

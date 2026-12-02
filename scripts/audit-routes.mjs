@@ -15,7 +15,7 @@ try {
   const { carriedQuestId, completedQuestHistory } = await server.ssrLoadModule("/src/core/questInventory.ts");
   const { startingReputation } = await server.ssrLoadModule("/src/core/reputationSources.ts");
   const { APPRENTICE_RIDING, openingSpells, ridingReward } = await server.ssrLoadModule("/src/core/riding.ts");
-  const { defaultPreferences, emptyCharacter } = await server.ssrLoadModule("/src/core/guide.ts");
+  const { defaultPreferences, emptyCharacter, formatMoney } = await server.ssrLoadModule("/src/core/guide.ts");
   const { applyPlanningOverrides } = await server.ssrLoadModule("/src/core/planningOverrides.ts");
   const { PlannerQuestIndex } = await server.ssrLoadModule("/src/core/plannerIndex.ts");
   const { decodeGuide, encodeGuide } = await server.ssrLoadModule("/src/core/addon.ts");
@@ -141,6 +141,14 @@ try {
       if (ids.has(card.id)) report("duplicate step ID");
       ids.add(card.id);
       const addonStep = exported[i];
+      if (card.kind === "fly" && card.fareCopper != null && !addonStep.detail?.includes(
+        card.fareCopper === 0 ? "Free flight" : `Base fare ${formatMoney(card.fareCopper)}`)) report("addon export lost the flight fare");
+      if (character.moneyCopper != null) {
+        copper -= (card.vendorCopper ?? 0) + (card.fareCopper ?? 0);
+        if (copper < 0) report("bookings, purchases or training exceeded the purse at this step");
+      } else if (card.vendorCopper != null) {
+        copper = Math.max(0, copper - card.vendorCopper);
+      }
       if (card.id !== addonStep.id || card.kind !== addonStep.kind || card.questId !== addonStep.questId) report("export changed the step identity");
       if (addonStep.zone !== card.zone || addonStep.npcId !== (card.npcId || undefined) ||
           addonStep.sourceItem !== (card.sourceItem || undefined)) report("addon export changed the map, NPC or quest item");
