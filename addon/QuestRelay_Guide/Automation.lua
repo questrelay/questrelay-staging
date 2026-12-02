@@ -361,10 +361,25 @@ function QuestRelay:AutoQuestGossip()
   end
 end
 
+local function publicValue(value)
+  if not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+local function readDialogueValue(getter, ...)
+  if not getter then return end
+  local ok, value = pcall(getter, ...)
+  if ok then return publicValue(value) end
+end
+
+local function dialogQuestID()
+  local id = readDialogueValue(GetQuestID)
+  if type(id) == "number" and id > 0 then return id end
+end
+
 function QuestRelay:AutoQuestDetail()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   if QuestRelayDB.settings.autoAccept == false then return end
-  local questId = GetQuestID and GetQuestID()
+  local questId = dialogQuestID()
   if not questId then return end
   if not self:WantedQuest(questId)
     and not self:HasRequiredQuestItems(questId)
@@ -379,7 +394,7 @@ end
 function QuestRelay:AutoQuestProgress()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   if QuestRelayDB.settings.autoTurnIn == false then return end
-  local questId = GetQuestID and GetQuestID()
+  local questId = dialogQuestID()
   if not questId then return end
   if IsQuestCompletable and IsQuestCompletable() then CompleteQuest() end
 end
@@ -387,7 +402,7 @@ end
 function QuestRelay:AutoQuestComplete()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
   if QuestRelayDB.settings.autoTurnIn == false then return end
-  local questId = GetQuestID and GetQuestID()
+  local questId = dialogQuestID()
   if not questId then return end
   local choices = GetNumQuestChoices and GetNumQuestChoices() or 0
   if choices <= 1 then
@@ -709,6 +724,47 @@ function QuestRelay:Init()
   end
 end
 
+local dialogueActions = {
+  GOSSIP_SHOW = "AutoQuestGossip", QUEST_GREETING = "AutoQuestGossip",
+  QUEST_DETAIL = "AutoQuestDetail", QUEST_PROGRESS = "AutoQuestProgress", QUEST_COMPLETE = "AutoQuestComplete",
+}
+local dialogueText = { QUEST_DETAIL = "GetQuestText", QUEST_PROGRESS = "GetProgressText", QUEST_COMPLETE = "GetRewardText" }
+local pendingDialogue
+
+local function spokenReads(event)
+  local part = dialogueText[event] and "quests" or "gossip"
+  if not (Spoken and Spoken.GetSource and Spoken.IsPartOn and Spoken:GetSource(part) and Spoken:IsPartOn(part)) then return false end
+  local reader = VoiceOver and VoiceOver.Addon
+  return not (reader and reader.ReadsItself) or reader:ReadsItself(event)
+end
+
+local function automateDialogue(event)
+  pendingDialogue = nil
+  if not QuestRelay.Frame or (IsShiftKeyDown and IsShiftKeyDown()) then return end
+  local method = dialogueActions[event]
+  local ok, narrates = pcall(spokenReads, event)
+  if not (ok and narrates and C_Timer and C_Timer.After) then
+    QuestRelay[method](QuestRelay)
+    return
+  end
+  local textAPI = dialogueText[event]
+  local page = { event = event, quest = textAPI and dialogQuestID(), giver = readDialogueValue(UnitGUID, "npc") }
+  pendingDialogue = page
+  -- Spoken captures live globals during the same WoW event, then can read the
+  -- snapshot on acceptance. If the client hasn't populated them, its watcher
+  -- needs 0.4 seconds of stable text sampled at 10 Hz.
+  local getText = textAPI and _G[textAPI]
+  local text = readDialogueValue(getText)
+  local delay = textAPI and (not page.quest or not text or text == "") and 0.7 or 0
+  C_Timer.After(delay, function()
+    if pendingDialogue ~= page then return end
+    pendingDialogue = nil
+    if not QuestRelay.Frame or (page.quest and dialogQuestID() ~= page.quest) then return end
+    if page.giver and readDialogueValue(UnitGUID, "npc") ~= page.giver then return end
+    QuestRelay[method](QuestRelay)
+  end)
+end
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
@@ -727,6 +783,7 @@ frame:RegisterEvent("PLAYER_XP_UPDATE")
 frame:RegisterEvent("TAXIMAP_OPENED")
 frame:RegisterEvent("HEARTHSTONE_BOUND")
 frame:RegisterEvent("GOSSIP_SHOW")
+frame:RegisterEvent("GOSSIP_CLOSED")
 frame:RegisterEvent("QUEST_GREETING")
 frame:RegisterEvent("QUEST_DETAIL")
 frame:RegisterEvent("QUEST_PROGRESS")
@@ -766,10 +823,17 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
       QuestRelay:RefreshAll()
       QuestRelay:CheckTravel()
     end
-  elseif event == "QUEST_ACCEPTED" then
-    if QuestRelay.Frame then QuestRelay:OnQuestAccepted(arg1) end
-  elseif event == "QUEST_TURNED_IN" then
-    if QuestRelay.Frame then QuestRelay:OnQuestTurnedIn(arg1) end
+  elseif event == "QUEST_ACCEPTED" or event == "QUEST_TURNED_IN" then
+    -- Classic supplies a log index before the accepted quest ID, modern clients just the ID.
+    local id = arg1
+    if event == "QUEST_ACCEPTED" and type(arg2) ~= "nil" then id = arg2 end
+    id = publicValue(id)
+    if pendingDialogue and dialogueText[pendingDialogue.event] and (not pendingDialogue.quest or pendingDialogue.quest == id) then
+      pendingDialogue = nil
+    end
+    if QuestRelay.Frame and type(id) == "number" and id > 0 then
+      if event == "QUEST_ACCEPTED" then QuestRelay:OnQuestAccepted(id) else QuestRelay:OnQuestTurnedIn(id) end
+    end
   elseif event == "UPDATE_FACTION" or event == "FACTION_STANDING_CHANGED" then
     local step = QuestRelay.Frame and QuestRelay:CurrentStep()
     if step and step.reputationTarget and QuestRelay.FarmStandingChanged then QuestRelay:FarmStandingChanged(step) end
@@ -798,22 +862,19 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
     if QuestRelay.Frame then QuestRelay:OnFlightMapOpened() end
   elseif event == "HEARTHSTONE_BOUND" then
     if QuestRelay.Frame then QuestRelay:CheckHearthstoneBound() end
-  elseif event == "GOSSIP_SHOW" or event == "QUEST_GREETING" then
-    if QuestRelay.Frame then QuestRelay:AutoQuestGossip() end
-  elseif event == "QUEST_DETAIL" then
-    if QuestRelay.Frame then QuestRelay:AutoQuestDetail() end
-  elseif event == "QUEST_PROGRESS" then
-    if QuestRelay.Frame then QuestRelay:AutoQuestProgress() end
-  elseif event == "QUEST_COMPLETE" then
-    if QuestRelay.Frame then
-      QuestRelay:AutoQuestComplete()
+  elseif dialogueActions[event] then
+    automateDialogue(event)
+    if event == "QUEST_COMPLETE" and QuestRelay.Frame then
       QuestRelay:RefreshRewardMarks()
       -- Item links can arrive a frame after the reward window opens.
       if C_Timer and C_Timer.After then
         C_Timer.After(0.1, function() QuestRelay:RefreshRewardMarks() end)
       end
     end
+  elseif event == "GOSSIP_CLOSED" then
+    if pendingDialogue and not dialogueText[pendingDialogue.event] then pendingDialogue = nil end
   elseif event == "QUEST_FINISHED" then
+    pendingDialogue = nil
     if QuestRelay.Frame then QuestRelay:HideRewardMarks() end
   elseif event == "UNIT_DIED" then
     if QuestRelay.Frame then QuestRelay:OnUnitDied(arg1) end
