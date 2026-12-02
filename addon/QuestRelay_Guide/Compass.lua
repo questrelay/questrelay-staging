@@ -189,6 +189,11 @@ end
 function QuestRelay:BearingTo(step)
   local x, y = stepCoordinates(step)
   if not x then return nil end
+  -- Some dungeon maps retain the outdoor entrance position. It cannot be used
+  -- for either a compass bearing or automatic progress on an outdoor step.
+  if self.ZoneMaps and self.ZoneMaps[step.zone] and IsInInstance and IsInInstance() then
+    return nil, nil, nil, "Inside instance"
+  end
   return bearingToMapPoint(self, step.mapID or self:MapForZone(step.zoneName, step.zone), x, y)
 end
 
@@ -692,8 +697,8 @@ function QuestRelay:StepPositionOnMap(step, mapID)
   end
   local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, stepMap, CreateVector2D(x, y))
   if not ok or not continent or not world then return nil end
-  local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, world, mapID)
-  if not ok2 or not pos then return nil end
+  local ok2, mapped, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, world, mapID)
+  if not ok2 or mapped ~= mapID or not pos then return nil end
   local mx, my
   if pos.GetXY then mx, my = pos:GetXY() else mx, my = pos.x, pos.y end
   if not mx or not my or mx < 0 or mx > 1 or my < 0 or my > 1 then return nil end

@@ -2,11 +2,11 @@
 
 The route audit covers every quest shipped with Quest Relay. It distinguishes a quest the planner can complete from pickup, a quest it can finish using the character's inventory or log, and a quest it withheld in the tested conditions.
 
-## December 2 route replay
+## December 3 route replay
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 61,209 scenarios and replayed 83,565 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,291 scenarios and replayed 83,602 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
@@ -27,6 +27,12 @@ Tallow offers *The Hammer May Fall* until the player accepts Drum Fel’s first 
 
 During sync and regeneration, a partial addon export can omit earlier turn-ins. Quest Relay carries forward confirmed completions for the same character when the catalog verifies that the quest permanently closes an introduction. This includes the first *Call to Arms*. An earlier acceptance alone leaves the player free to abandon the quest and return to Tallow.
 
+## Timed deliveries
+
+The planner checks how much time remained when the addon read the quest log, how long ago that happened, and how long the route takes to reach the recipient. For *Scalding Mornbrew Delivery*, the five-minute limit starts at pickup. If the search outlasts the delivery window, the preview can replace the expired route before saving. The follow-up, *Bring Back the Mug*, remains available when an older addon export mistakenly copied the delivery timer onto it. Sync again to capture an active timer if the export lacks a reliable countdown. [Forever quest timer UI](https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_QuestTimer/Blizzard_QuestTimer.lua#L62-L70)
+
+The per-quest audit exercises every cataloged timed quest with a fresh countdown. It also checks two ready-to-deliver characters already at the recipient, one with an expired timer and one with a missing countdown. Neither can earn credit for that timed hand-in in the generated route.
+
 ## Carried quest items
 
 The game can retain a completed objective after the player deposits the items in the bank. With four Akiris Reeds in the bags, both Horde and Alliance guides now ask for the remaining six even if the log still reports ten. For *Caught!*, the guide keeps credit for Dark Iron Geologist kills while checking how much Silk Cloth the player still carries. Exports without a readable bag inventory continue to use the quest log. An eligible worn set piece also counts toward its equipment exchange.
@@ -34,6 +40,8 @@ The game can retain a completed objective after the player deposits the items in
 ## Buying and completing flights
 
 The flight step keeps its departure pin and a separate landing point. A ticket purchase leaves the step active until the character lands. A manually selected flight to the same destination counts too. The addon includes landing points for the 79 taxi destinations used by the planner, so existing guides can use their saved destination node IDs.
+
+An outdoor walking step advances when the character reaches it alive and on foot. An instance entrance can remain the last outdoor position while the player is inside. The compass ignores that stale position when checking an outdoor destination.
 
 ## Outdoor combat levels in Forever
 

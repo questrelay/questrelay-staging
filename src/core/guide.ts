@@ -17,6 +17,7 @@ import type {
   StepKind,
 } from "./types";
 import { profileMapPosition, questXpFactor, xpForLevel } from "./data";
+import { importedQuestTimer } from "./questTimers";
 import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
 import { normalizeProfessions } from "./professions";
@@ -368,7 +369,10 @@ export function applyProfile(
   for (const entry of profile.questLog ?? []) {
     if (entry.failed) continue;
     const id = carriedQuestId(dataset, entry, profile);
-    if (id) logById.set(id, entry);
+    if (id) {
+      const timer = importedQuestTimer(entry, dataset.questById.get(id), captured, Date.now());
+      if (!timer || (timer.measured && timer.remaining > 0)) logById.set(id, entry);
+    }
   }
   const readyIds = new Set<number>();
   const missingByQuest = new Map<number, Set<number>>();
@@ -607,7 +611,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     questLog: (profile.questLog ?? []).map((q) => ({ title: q.title, questId: q.questId,
       ...(q.failed === true ? { failed: true } : {}),
       ...(typeof q.timeLeftSeconds === "number" && Number.isFinite(q.timeLeftSeconds) && q.timeLeftSeconds >= 0
-        ? { timeLeftSeconds: Math.floor(q.timeLeftSeconds) } : {}),
+        ? { timeLeftSeconds: Math.floor(q.timeLeftSeconds), ...(q.timeLeftVerified === true ? { timeLeftVerified: true } : {}) } : {}),
       ...(typeof q.readyForTurnIn === "boolean" ? { readyForTurnIn: q.readyForTurnIn } : {}), objectives: q.objectives })),
     professions: normalizeProfessions(profile.professions, dataset.meta.professions),
     reputations: (profile.reputations ?? [])

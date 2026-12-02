@@ -51,7 +51,7 @@ scope.onmessage = async (event: MessageEvent) => {
     if (message.initial) {
       const guide = await generate({ ...search.initial(), onProgress: report });
       const score = scoreRoute(guide, mandatory);
-      search.observe(score);
+      search.observe(score, guide.timedStartBy);
       scope.postMessage({ type: "initial", guide, score });
       await new Promise(resolve => setTimeout(resolve, 0));
     }
@@ -63,9 +63,9 @@ scope.onmessage = async (event: MessageEvent) => {
       const guide = await generate({ ...search.next(), background: true });
       runs += 1;
       const score = scoreRoute(guide, mandatory);
-      const comparison = search.observe(score);
+      const comparison = search.observe(score, guide.timedStartBy);
       if (comparison === null || comparison > 0) {
-        scope.postMessage({ type: "candidate", score });
+        scope.postMessage({ type: "candidate", score, timedStartBy: guide.timedStartBy });
         try {
           scope.postMessage(guide);
         } catch (error) {

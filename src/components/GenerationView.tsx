@@ -3,6 +3,7 @@ import { useApp } from "../state";
 import { confirmAction, isDesktop } from "../core/desktop";
 import type { Dataset, Guide, PlanProgress, PlanRequest } from "../core/types";
 import { optimizeRouteParallel } from "../core/parallel";
+import { routeTimerExpired } from "../core/questTimers";
 import { missingRequiredDungeons } from "../core/planner";
 import { formatDuration, formatNumber, standingLabel } from "../core/guide";
 import { GenerationRoutePreview } from "./GenerationRoutePreview";
@@ -16,6 +17,7 @@ export function GenerationView({
   savedGuide,
   onDone,
   onCancel,
+  onTimerExpired,
   useLabel = "Use this route",
   workers: workerLimit,
   budgetMs = 120_000,
@@ -25,12 +27,21 @@ export function GenerationView({
   savedGuide?: Guide;
   onDone: (guide: Guide) => Promise<string | null>;
   onCancel: () => void;
+  onTimerExpired: () => void;
   useLabel?: string;
   workers?: number;
   budgetMs?: number;
 }) {
   const [progress, setProgress] = useState<PlanProgress | null>(null);
   const [best, setBest] = useState<Guide | null>(null);
+  const [pastStart, setPastStart] = useState(false);
+  useEffect(() => {
+    const limit = best?.timedStartBy;
+    setPastStart(limit != null && Date.now() >= limit);
+    if (limit == null || limit <= Date.now()) return;
+    const timer = window.setTimeout(() => setPastStart(true), limit - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [best?.timedStartBy]);
   const [runs, setRuns] = useState(0);
   const [searching, setSearching] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,11 +59,10 @@ export function GenerationView({
     const currentPause = pausedAt.current ? now - pausedAt.current : 0;
     return Math.max(0, (now - startedAt.current - pausedTotal.current - currentPause) / 1000);
   }, []);
-  const { setNavigationGuard, navigate, exportGuideFile } = useApp();
+  const { setNavigationGuard, navigate, exportGuideFile, notify } = useApp();
   const leaving = useRef(false);
   const confirming = useRef(false);
   const saving = useRef(false);
-  const bestRef = useRef<Guide | null>(null);
   const searchingRef = useRef(true);
   // The search can report many improvements per second. Buffer them and move
   // the visible page twice a second instead of on every worker callback.
@@ -69,7 +79,6 @@ export function GenerationView({
     const next = pending.current;
     if (!next.dirty) return;
     next.dirty = false;
-    bestRef.current = next.best;
     setProgress(next.progress);
     setBest(next.best);
     setRuns(next.runs);
@@ -77,48 +86,41 @@ export function GenerationView({
     setLastImprovement(next.lastImprovement);
   }, []);
 
-  useEffect(() => {
-    bestRef.current = best;
-  }, [best]);
+  const discardMessage = useCallback(() => {
+    if (pending.current.best) return "A route has been generated but not saved. Leave and discard it?";
+    if (searchingRef.current) return "A route is still being generated. Leave and discard it?";
+  }, []);
 
-  useEffect(() => {
-    searchingRef.current = searching;
-  }, [searching]);
-
-  const confirmDiscard = useCallback(async (message: string) => {
+  const confirmDiscard = useCallback(async (message?: string) => {
     if (leaving.current) return true;
     if (confirming.current || saving.current) return false;
+    const pendingMessage = discardMessage();
+    if (!pendingMessage) return true;
     confirming.current = true;
     try {
-      return await confirmAction(message);
+      return await confirmAction(message ?? pendingMessage);
     } finally {
       confirming.current = false;
     }
-  }, []);
+  }, [discardMessage]);
 
   useEffect(() => {
     leaving.current = false;
-    const guard = () => {
-      const message = bestRef.current
-        ? "A route has been generated but not saved. Leave and discard it?"
-        : searchingRef.current
-          ? "A route is still being generated. Leave and discard it?"
-          : "A route was generated but not saved. Leave and discard it?";
-      return confirmDiscard(message);
-    };
-    setNavigationGuard(guard);
+    setNavigationGuard(confirmDiscard);
     return () => setNavigationGuard(null);
   }, [confirmDiscard, setNavigationGuard]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (leaving.current) return;
+      const message = discardMessage();
+      if (!message) return;
       event.preventDefault();
-      event.returnValue = "A route is still being generated.";
+      event.returnValue = message;
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  }, [discardMessage]);
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -148,6 +150,7 @@ export function GenerationView({
     let cancelled = false;
     const ac = new AbortController();
     controller.current = ac;
+    searchingRef.current = true;
     startedAt.current = Date.now();
     pausedAt.current = 0;
     pausedTotal.current = 0;
@@ -202,6 +205,7 @@ export function GenerationView({
       })
       .finally(() => {
         if (!cancelled) {
+          searchingRef.current = false;
           flushLive();
           setSearching(false);
           setPaused(false);
@@ -222,6 +226,11 @@ export function GenerationView({
     // Applying a regeneration must save the candidate whose changes are visible.
     const route = savedGuide ? best : pending.current.best ?? best;
     if (!route) return;
+    if (routeTimerExpired(route)) {
+      notify("A timed hand-in can no longer be reached. Updating the route for review.");
+      onTimerExpired();
+      return;
+    }
     saving.current = true;
     let id: string | null;
     try {
@@ -336,7 +345,8 @@ export function GenerationView({
               />
             </div>
           )}
-          {best && searching && (
+          {best && pastStart && <p className="muted small generation-note">The remaining quest timer is too short for this route. Refresh it to update the hand-in.</p>}
+          {best && !pastStart && searching && (
             <p className="muted small generation-note">
               {partial ? (
                 paused ? "Search is paused. This route still has unmet goals." : "Some selected goals are still open. Save this partial route now, or let the search continue."
@@ -366,10 +376,10 @@ export function GenerationView({
         <div className="generation-actions">
           {best && (
             <Button variant="primary" onClick={useThis} icon={<CheckCircle2 size={16} />}>
-              {useLabel}
+              {pastStart ? "Refresh route" : useLabel}
             </Button>
           )}
-          {unsavedRoute && (
+          {unsavedRoute && !routeTimerExpired(unsavedRoute) && (
             <Button variant="secondary" onClick={() => exportGuideFile(unsavedRoute)}>Export unsaved route</Button>
           )}
           {searching && control && (
@@ -392,7 +402,7 @@ export function GenerationView({
         <Card className="error-card">
           <h3>Could not finish the route</h3>
           <p>{error}</p>
-          <Button variant="secondary" onClick={onCancel}>Back to setup</Button>
+          <Button variant="secondary" onClick={cancel}>Back to setup</Button>
         </Card>
       )}
     </div>

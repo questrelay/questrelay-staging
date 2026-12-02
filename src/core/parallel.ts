@@ -1,4 +1,5 @@
 import { betterRoute, createRoutePlanner, optimizeRoute, RouteSearch, scoreRoute, type OptimizeOptions, type RouteScore } from "./planner";
+import { routeTimerExpired } from "./questTimers";
 import type { Dataset, Guide, PlanProgress, PlanRequest } from "./types";
 
 export interface ParallelOptions extends OptimizeOptions {
@@ -24,7 +25,7 @@ type WorkerMessage =
   | { type: "ready" }
   | { type: "progress"; progress: PlanProgress }
   | { type: "initial"; guide: Guide; score: RouteScore }
-  | { type: "candidate"; score: RouteScore }
+  | { type: "candidate"; score: RouteScore; timedStartBy?: number }
   | { type: "stats"; runs: number }
   | { type: "error"; message: string };
 
@@ -102,12 +103,18 @@ export async function optimizeRouteParallel(
   const mandatoryDungeons = request.preferences.mandatoryDungeons ?? [];
   let best = initial.guide;
   let bestScore = initial.score;
+  if (routeTimerExpired(best)) {
+    initial.worker.terminate();
+    options.onWorkers?.(1);
+    return optimizeRoute(dataset, request, options);
+  }
   let runs = 1;
   const limit = options.maxRuns ?? Infinity;
   options.onRoute?.(best, bestScore, runs);
   options.onRuns?.(runs);
   if (options.signal?.aborted || runs >= limit) {
     initial.worker.terminate();
+    if (routeTimerExpired(best)) return optimizeRoute(dataset, request, { ...options, maxRuns: 1 });
     return { guide: best, score: bestScore, runs };
   }
 
@@ -121,7 +128,7 @@ export async function optimizeRouteParallel(
   let pausedAt = 0;
   let pausedFor = 0;
 
-  return await new Promise<ParallelResult>((resolve) => {
+  const result = await new Promise<ParallelResult>((resolve) => {
     const deadline = Date.now() + (options.timeBudgetMs ?? 120_000);
     const effectiveDeadline = () => deadline + pausedFor + (paused ? Date.now() - pausedAt : 0);
     const reportConcurrency = () => options.onWorkers?.(workers.size);
@@ -163,8 +170,8 @@ export async function optimizeRouteParallel(
           if (finished) break;
           runs += 1;
           const score = scoreRoute(guide, mandatoryDungeons);
-          fallbackSearch.observe(score);
-          if (betterRoute(score, bestScore)) {
+          fallbackSearch.observe(score, guide.timedStartBy);
+          if (!routeTimerExpired(guide) && (routeTimerExpired(best) || betterRoute(score, bestScore))) {
             best = guide;
             bestScore = score;
             options.onRoute?.(best, bestScore, runs);
@@ -195,7 +202,7 @@ export async function optimizeRouteParallel(
       }
       workers.add(worker);
       let workerRuns = 0;
-      let candidate: RouteScore | undefined;
+      let candidate: Extract<WorkerMessage, { type: "candidate" }> | undefined;
       const workerFailed = (reason: unknown) => {
         if (finished || !workers.delete(worker)) return;
         clearTimeout(starting.get(worker));
@@ -212,13 +219,13 @@ export async function optimizeRouteParallel(
         // A worker posts its score and guide in FIFO order. Reading event.data
         // materializes the guide on the UI thread, so compare before touching it.
         if (candidate) {
-          const score = candidate;
+          const header = candidate;
           candidate = undefined;
-          if (betterRoute(score, bestScore)) {
+          if (!routeTimerExpired(header) && (routeTimerExpired(best) || betterRoute(header.score, bestScore))) {
             const guide = event.data as Guide | null;
-            if (guide) {
+            if (guide && !routeTimerExpired(guide)) {
               best = guide;
-              bestScore = score;
+              bestScore = header.score;
               options.onRoute?.(best, bestScore, runs);
             }
           }
@@ -226,7 +233,7 @@ export async function optimizeRouteParallel(
         }
         const message = event.data as WorkerMessage;
         if (message.type === "candidate") {
-          candidate = message.score;
+          candidate = message;
         } else if (message.type === "stats" && typeof message.runs === "number" && message.runs > workerRuns) {
           runs += message.runs - workerRuns;
           workerRuns = message.runs;
@@ -250,4 +257,10 @@ export async function optimizeRouteParallel(
     options.onControl?.({ pause, resume });
     if (workers.size > 1) reportConcurrency();
   });
+  if (!routeTimerExpired(result.guide)) return result;
+  const guide = await createRoutePlanner(dataset, request)({ signal: options.signal });
+  const score = scoreRoute(guide, mandatoryDungeons);
+  options.onRoute?.(guide, score, result.runs + 1);
+  options.onRuns?.(result.runs + 1);
+  return { guide, score, runs: result.runs + 1 };
 }

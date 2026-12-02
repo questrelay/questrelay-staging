@@ -1,4 +1,5 @@
 import { hasClass, hasRace, sameQuestCamp } from "./data";
+import { importedQuestTimer } from "./questTimers";
 import { eligibleItemLocations } from "./combat";
 import { carriedQuestId, missingTurnInMaterials, openingBagItems, questLogReady, questStarterProblem } from "./questInventory";
 import type { PlannerQuestIndex } from "./plannerIndex";
@@ -40,6 +41,8 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
   const importedReady = new Set<number>();
   const bags = player.bagItems != null ? openingBagItems(player, world) : undefined;
   const equipped = new Set(player.equippedGear);
+  const unknownCountdown = new Set<number>();
+  const captured = Date.parse(player.updatedAt ?? "");
   for (const entry of player.questLog ?? []) {
     const id = carriedQuestId(world, entry, player);
     if (id && !entry.failed) {
@@ -48,6 +51,8 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       const costs = index.itemCosts.get(id);
       const missing = quest && bags && costs && missingTurnInMaterials(quest, costs, bags, equipped);
       if (questLogReady(entry, quest, missing)) importedReady.add(id);
+      const timer = importedQuestTimer(entry, quest, captured, Date.now());
+      if (timer && !timer.measured) unknownCountdown.add(id);
     }
   }
   const reserved = (player.questLog?.length ?? 0) - held.size;
@@ -155,6 +160,7 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       if (!inline && !q.instantTurnIn && !held.has(q.id)) return problem("hand-in of a quest missing from log");
       if (clock > (deadlines.get(q.id) ?? Infinity) + 1e-6) return problem("quest timer expired before hand-in");
       if (unmappedTravel.has(q.id)) return problem("timed hand-in requires travel of unknown duration");
+      if (unknownCountdown.has(q.id)) return problem("the imported quest's remaining countdown is unknown");
       const deliveriesDone = inline ? s.deliveryCount ?? 1 : 1;
       if (!Number.isSafeInteger(deliveriesDone) || deliveriesDone < 1) return problem("invalid number of hand-ins");
       copper += (q.rewardMoney ?? 0) * deliveriesDone;

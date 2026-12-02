@@ -1353,7 +1353,7 @@ describe("objective combat readiness", () => {
       expect(imported.questLog[0].timeLeftSeconds).toBe(5);
       expect(await cards(imported)).toEqual([]);
     }
-    const open = { ...player, questLog: [{ title: delivery.name, questId: delivery.id, timeLeftSeconds: 120, readyForTurnIn: true }] };
+    const open = { ...player, updatedAt: new Date().toISOString(), questLog: [{ title: delivery.name, questId: delivery.id, timeLeftSeconds: 120, readyForTurnIn: true }] };
     expect((await cards(open)).map(s => s.kind)).toEqual(["turnin"]);
     expect(await cards({ ...open, updatedAt: new Date(Date.now() - 180_000).toISOString() })).toEqual([]);
   });
@@ -1363,7 +1363,7 @@ describe("objective combat readiness", () => {
     const delivery = quest({ id: 985, name: "Deliver before nightfall", zone: 13, level: 1, timeLimit: 3600 });
     data.quests.push(delivery);
     data.questById.set(delivery.id, delivery);
-    const player = { ...character, zone: 12, x: 49, y: 49, questLog: [{ questId: delivery.id,
+    const player = { ...character, updatedAt: new Date().toISOString(), zone: 12, x: 49, y: 49, questLog: [{ questId: delivery.id,
       title: delivery.name, readyForTurnIn: true, timeLeftSeconds: 2500 }] };
     const guide = await planRoute(data, { character: player, preferences: { ...preferences, targetLevel: 2 } });
     expect(guide.steps.find(s => s.questId)).toMatchObject({ questId: delivery.id, kind: "turnin" });
@@ -1376,10 +1376,11 @@ describe("objective combat readiness", () => {
       unresolvedRequirements: ["Find the missing courier"] });
     data.quests = [delivery, other];
     data.questById = new Map(data.quests.map(q => [q.id, q]));
-    const generate = (id: number, remaining: number) => planRoute(data, {
-      character: { ...character, questLog: [{ questId: id, title: other.name, timeLeftSeconds: remaining }] },
+    const generate = (id: number, remaining: number, verified = true) => planRoute(data, {
+      character: { ...character, questLog: [{ questId: id, title: other.name, timeLeftSeconds: remaining, timeLeftVerified: verified }] },
       preferences: { ...preferences, targetLevel: 2 },
     });
+    expect((await generate(555555, 1800, false)).steps.some(s => s.kind === "accept" && s.questId === delivery.id)).toBe(true);
     for (const id of [other.id, 555555]) {
       expect((await generate(id, 1800)).steps.some(s => s.kind === "accept" && s.questId === delivery.id)).toBe(false);
       expect((await generate(id, 0)).steps.some(s => s.kind === "accept" && s.questId === delivery.id)).toBe(true);
@@ -2227,7 +2228,7 @@ describe("route timeline", () => {
     data.inns = [{ id: 8931, name: "Heather", zone: 13, x: 50, y: 50 }];
     data.innByZone = new Map([[13, data.inns]]);
     const guide = await planRoute(data, {
-      character: { ...character, questLog: [{ questId: q.id, title: q.name }] }, preferences,
+      character: { ...character, updatedAt: new Date().toISOString(), questLog: [{ questId: q.id, title: q.name, timeLeftSeconds: 3600 }] }, preferences,
     });
     expect(guide.steps.at(-1)?.kind).toBe("turnin");
     expect(guide.steps.some(s => s.kind === "hearth")).toBe(false);

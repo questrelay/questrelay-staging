@@ -188,13 +188,27 @@ do
   function QuestRelay:QuestReadyForTurnIn() return false end
   C_QuestLog.GetTimeAllowed = function(id) assert(id == 3364); return 300, 293 end
   profile.questLog = QuestRelay:QuestLog()
-  assert(profile.questLog[1].timeLeftSeconds == 7)
-  assert(QuestRelay:ProfileJSON():find('"timeLeftSeconds":7', 1, true))
+  assert(profile.questLog[1].timeLeftSeconds == 7 and profile.questLog[1].timeLeftVerified == true)
+  assert(QuestRelay:ProfileJSON():find('"timeLeftSeconds":7,"timeLeftVerified":true', 1, true))
   C_QuestLog.GetTimeAllowed = nil
+  GetQuestLogSelection = function() return 1 end
   GetQuestLogTimeLeft = function(index) assert(index == 1); return 4 end
   assert(QuestRelay:QuestLog()[1].timeLeftSeconds == 4)
   GetQuestLogTimeLeft = nil
   assert(QuestRelay:QuestLog()[1].timeLeftSeconds == nil)
+  function QuestRelay:QuestLogCount() return 2 end
+  function QuestRelay:QuestLogInfo(index) return {questID=index == 1 and 3364 or 3365,title="Delivery"} end
+  GetQuestLogTimeLeft = function(...) assert(select("#",...)==0); return 4 end
+  assert(QuestRelay:QuestLog()[1].timeLeftVerified == true, "the selected-quest legacy reader accepts no argument")
+  assert(QuestRelay:QuestLog()[2].timeLeftVerified == nil)
+  assert(QuestRelay:QuestLog()[2].timeLeftSeconds == nil, "a selected timer must never attach to another quest")
+  GetQuestTimers = function() return 2, 53 end
+  GetQuestIndexForTimer = function(i) return i == 1 and 2 or 1 end
+  local rows = QuestRelay:QuestLog()
+  assert(rows[1].timeLeftSeconds == 53 and rows[2].timeLeftSeconds == 2)
+  C_QuestLog.GetQuestTimers = function() return {{questID=3364, questTimer=0}} end
+  assert(QuestRelay:QuestLog()[1].timeLeftSeconds == 0, "explicit expiry from the ID-matched timer wins")
+  GetQuestTimers, GetQuestIndexForTimer, GetQuestLogTimeLeft, GetQuestLogSelection, C_QuestLog.GetQuestTimers = nil,nil,nil,nil,nil
 end
 -- A Classic keyring travels with the character, but its empty slots cannot hold loot.
 do

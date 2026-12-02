@@ -104,21 +104,55 @@ function QuestRelay:CompletedQuestIds()
   return out
 end
 
-local function questTimeLeft(questId, index)
+-- Legacy GetQuestLogTimeLeft can ignore its argument and return the selected
+-- quest's timer. Blizzard's Classic timer buttons map each timer to a log slot.
+local function questTimers()
+  local byId, bySlot = {}, {}
+  if C_QuestLog and C_QuestLog.GetQuestTimers then
+    local ok, timers = pcall(C_QuestLog.GetQuestTimers)
+    if ok and type(timers) == "table" then
+      for _, t in ipairs(timers) do
+        if type(t.questID) == "number" and type(t.questTimer) == "number" and t.questTimer >= 0 then
+          byId[t.questID] = math.floor(t.questTimer)
+        end
+      end
+    end
+  end
+  if GetQuestTimers and GetQuestIndexForTimer then
+    local ok, timers = pcall(function() return {GetQuestTimers()} end)
+    if ok then
+      for i, seconds in ipairs(timers) do
+        local mapped, slot = pcall(GetQuestIndexForTimer, i)
+        if mapped and type(slot) == "number" and slot > 0 and type(seconds) == "number" and seconds >= 0 then
+          bySlot[slot] = math.floor(seconds)
+        end
+      end
+    end
+  end
+  return byId, bySlot
+end
+
+local function questTimeLeft(questId, index, byId, bySlot)
+  if byId[questId] ~= nil then return byId[questId] end
+  if bySlot[index] ~= nil then return bySlot[index] end
   if questId and C_QuestLog and C_QuestLog.GetTimeAllowed then
-    local total, elapsed = C_QuestLog.GetTimeAllowed(questId)
-    if type(total) == "number" and total > 0 and type(elapsed) == "number" then
+    local ok, total, elapsed = pcall(C_QuestLog.GetTimeAllowed, questId)
+    if ok and type(total) == "number" and total > 0 and type(elapsed) == "number" and elapsed >= 0 then
       return math.max(0, math.floor(total - elapsed))
     end
   end
-  if GetQuestLogTimeLeft then
-    local seconds = GetQuestLogTimeLeft(index)
-    if type(seconds) == "number" and seconds > 0 then return math.floor(seconds) end
+  if GetQuestLogTimeLeft and GetQuestLogSelection then
+    local selected, slot = pcall(GetQuestLogSelection)
+    if not selected or slot ~= index then return end
+    local ok, seconds = pcall(GetQuestLogTimeLeft)
+    if not ok or seconds == nil then ok, seconds = pcall(GetQuestLogTimeLeft, index) end
+    if ok and type(seconds) == "number" and seconds > 0 then return math.floor(seconds) end
   end
 end
 
 function QuestRelay:QuestLog()
   local out = {}
+  local byId, bySlot = questTimers()
   for index = 1, self:QuestLogCount() do
     local info = self:QuestLogInfo(index)
     if info and not info.isHeader and info.title then
@@ -130,12 +164,14 @@ function QuestRelay:QuestLog()
       for _, objective in ipairs(liveRows) do
         objectives[#objectives + 1] = { text = objective.text, done = objective.done }
       end
+      local seconds = questTimeLeft(questId, index, byId, bySlot)
       out[#out + 1] = {
         title = title,
         questId = questId,
         failed = failed or nil,
         readyForTurnIn = self:QuestReadyForTurnIn(questId, info, index, liveRows),
-        timeLeftSeconds = questTimeLeft(questId, index),
+        timeLeftSeconds = seconds,
+        timeLeftVerified = seconds ~= nil or nil,
         objectives = objectives,
       }
     end
@@ -655,6 +691,7 @@ function QuestRelay:ProfileJSON()
     parts[#parts + 1] = '{"title":' .. jsonString(quest.title) .. ',"questId":' .. tostring(quest.questId or 0)
       .. (quest.failed and ',"failed":true' or '')
       .. (quest.timeLeftSeconds == nil and "" or ',"timeLeftSeconds":' .. tostring(quest.timeLeftSeconds))
+      .. (quest.timeLeftVerified and ',"timeLeftVerified":true' or "")
       .. (ready == nil and "" or ',"readyForTurnIn":' .. tostring(ready)) .. ',"objectives":['
     for objectiveIndex, objective in ipairs(quest.objectives or {}) do
       if objectiveIndex > 1 then parts[#parts + 1] = "," end

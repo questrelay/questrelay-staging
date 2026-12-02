@@ -85,7 +85,6 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
       const reputations = suggestedStandings(data, quest, record);
       const goals = [...new Set([...quest.reputationRewards, ...(record?.rewards ?? [])].filter(r => r.amount > 0).map(r => r.faction))]
         .map(factionId => ({ factionId, target: "exalted" }));
-      const timers = quest.timeLimit ? { timeLeftSeconds: quest.timeLimit } : {};
       const knownSpells = quest.requiredSpell > 0 ? [quest.requiredSpell] : [];
       const profile = { zone: quest.start?.zone ?? quest.zone, x: quest.start?.x, y: quest.start?.y,
         moneyCopper: Math.max(2_000_000, -quest.rewardMoney),
@@ -130,10 +129,19 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
         yield { ...context, probe: "encounter", start: higher, target: Math.min(60, higher + 1), profile: { ...profile, bagItems } };
       }
       if (!quest.instantTurnIn) {
-        const log = { questId: quest.id, title: quest.name, ...timers };
-        yield { ...context, probe: "carried", profile: { ...profile, questLog: [...parentLog, { ...log, readyForTurnIn: false }] } };
-        yield { ...context, probe: "ready", profile: { ...profile, bagItems, zone: quest.end?.zone ?? profile.zone,
-          x: quest.end?.x, y: quest.end?.y, questLog: [...parentLog, { ...log, readyForTurnIn: true }] } };
+        const active = { questId: quest.id, title: quest.name };
+        const log = quest.timeLimit ? { ...active, timeLeftSeconds: quest.timeLimit } : active;
+        const captured = quest.timeLimit ? { ...profile, updatedAt: new Date().toISOString() } : profile;
+        yield { ...context, probe: "carried", profile: { ...captured, questLog: [...parentLog, { ...log, readyForTurnIn: false }] } };
+        const atRecipient = { ...captured, bagItems, zone: quest.end?.zone ?? profile.zone, x: quest.end?.x, y: quest.end?.y };
+        const ready = { ...atRecipient, questLog: [...parentLog, { ...log, readyForTurnIn: true }] };
+        yield { ...context, probe: "ready", profile: ready };
+        if (quest.timeLimit) {
+          yield { ...context, probe: "missing timer", profile: { ...atRecipient,
+            questLog: [...parentLog, { ...active, readyForTurnIn: true }] } };
+          yield { ...context, probe: "expired timer", profile: { ...ready,
+            updatedAt: new Date(Date.now() - (quest.timeLimit + 1) * 1000).toISOString() } };
+        }
         yield { ...context, probe: "failed", profile: { ...profile, questLog: [...parentLog, { ...log, failed: true, readyForTurnIn: true }] } };
         if (quest.requiredParcel) yield { ...context, probe: "lost parcel", profile: { ...profile,
           bagItems: {}, questLog: [...parentLog, { ...log, readyForTurnIn: false }] } };

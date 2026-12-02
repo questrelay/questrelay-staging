@@ -590,6 +590,8 @@ export interface QuestLogEntry {
   failed?: boolean;
   /** Seconds remaining when the addon captured this timed quest. */
   timeLeftSeconds?: number;
+  /** This capture matched the countdown to this quest ID or its native log slot. */
+  timeLeftVerified?: boolean;
   /** The client reports that this carried quest can be handed in. */
   readyForTurnIn?: boolean;
   objectives?: { text: string; done: boolean }[];
@@ -815,6 +817,8 @@ export interface Guide {
   id: string;
   /** Regenerating an existing library entry starts a new in-game itinerary. */
   routeRevision?: string;
+  /** Latest start in Unix milliseconds for a timed quest already in the imported log. */
+  timedStartBy?: number;
   name: string;
   createdAt: string;
   edition: Edition;

@@ -348,6 +348,83 @@ test("regeneration measures variation search time separately from the initial ro
   await page.getByRole("button", { name: "Apply & save", exact: true }).waitFor();
 });
 
+test("a failed search only asks to discard a running search or a generated guide", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  // Keep the first worker pending until we're ready to exercise the fallback.
+  // The real local planner then fails either before or after returning a guide.
+  await page.addInitScript(() => {
+    window.Worker = class {
+      postMessage(msg) {
+        if (msg.initial) {
+          this.onmessage({ data: { type: "ready" } });
+          window.failWorker = () => this.onerror({ message: "worker unavailable" });
+        }
+      }
+      terminate() {}
+    };
+  });
+  for (const asset of ["quests", "dungeons"]) {
+    await page.route("**/data/forever/" + asset + ".json", route => route.fulfill({ json: [] }));
+  }
+  const prompts = [];
+  let allow = false;
+  page.on("dialog", async dialog => {
+    prompts.push(dialog.message());
+    if (allow) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  const generate = async (resultsBeforeFailure = 0) => {
+    await page.goto(server.resolvedUrls.local[0] + "#/new");
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
+    await page.getByRole("button", { name: "Generate guide", exact: true }).click();
+    await page.waitForFunction(() => typeof window.failWorker === "function");
+    await page.evaluate(count => {
+      const native = Crypto.prototype.randomUUID.bind(crypto);
+      crypto.randomUUID = () => {
+        if (count-- > 0) return native();
+        throw new Error("injected guide ID error");
+      };
+    }, resultsBeforeFailure);
+  };
+  const fail = async () => {
+    await page.evaluate(() => { window.failWorker(); delete window.failWorker; });
+    await page.getByText(/injected guide ID error/).waitFor();
+  };
+  const unloadAllowed = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  const guides = page.getByRole("navigation").getByRole("button", { name: "My guides" });
+
+  await generate();
+  await cancel.click();
+  assert.equal(prompts.length, 1);
+  assert.equal(await unloadAllowed(), false);
+  await fail();
+  const canLeaveAfterFailure = await unloadAllowed();
+  await cancel.click();
+  assert.equal(prompts.length, 1);
+  assert.equal(canLeaveAfterFailure, true);
+  await page.getByText("What should the route include?", { exact: true }).waitFor();
+
+  await generate();
+  await fail();
+  await guides.click();
+  assert.equal(prompts.length, 1);
+  await page.waitForURL("**/#/guides");
+
+  await generate(1);
+  await fail();
+  await page.getByRole("button", { name: "Save guide", exact: true }).waitFor();
+  assert.equal(await unloadAllowed(), false);
+  await page.getByRole("button", { name: "Back to setup", exact: true }).click();
+  assert.equal(prompts.length, 2);
+  await page.getByRole("button", { name: "Save guide", exact: true }).waitFor();
+  allow = true;
+  await guides.click();
+  await page.waitForURL("**/#/guides");
+  assert.equal(prompts.length, 3);
+});
+
 async function importGameProfile(page, character) {
   await page.bringToFront();
   const url = server.resolvedUrls.local[0] + "#/addon";

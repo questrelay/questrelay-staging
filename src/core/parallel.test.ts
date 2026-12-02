@@ -228,3 +228,26 @@ it("keeps both selected faction goals when a lane offers a reputation trade", as
   expect(lead.sendPayload(guide)).not.toHaveBeenCalled();
   expect(await run.result).toMatchObject({ guide: winner, score: better });
 });
+
+it("replaces an expired incumbent with a lower scoring guide and skips outdated payloads", async () => {
+  const run = search(2, false, 3);
+  const [lead] = SimulatedWorker.pool;
+  const first = { ...guide, id: "deliver the brew", timedStartBy: Date.now() + 100 };
+  const next = { ...guide, id: "do other work" };
+  lead.send({ ...initial, guide: first });
+  await vi.advanceTimersByTimeAsync(0);
+  const second = SimulatedWorker.pool[1];
+  // Both headers arrive before the incumbent expires. Decide eligibility when
+  // their payloads arrive, even if another lane has since advanced the clock.
+  const fast = { ...score, minutes: 1 };
+  lead.send({ type: "candidate", score: fast, timedStartBy: first.timedStartBy });
+  const lower = { ...score, reached: false, quests: 0 };
+  second.send({ type: "candidate", score: lower });
+  await vi.advanceTimersByTimeAsync(120);
+  expect(lead.sendPayload({ ...first, id: "late result" })).not.toHaveBeenCalled();
+  expect(second.sendPayload(next)).toHaveBeenCalledOnce();
+  lead.send({ type: "stats", runs: 1 });
+  second.send({ type: "stats", runs: 1 });
+  expect(run.routes).toEqual([first, next]);
+  expect(await run.result).toMatchObject({ guide: next, score: lower });
+});

@@ -3,7 +3,7 @@ import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { parseProfile } from "./addon";
 import { loadDataset } from "./data";
 import { applyProfile, createProgress, defaultPreferences, emptyCharacter, latestSnapshot, retainBreadcrumbHistory } from "./guide";
-import { planRoute } from "./planner";
+import { inspectQuestCandidate, optimizeRoute, planRoute } from "./planner";
 import { questLogReady } from "./questInventory";
 import type { CharacterProfile, Dataset } from "./types";
 
@@ -201,4 +201,78 @@ it("credits finished kills separately when another material is missing from a mi
   const progress = applyProfile(world, guide, createProgress(guide), { ...player, questLog: [entry], bagItems: { 4306: 6 } });
   expect(progress.completed).toContain(kill.id);
   expect(progress.completed).not.toContain(collect.id);
+});
+
+it("does not renew a missing or expired Scalding Mornbrew timer", async () => {
+  const q = world.questById.get(3364)!;
+  const now = Date.now();
+  const player = { ...emptyCharacter(3, 1, 5), x: q.end!.x!, y: q.end!.y!, zone: q.zone,
+    source: "addon" as const, bagItems: {10439: 1} };
+  const profile = (age: number, seconds?: number, failed?: boolean) => parseProfile(JSON.stringify({ ...player,
+    updatedAt: new Date(now - age).toISOString(), questLog: [{questId: q.id, title: q.name, readyForTurnIn: true,
+      timeLeftSeconds: seconds, failed}] }), world);
+  const timed = (p: CharacterProfile) => route([q.id, 3365], p).then(g => g.steps.filter(s => s.questId === q.id));
+  const valid = profile(0, 120);
+  const fresh = await route([q.id, 3365], valid);
+  expect(fresh.steps.filter(s => s.questId === q.id).map(s => s.kind)).toEqual(["turnin"]);
+  for (const stale of [profile(360_000), profile(0), profile(360_000, 120), profile(0, 120, true),
+    { ...valid, updatedAt: undefined }]) {
+    expect(await timed(stale)).toEqual([]);
+    expect((await route([q.id, 3365], stale)).steps.some(s => s.questId === 3365)).toBe(false);
+  }
+  const original = await route([q.id], {...player, zone:q.start!.zone!,x:q.start!.x!,y:q.start!.y!});
+  const accept = original.steps.find(s => s.questId === q.id && s.kind === "accept")!;
+  for (const [report, completed] of [[valid, true], [profile(360_000, 120), false], [profile(0, 120, true), false]] as const) {
+    const progress = applyProfile(world, original, createProgress(original), report).completed;
+    expect(progress.includes(accept.id)).toBe(completed);
+  }
+  const narrow = { ...world, quests:[q], questById:new Map([[q.id,q]]), dungeons:[], repeatables:[],mobReputation:[] };
+  for (const [report, reason] of [[profile(0), /no verified remaining countdown/], [profile(360_000), /timer has expired/]] as const) {
+    let reasons: string[] = [];
+    await planRoute(narrow, {character:report,preferences:defaultPreferences(6)}, {
+      onLevelingComplete: state => { reasons = inspectQuestCandidate(state, q.id); },
+    });
+    expect(reasons.some(r => reason.test(r))).toBe(true);
+  }
+  expect((await timed({...player, zone:q.start!.zone!,x:q.start!.x!,y:q.start!.y!})).map(s=>s.kind)).toEqual(["accept","turnin"]);
+});
+
+it("replaces the scored Mornbrew route after its live deadline passes during a search pause", async () => {
+  const q = world.questById.get(3364)!;
+  const now = Date.now();
+  const character = { ...emptyCharacter(3, 1, 5), zone:q.zone,x:q.end!.x!,y:q.end!.y!, bagItems:{10439:1},
+    updatedAt:new Date(now).toISOString(),questLog:[{title:q.name,questId:q.id,readyForTurnIn:true,timeLeftSeconds:60}] };
+  const data = { ...world, quests:[q], questById:new Map([[q.id,q]]), dungeons:[], repeatables:[],mobReputation:[] };
+  const offers = (g: Awaited<ReturnType<typeof route>>) => g.steps.some(s=>s.kind==="turnin" && s.questId===q.id);
+  const clock = vi.spyOn(Date,"now").mockReturnValue(now);
+  const seen: boolean[] = [];
+  try {
+    const result = await optimizeRoute(data,{character, preferences: defaultPreferences(6)},{
+      maxRuns: 3, onRoute: guide=>seen.push(offers(guide)), onControl: control=>{
+        control.pause(); clock.mockReturnValue(now+120_000); control.resume();
+      },
+    });
+    expect(seen[0]).toBe(true);
+    expect(offers(result.guide)).toBe(false);
+  } finally { clock.mockRestore(); }
+});
+
+it("keeps the untimed mug hand-in when an old export copied the selected quest's countdown onto it", async () => {
+  const q = world.questById.get(3365)!;
+  expect(q.timeLimit).toBeFalsy();
+  const now = Date.now();
+  const profile = { ...emptyCharacter(3, 1, 5), name: "Courier", realm: "Forever", source: "addon" as const,
+    zone: q.zone, x: q.end!.x!, y: q.end!.y!, bagItems: { 10440: 1 }, questsDone: [3364] };
+  const raw = { questId: q.id, title: q.name, readyForTurnIn: true, timeLeftSeconds: 4 };
+  const snapshot = (age: number, entry: CharacterProfile["questLog"][number]) =>
+    parseProfile(JSON.stringify({ ...profile, updatedAt: new Date(now-age).toISOString(), questLog: [entry] }), world);
+  const earlier = snapshot(60_000, raw);
+  const handins = (p: CharacterProfile) => route([3365],p).then(g => g.steps.filter(s => s.questId===3365).map(s=>s.kind));
+  expect(await handins(earlier)).toEqual(["turnin"]);
+  const verified = snapshot(40_000, { ...raw, timeLeftVerified: true });
+  expect(await handins(verified)).toEqual([]); // a new server-side limit can precede a catalog update
+  const clean = snapshot(0, { questId: q.id, title: q.name, readyForTurnIn: true });
+  const current = latestSnapshot(verified, clean, world);
+  expect(current.questLog[0].timeLeftSeconds).toBeUndefined();
+  expect(await handins(current)).toEqual(["turnin"]);
 });

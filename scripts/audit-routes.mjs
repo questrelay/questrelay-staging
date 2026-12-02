@@ -73,6 +73,7 @@ try {
     const trace = { actions: [], branches: [], checkpoints: [], stride: 1000 };
     let finishedLeveling;
     const positive = ["fresh", "stocked", "encounter", "carried", "ready"].includes(probe);
+    const generatedAt = Date.now();
     let guide;
     try {
       guide = await planRoute(catalog, request, { background: true, variation: seed ? { seed } : undefined,
@@ -103,6 +104,8 @@ try {
         issues.push({ quest: quest.id, race, probe, reason: "quest scheduled despite explicit block" });
       }
       if (probe === "lost parcel" && delivered) issues.push({ quest: quest.id, race, probe, reason: "delivered a missing courier item" });
+      if ((probe === "missing timer" || probe === "expired timer") && delivered)
+        issues.push({ quest: quest.id, race, probe, reason: "delivered without a usable countdown" });
     } else {
       assert.ok(guide.steps.length > 0, `Empty guide for race ${race}, class ${cls}, level ${start}`);
       if (target === 60) assert.equal(guide.summary.reachedLevel, 60);
@@ -113,7 +116,10 @@ try {
       const id = carriedQuestId(world, entry, character);
       if (id && !entry.failed) {
         held.set(id, 0);
-        if (entry.timeLeftSeconds != null) deadlines.set(id, entry.timeLeftSeconds / 60);
+        if (entry.timeLeftSeconds != null && character.updatedAt) {
+          const age = Math.max(0, (generatedAt - Date.parse(character.updatedAt)) / 1000);
+          deadlines.set(id, Math.max(0, entry.timeLeftSeconds - age) / 60);
+        }
       }
     }
     const unknownSlots = character.questLog.length - held.size;
@@ -228,7 +234,7 @@ try {
       }
       if (card.kind === "accept") {
         if (held.has(q.id)) report("duplicate acceptance");
-        if (q.timeLimit && [...held.keys()].some(id => world.questById.get(id)?.timeLimit)) report("overlapping timed quests");
+        if (q.timeLimit && [...deadlines.values()].some(end => end > card.time)) report("overlapping timed quests");
         held.set(q.id, card.time);
         if (q.timeLimit) deadlines.set(q.id, card.time + q.timeLimit / 60);
         if (held.size + unknownSlots > 40) report("quest log exceeds 40");

@@ -56,6 +56,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const profileMatchesSource = Boolean(source && profile && guideForProfile(guides, profile, source.id)?.id === source.id);
   const [blankCharacter] = useState(() => emptyCharacter());
   const regenerating = Boolean(regenerateId);
+  const [timerRefresh, setTimerRefresh] = useState(0);
   const [step, setStep] = useState<Step>(() => (regenerateId ? "journey" : "character"));
   const [character, setCharacter] = useState<CharacterProfile>(() => {
     if (!source) return profile ?? blankCharacter;
@@ -164,6 +165,8 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     return (
       <div className="page wide wizard-page wizard-live">
         <GenerationView
+          key={timerRefresh}
+          onTimerExpired={() => setTimerRefresh(attempt => attempt + 1)}
           dataset={dataset}
           request={request}
           savedGuide={regenerating ? source ?? undefined : undefined}

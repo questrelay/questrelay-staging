@@ -164,8 +164,8 @@ function QuestRelay:CheckTravel()
     -- The step pin is the departure. Older imports without a landing stay manual.
     if atLanding(self, step, step.arrival) then self:MarkDone(step.id, true) end
   elseif step.kind == "travel" then
-    local near = self:IsNear(step, 40)
-    if near then self:MarkDone(step.id, true) end
+    if (UnitOnTaxi and UnitOnTaxi("player")) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) then return end
+    if self:IsNear(step, 40) then self:MarkDone(step.id, true) end
   elseif step.kind == "hearth" then
     if reachedHearthDestination(self, step) then self:MarkDone(step.id, true) end
   elseif step.kind == "fly" then
@@ -290,7 +290,7 @@ function QuestRelay:FlightSlot(step, nodes)
 end
 
 local function atFlightMaster(self, step, current)
-  if not current or (UnitOnTaxi and UnitOnTaxi("player")) then return false end
+  if not current or (UnitOnTaxi and UnitOnTaxi("player")) or (IsInInstance and IsInInstance()) then return false end
   local near, distance = self:IsNear(step, 60)
   local station = self.FlightLandings and self.FlightLandings[current.id]
   local plannedMaster = station and station.zone == step.zone and station.x == step.x and station.y == step.y

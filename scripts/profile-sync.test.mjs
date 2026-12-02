@@ -161,3 +161,38 @@ test("regeneration and profile import keep a confirmed Call to Arms turn-in acro
     assert.deepEqual(saved.guides, [original]);
   } finally { await page.close(); }
 });
+
+test("an expired delivery in a paused preview is recalculated before the player can save it", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route("**/data/forever/quests.json", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ json: (await response.json()).filter(q => q.id === 3364 || q.id === 3365) });
+    });
+    await page.route("**/data/forever/dungeons.json", route => route.fulfill({ json: [] }));
+    await page.addInitScript(() => {
+      // Exercise the real same-thread planner on a shared controllable clock.
+      window.Worker = undefined;
+      const now = Date.now.bind(Date);
+      window.timerTestAge = 0;
+      Date.now = () => now() + window.timerTestAge;
+      localStorage.setItem("questrelay.v1.profile", JSON.stringify({source:"addon",name:"Dwarf",realm:"Forever",
+        race:3,class:1,level:5,xp:0,zone:1,x:28.81,y:66.42,questsDone:[],professions:[],
+        questLog:[{questId:3364,title:"Scalding Mornbrew Delivery",readyForTurnIn:true,timeLeftSeconds:120}],
+        bagItems:{10439:1},updatedAt:new Date().toISOString()}));
+    });
+    await page.goto(server.resolvedUrls.local[0] + "#/new");
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
+    await page.getByRole("button", { name: "Generate guide", exact: true }).click();
+    await page.getByText("Turn in: Scalding Mornbrew Delivery", {exact:true}).first().waitFor();
+    await page.getByRole("button", {name:"Pause",exact:true}).click();
+    await page.evaluate(() => { window.timerTestAge = 180_000; });
+    await page.getByRole("button", {name:/^(Save guide|Refresh route)$/}).click();
+    await page.getByText("A timed hand-in can no longer be reached. Updating the route for review.").waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides") || "[]").length), 0);
+    await page.getByRole("button", {name:"Save guide",exact:true}).click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("questrelay.v1.guides") || "[]").length === 1);
+    const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides")));
+    assert(!saved.steps.some(s => s.questId === 3364 || s.questId === 3365));
+  } finally { await page.close(); }
+});

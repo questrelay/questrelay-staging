@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.45"
+QuestRelay.VERSION = "0.0.46"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1611,7 +1611,15 @@ function QuestRelay:PlayerWorldPos()
   local x, y
   if pos.GetXY then x, y = pos:GetXY() else x, y = pos.x, pos.y end
   if not x or not y or (x == 0 and y == 0) then return nil end
-  return self:WorldPos(map, x, y)
+  local continent, north, west = self:WorldPos(map, x, y)
+  -- A portal can update the unit's world instance before the UI map changes.
+  -- Unavailable or protected unit positions leave the normal map path intact.
+  if continent and UnitPosition then
+    local valid, ux, uy, _, instance = pcall(UnitPosition, "player")
+    if valid and type(ux) == "number" and type(uy) == "number" and type(instance) == "number"
+      and not (issecretvalue and issecretvalue(instance)) and instance >= 0 and instance ~= continent then return nil end
+  end
+  return continent, north, west
 end
 
 function QuestRelay:DistanceTo(step)

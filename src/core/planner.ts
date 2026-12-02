@@ -51,6 +51,7 @@ import { filterExclusiveGoals, formatMoney, standingFor, standingLabel, standing
 import { applyPlanningOverrides } from "./planningOverrides";
 import { normalizeProfessions } from "./professions";
 import { carriedQuestId, isCarriedQuestPickup, missingQuestItems, openingBagItems, missingTurnInMaterials, wornQuestMaterials, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
+import { importedQuestTimer, routeTimerExpired, timedRouteStartBy } from "./questTimers";
 import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
@@ -119,6 +120,7 @@ interface PlannerState {
   inLog: Set<number>;
   /** Route minutes remaining at generation start for timers measured by the client. */
   importedDeadlines: ReadonlyMap<number, number>;
+  unmeasuredTimers: ReadonlySet<number>;
   initialHearthReadyMinutes: number;
   /** Starting purse plus modeled quest payouts, less hand-in fees. */
   moneyCopper: number;
@@ -477,10 +479,9 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
     return guide;
   }
   return async (options: PlanOptions = {}): Promise<Guide> => {
+    let guide: Guide;
     try {
-      const guide = await evaluate(options);
-      lastValid = guide;
-      return guide;
+      guide = await evaluate(options);
     } catch (error) {
       if (!(error instanceof InvalidRouteError)) throw error;
       // A rejected mutation cannot supply checkpoints for a later repair.
@@ -488,11 +489,18 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
         options.trace.checkpoints.length = 0;
         options.trace.branches.length = 0;
       }
-      if (lastValid) return lastValid;
+      if (lastValid && !routeTimerExpired(lastValid)) return lastValid;
       // The first greedy path may be the faulty one. Try a fresh search before
       // failing the request when this lane has no validated incumbent yet.
-      return run({ ...options, trace: undefined, repair: undefined, variation: { seed: 7159 } });
+      guide = await run({ ...options, trace: undefined, repair: undefined, variation: { seed: 7159 } });
     }
+    // Planning itself takes real time. Discard a stale result together with
+    // any saved early decisions that assumed its timed hand-in was feasible.
+    while (routeTimerExpired(guide)) {
+      guide = await run({ ...options, repair: undefined, trace: undefined });
+    }
+    lastValid = guide;
+    return guide;
   };
 }
 
@@ -654,18 +662,18 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   const ready = new Set<number>();
   const openingStock = openingBagItems(character, dataset);
   const importedDeadlines = new Map<number, number>();
+  const unmeasuredTimers = new Set<number>();
   const captured = Date.parse(character.updatedAt ?? "");
-  const snapshotAge = Number.isFinite(captured) ? Math.max(0, (Date.now() - captured) / 1000) : 0;
+  const now = Date.now();
+  const snapshotAge = Number.isFinite(captured) ? Math.max(0, (now - captured) / 1000) : 0;
   for (const entry of request.character.questLog ?? []) {
     if (entry.failed) continue;
     const id = carriedQuestId(dataset, entry, character);
-    if (entry.timeLeftSeconds != null) {
-      // Even an unidentified quest can occupy the client's only timer.
-      const deadline = Math.max(0, entry.timeLeftSeconds - snapshotAge) / 60;
-      importedDeadlines.set(id ?? 0, Math.max(deadline, importedDeadlines.get(id ?? 0) ?? 0));
-    } else if (id) {
-      const nominalLimit = dataset.questById.get(id)?.timeLimit;
-      if (nominalLimit) importedDeadlines.set(id, nominalLimit / 60);
+    const timer = importedQuestTimer(entry, id ? dataset.questById.get(id) : undefined, captured, now);
+    if (timer) {
+      // An unidentified quest still occupies the timed slot.
+      importedDeadlines.set(id ?? 0, Math.max(timer.remaining, importedDeadlines.get(id ?? 0) ?? 0));
+      if (!timer.measured && id) unmeasuredTimers.add(id);
     }
     if (!id) continue;
     inLog.add(id);
@@ -710,7 +718,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     },
     done: new Set(index.completedAtStart),
     inLog,
-    importedDeadlines,
+    importedDeadlines, unmeasuredTimers,
     initialHearthReadyMinutes: Math.max(0, (character.hearthCooldownSeconds ?? 0) - snapshotAge) / 60,
     bagItems: openingStock,
     wornExchangeItems: new Set(character.equippedGear),
@@ -775,6 +783,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   let iterations = 0;
   if (repair) {
     state = forkPlannerState(repair.checkpoint.state);
+    state.importedDeadlines = importedDeadlines;
     // The incumbent may have used a different RNG, callback or cancellation signal.
     state.rng = undefined;
     state.onProgress = options.onProgress;
@@ -938,6 +947,7 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
     id: makeId(),
     name: request.name?.trim() || defaultName(dataset, request.character, target),
     createdAt: new Date().toISOString(),
+    timedStartBy: timedRouteStartBy(dataset, request.character, state.steps),
     edition: "forever",
     character: cloneCharacter(request.character),
     preferences: { ...state.prefs, targetLevel: target },
@@ -1032,7 +1042,7 @@ export class RouteSearch {
   private trial = 0;
   private readonly randomSplit: () => number;
   private current?: RouteTrace;
-  private best?: { score: RouteScore; trace: RouteTrace };
+  private best?: { score: RouteScore; trace: RouteTrace; timedStartBy?: number };
 
   constructor(private seed: number, private readonly lane = 0) {
     this.randomSplit = mulberry32(seed ^ 0x51e75a1);
@@ -1066,7 +1076,7 @@ export class RouteSearch {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
     const seed = this.seed || 1;
     const cycle = this.lane === 0 ? trial - 2 : trial;
-    const parent = this.best?.trace;
+    const parent = this.best && !routeTimerExpired(this.best) ? this.best.trace : undefined;
     if (parent && !parent.actions.length) return this.record({ reputationSeed: seed });
     // An early farm can leave only one shared decision. Use more independent
     // restarts when there are too few distinct positions to repair.
@@ -1089,9 +1099,10 @@ export class RouteSearch {
     });
   }
 
-  observe(score: RouteScore): number | null {
-    const comparison = this.best ? compareRouteScores(score, this.best.score) : 1;
-    if (this.current && comparison !== null && comparison > 0) this.best = { score, trace: this.current };
+  observe(score: RouteScore, timedStartBy?: number): number | null {
+    const comparison = routeTimerExpired({ timedStartBy }) ? -1 :
+      this.best && !routeTimerExpired(this.best) ? compareRouteScores(score, this.best.score) : 1;
+    if (this.current && comparison !== null && comparison > 0) this.best = { score, trace: this.current, timedStartBy };
     this.current = undefined;
     return comparison;
   }
@@ -1131,7 +1142,7 @@ export async function optimizeRoute(
   const mandatoryDungeons = request.preferences.mandatoryDungeons ?? [];
   let best = base;
   let bestScore = scoreRoute(base, mandatoryDungeons);
-  search.observe(bestScore);
+  search.observe(bestScore, base.timedStartBy);
   let runs = 1;
   options.onRoute?.(base, bestScore, runs);
   options.onRuns?.(runs);
@@ -1167,7 +1178,7 @@ export async function optimizeRoute(
     }
     runs += 1;
     const score = scoreRoute(guide, mandatoryDungeons);
-    if ((search.observe(score) ?? 0) > 0) {
+    if ((search.observe(score, guide.timedStartBy) ?? 0) > 0) {
       best = guide;
       bestScore = score;
       options.onRoute?.(guide, bestScore, runs);
@@ -1176,6 +1187,12 @@ export async function optimizeRoute(
     await yieldToBrowser();
   }
 
+  if (routeTimerExpired(best)) {
+    best = await generate({ signal: options.signal });
+    bestScore = scoreRoute(best, mandatoryDungeons);
+    options.onRoute?.(best, bestScore, ++runs);
+    options.onRuns?.(runs);
+  }
   return { guide: best, score: bestScore, runs };
 }
 
@@ -2708,6 +2725,8 @@ function farmInputLocations(state: PlannerState, quest: Quest, record: Repeatabl
 }
 
 function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInputs = false, record = state.repSources.get(quest.id), summoning = false): boolean {
+  if (state.inLog.has(quest.id) && (state.unmeasuredTimers.has(quest.id) ||
+    (state.importedDeadlines.get(quest.id) ?? Infinity) <= state.minutes)) return false;
   if (quest.liveTurnIn) return false;
   if (quest.rewardMoney < -state.moneyCopper) return false;
   if (quest.requiredParcel && state.inLog.has(quest.id) && !state.bagItems.has(quest.requiredParcel) && !state.wornExchangeItems.has(quest.requiredParcel)) return false;
@@ -4075,6 +4094,8 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
   if (!q) return ["Absent from the candidate catalog"];
   const reasons: string[] = [];
   const held = state.inLog.has(id);
+  if (held && (state.importedDeadlines.get(id) ?? Infinity) <= state.minutes) reasons.push("The imported quest timer has expired");
+  else if (held && state.unmeasuredTimers.has(id)) reasons.push("The imported quest has no verified remaining countdown");
   if (q.routeRestriction) reasons.push(q.routeRestriction);
   if (q.unresolvedRequirements?.length) reasons.push(`Unresolved quest work: ${q.unresolvedRequirements.join(", ")}`);
   if (q.liveOffer && !held) reasons.push(q.liveOffer);
