@@ -1,6 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { decodeGuide, encodeGuide } from "./addon";
+import { eligibleItemLocations } from "./combat";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
@@ -49,4 +50,38 @@ it.each([
   expect(collect.y).toBeGreaterThanOrEqual(41);
   expect(collect.y).toBeLessThanOrEqual(46);
   expect(steps[1]).toMatchObject({ npcId: 2498, x: 27.12, y: 77.21 });
+});
+
+it("qualifies all three Compound Cage Key droppers and keeps the Colonel's elite level restriction", () => {
+  const quest = data.questById.get(97047)!;
+  const key = quest.objectives.find(o => o.target === 216616)!;
+  const farms = (mode: "solo" | "group") => eligibleItemLocations(data, key, 40, mode, quest.level, 1, []);
+  expect(farms("solo").map(p => p.sourceId)).toEqual(expect.arrayContaining([939, 978]));
+  expect(farms("solo").some(p => p.sourceId === 813)).toBe(false);
+  for (const npc of [813, 978]) {
+    expect(farms("group")).toContainEqual(expect.objectContaining({ sourceId: npc, documentedLoot: true, chance: 0 }));
+    expect(data.items[216616].sources.find(s => s.id === npc)?.reportedChance).toBeUndefined();
+  }
+});
+
+it.each([
+  { carried: "key", items: [216616], expected: "uniform" },
+  { carried: "uniform", items: [216617], expected: "key" },
+  { carried: "both", items: [216616, 216617], expected: "turn-in" },
+])("exports only the remaining work for The Cook in the Cage when carrying $carried", async ({ items, expected }) => {
+  const quest = data.questById.get(97047)!;
+  const world = { ...data, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(6, 1, 40), zone: 33, x: 49.13, y: 5.73,
+    bagItems: Object.fromEntries(items.map(item => [item, 1])),
+    questLog: [{ questId: quest.id, title: quest.name }] };
+  const guide = await planRoute(world, { character, preferences: defaultPreferences(41) });
+  const steps = decodeGuide(encodeGuide(guide)).steps.filter(s => s.questId === quest.id);
+  expect(steps.map(s => s.kind)).toEqual(expected === "turn-in" ? ["turnin"] : ["collect", "turnin"]);
+  if (expected === "uniform") {
+    expect(steps[0]).toMatchObject({ zone: 33, x: 49.56, y: 7.76, title: expect.stringContaining("Uniform"),
+      detail: expect.stringMatching(/Kurzen Supply Crate.*cave.*platform.*Bookie Herod's Strongbox/) });
+  } else if (expected === "key") {
+    expect(steps[0].title).toContain("Compound Cage Key");
+    expect([939, 978]).toContain(steps[0].npcId);
+  }
 });

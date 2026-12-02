@@ -860,6 +860,12 @@ def main() -> None:
 
     npc_rows = rows(con, "SELECT id, name, subname, min_level, max_level, rank, zone_id, faction_id, friendly_to, npc_flags FROM m_npc")
     npcs = {r["id"]: dict(r) for r in npc_rows}
+    # The Forever tooltips for this Eastern Plaguelands patrol show level 60
+    # rare elites. The merged templates still carry levels 43 and 45.
+    # https://nether.wowhead.com/forever/tooltip/npc/10819
+    for nid in (10818, 10819, 10820):
+        if nid in npcs:
+            npcs[nid].update(min_level=60, max_level=60, rank=2)
     reviewed_instance_objectives.correct_dalaran_spawns(npcs, spawns)
     if (guard := npcs.get(12474)) and guard["zone_id"] == 1637:
         if {p["zone"] for p in spawns.get(("npc", 12474), [])} == {331}:
@@ -2576,6 +2582,7 @@ def main() -> None:
                 if camp:
                     object_out[str(oid)]["locations"][index] = {**point, "chestRespawn": camp}
     recorded_ground_pickups.add_objects(object_out)
+    reviewed_events.add_spectral_deposits(object_out)
     item_out = {}
     for iid in sorted(item_ids):
         it = items.get(iid)

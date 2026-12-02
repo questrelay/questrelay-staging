@@ -52,6 +52,8 @@ item,item_name,quest_item,item_level,required_level,npc,name,evidence,displayed_
 213127,Partial Mystical Notes,no,10,35,780,Skullsplitter Mystic,tooltip,7.90,,
 213421,Singed Note,yes,1,,2318,Argus Shadow Mage,samples,,1,14
 213421,Singed Note,yes,1,,2319,Syndicate Wizard,samples,,1,30
+216616,Compound Cage Key,yes,1,,813,Colonel Kurzen,https://www.wowhead.com/forever/quest=97047/the-cook-in-the-cage#comments,,,
+216616,Compound Cage Key,yes,1,,978,Kurzen Subchief,https://www.wowhead.com/forever/quest=97047/the-cook-in-the-cage#comments,,,
 248002,Picture Book: Fun with Elementals,yes,1,,248464,Nimsy,tooltip,56.95,,
 248004,Arcane Explainer: Magical Stuff in Simple Words,yes,1,,471,Mother Fang,tooltip,66.14,,
 251961,Arcane Mote,yes,1,,246020,Shade of the Archmage,tooltip,41.11,,

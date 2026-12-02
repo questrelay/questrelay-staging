@@ -31,6 +31,17 @@ it("routes the bellows fight from the dropped note to the correct faction's reci
   }
 });
 
+it("can finish Curious Trinkets at either recorded cultist's mapped camp in Sunnyglade", async () => {
+  const questId = 94881;
+  const quest = data.questById.get(questId)!;
+  for (const [npcId, x, y] of [[256798, 45.02, 52.40], [254560, 46.26, 53.98]]) {
+    const steps = await guideFor(questId, 1, 40, { zone: 16591, x, y,
+      questLog: [{ questId, title: quest.name }], bagItems: { 266425: 24 } });
+    expect(steps.find(s => s.kind === "collect")).toMatchObject({ npcId, x, y });
+    expect(steps.at(-1)?.kind).toBe("turnin");
+  }
+});
+
 it("keeps the western vial on the Alterac summit and assigns distinct quest log indices to all three stops", async () => {
   const steps = await guideFor(98095, 2, 26);
   const placements = steps.filter(step => step.objectiveIndex).map(step => [step.objectiveIndex, step.zone, step.x, step.y]);

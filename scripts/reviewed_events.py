@@ -5,6 +5,29 @@ def point(zone, x, y, source="quest-report"):
     return {"zone": zone, "area": zone, "x": x, "y": y, "source": source}
 
 
+# These two outdoor containers both yield the quest ore. Keep representative
+# observed coordinates from around the temple and the outer hillsides.
+# https://www.wowhead.com/forever/object=613764/spectral-iron-deposit
+# https://www.wowhead.com/forever/object=613761/spectral-iron-deposit
+# https://www.foreverdb.app/en/forever/objects/613764/spectral-iron-deposit
+# https://www.foreverdb.app/en/forever/objects/613761/spectral-iron-deposit
+SPECTRAL_DEPOSITS = {
+    613764: [(41.7, 75.3), (41.9, 72.3), (44.4, 65.4), (48, 64), (54.2, 68.7),
+             (55.2, 72.9), (53.9, 78.9), (50.4, 84.3), (45.1, 84.3), (40.2, 86.7)],
+    613761: [(32.6, 58.9), (30.1, 54.1), (40.1, 45.7), (44.5, 45.1), (53.4, 47.8),
+             (62.5, 61.1), (62.4, 67.3), (72.4, 76.5), (65.5, 80.3), (48.3, 88.5),
+             (42.8, 87.8), (32.4, 81.5), (29.2, 82.6)],
+}
+
+
+def add_spectral_deposits(objects):
+    for oid, coords in SPECTRAL_DEPOSITS.items():
+        entry = objects.setdefault(str(oid), {"id": oid, "name": "Spectral Iron Deposit", "zone": 16651, "locations": []})
+        known = {(p["zone"], p["x"], p["y"]) for p in entry["locations"]}
+        entry["locations"].extend({"zone": 16651, "area": 16651, "x": x, "y": y}
+                                  for x, y in coords if (16651, x, y) not in known)
+
+
 # https://www.wowhead.com/forever/quest=98095/valuable-vantages#comments
 # https://foreverdb.net/quest/98095-valuable-vantages
 # Both records distinguish the western summit's Alterac map from the Hillsbrad map.
@@ -23,20 +46,13 @@ def apply(qid, objectives, unresolved, start, end, spawns):
         key = qid, obj["target"]
         if key == (93546, 259226):
             # https://www.wowhead.com/forever/quest=93546/spectral-iron-ore
-            # https://foreverdb.net/quest/93546-spectral-iron-ore
+            # The pickaxe reveals deposits while in the player's inventory.
+            # https://nether.wowhead.com/forever/tooltip/item/259229
             obj.update(itemAction="Gather Spectral Iron Ore",
-                       instruction="Use Vindael's Spectral Pickaxe on Spectral Iron Deposits in the hillsides.",
+                       instruction="Keep Vindael's Spectral Pickaxe in your bags. Open Spectral Iron Deposits "
+                                   "along the rocky slopes around the temple until you have 10 ore.",
                        locations=[{**point(16651, x, y, "object"), "sourceId": deposit}
-                                  for deposit, x, y in ((613764, 41.7, 75.3), (613764, 54.2, 69.0),
-                                                        (613761, 32.8, 59.0), (613761, 31.3, 62.7))])
-            continue
-        if key == (94881, 266425):
-            # The quest names both Sunnyglade cultists. Confirmed encounters yielded charms.
-            # https://www.wowhead.com/forever/quest=94881/curious-trinkets
-            # https://foreverdb.net/quest/94881-curious-trinkets
-            obj.update(locations=[{**point(16591, x, y, "npc"), "sourceId": npc, "observedLoot": True}
-                                  for npc, x, y in ((256798, 49.8, 51.6), (254560, 49.6, 46.3),
-                                                    (256798, 46.5, 44.9), (254560, 47.3, 51.2))])
+                                  for deposit, coords in SPECTRAL_DEPOSITS.items() for x, y in coords])
             continue
         if key == (93196, 254362):
             # https://www.wowhead.com/forever/quest=93196/khan-jehn#comments

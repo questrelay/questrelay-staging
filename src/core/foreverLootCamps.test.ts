@@ -114,3 +114,16 @@ it("omits retired Purgation Isle waypoints and puts Baron Bloodbane on his recor
   }
   expect(world.npcs[10819].locations[0]).toMatchObject({ zone: 139, x: 33.6, y: 20.4 });
 });
+
+it("keeps the level 60 Bloodbane patrol out of leveling cloth farms", () => {
+  const donation = world.questById.get(7794)!;
+  const sources = (level: number, mode: "solo" | "group") =>
+    eligibleItemLocations(world, donation.objectives[0], level, mode, donation.level, 1, []);
+  const hasBaron = (points: ReturnType<typeof sources>) =>
+    points.some(point => point.source === "npc" && point.sourceId === 10819);
+  const leveling = sources(48, "solo");
+  expect(hasBaron(leveling)).toBe(false);
+  expect(leveling.some(point => point.source === "npc")).toBe(true);
+  expect(hasBaron(sources(59, "group"))).toBe(false);
+  expect(hasBaron(sources(60, "group"))).toBe(true);
+});

@@ -2,8 +2,10 @@
 
 The comparison uses the same entity type, ID and world map. It accepts local
 Factoruide providers or a same-name, patch-10 VMaNGOS spawn (including alternate
-occupants). Web map points and recorded loot positions are reported separately.
-The result measures positional corroboration, not drop rates or availability.
+occupants). Exact external object locations and item evidence have separate
+columns. A published map point establishes where the object was seen. Container
+contents and recorded item-bearing openings describe different strengths of
+loot evidence. None of these establish a respawn time or a long-run drop rate.
 Direct quest IDs refer to pins in the quest itself. Catalog quest IDs refer to
 quests requiring the item whose source list contains the pin. Route choices can
 vary with class, skills, faction and other options.
@@ -25,7 +27,10 @@ LOCAL_PROVIDERS = {"questie", "player_cache", "collector", "collector_seen", "vm
 ENTITY_KIND = {"npc": "npc", "vendor": "npc", "pickpocket": "npc", "object": "object", "fishing": "object"}
 FIELDS = ("entity_type", "entity_id", "entity", "zone_id", "zone", "x", "y", "item_ids", "quest_ids",
           "direct_quest_ids", "catalog_item_quest_ids", "evidence", "raw_providers_within_120_yards",
-          "nearest_raw_yards", "nearest_local_yards", "nearest_classic_yards")
+          "nearest_raw_yards", "nearest_local_yards", "nearest_classic_yards",
+          "object_position_evidence", "object_position_url", "object_loot_evidence", "object_loot_url")
+RECORDINGS_URL = ("https://github.com/JIVESCORP/eg-link-output-wowf/blob/"
+                  "58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf")
 
 
 @dataclass
@@ -118,6 +123,33 @@ def read_recordings():
     return recordings
 
 
+def read_object_evidence():
+    positions, contents = defaultdict(set), defaultdict(set)
+    records = json.loads((SCRIPTS / "forever-object-position-evidence.json").read_bytes())
+    for record in records:
+        for x, y in record["positions"]:
+            key = "object", record["object"], record["zone"], x, y
+            positions[key].add((record["positionEvidence"], record["source"]))
+            if loot := record.get("loot"):
+                contents[(*key, loot["item"])].add((loot["evidence"], loot.get("source", record["source"])))
+
+    with (SCRIPTS / "forever-ground-pickups.csv").open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            key = "object", int(row["object"]), int(row["zone"]), float(row["x"]), float(row["y"])
+            url = f"{RECORDINGS_URL}/{row['build']}/loot.json"
+            positions[key].add(("recorded solo object pickup", url))
+            contents[(*key, int(row["item"]))].add(("item in every recorded opening (solo)", url))
+    return positions, contents
+
+
+def object_evidence_fields(index, key, items):
+    positions, contents = index
+    location = sorted(positions.get(key, ()))
+    loot = sorted((item, label, url) for item in items for label, url in contents.get((*key, item), ()))
+    return ("|".join(label for label, _ in location), "|".join(url for _, url in location),
+            "|".join(f"{item}: {label}" for item, label, _ in loot), "|".join(url for _, _, url in loot))
+
+
 def joined(values):
     return "|".join(map(str, sorted(values)))
 
@@ -147,6 +179,7 @@ def main():
     with closing(sqlite3.connect(args.vmangos.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         classic = read_classic(db, entities)
     recordings = read_recordings()
+    object_evidence = read_object_evidence()
     raw_matches = classic_matches = unmatched = 0
     with args.csv.open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, lineterminator="\n")
@@ -177,11 +210,12 @@ def main():
             elif math.isfinite(min(nearest_raw, nearest_classic)):
                 evidence.add("only more distant spawn positions")
             else:
-                evidence.add("no matching spawn positions on world map")
+                evidence.add("no Factoruide or Classic spawn on this world map")
             writer.writerow((kind, entity, entities[kind].get(str(entity), {}).get("name", ""), zone,
                              zones[zone]["name"], x, y, joined(use.items), joined(use.direct | use.catalog),
                              joined(use.direct), joined(use.catalog), joined(evidence), joined(nearby_providers),
-                             yards(nearest_raw), yards(nearest_local), yards(nearest_classic)))
+                             yards(nearest_raw), yards(nearest_local), yards(nearest_classic),
+                             *object_evidence_fields(object_evidence, key, use.items)))
     print(f"{len(quests)} quests, {objectives} item objectives, {item_count} distinct quest items")
     print(f"{len(uses)} unique direct-map pins, {raw_matches} within 3 yd of a raw position, "
           f"{classic_matches} within {RADIUS} yd of a same-name classic spawn")

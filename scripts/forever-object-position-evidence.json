@@ -1,0 +1,127 @@
+[
+  {
+    "object": 423569,
+    "zone": 45,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/423569",
+    "positions": [[93.8, 71.4]]
+  },
+  {
+    "object": 424002,
+    "zone": 33,
+    "positionEvidence": "recorded solo object pickup",
+    "source": "https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71037/loot.json",
+    "loot": {"item": 216617, "evidence": "item in every recorded opening (solo)"},
+    "positions": [[49.56, 7.76]]
+  },
+  {
+    "object": 613761,
+    "zone": 16651,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/613761",
+    "loot": {"item": 259226, "evidence": "reported contents for this object", "source": "https://www.foreverdb.app/en/forever/objects/613761/spectral-iron-deposit"},
+    "positions": [[29.2, 82.6], [30.1, 54.1], [32.4, 81.5], [32.6, 58.9], [40.1, 45.7], [42.8, 87.8],
+                  [44.5, 45.1], [48.3, 88.5], [53.4, 47.8], [62.4, 67.3], [62.5, 61.1], [65.5, 80.3],
+                  [72.4, 76.5]]
+  },
+  {
+    "object": 613764,
+    "zone": 16651,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/613764",
+    "loot": {"item": 259226, "evidence": "reported contents for this object", "source": "https://www.foreverdb.app/en/forever/objects/613764/spectral-iron-deposit"},
+    "positions": [[40.2, 86.7], [41.7, 75.3], [41.9, 72.3], [44.4, 65.4], [45.1, 84.3], [48.0, 64.0],
+                  [50.4, 84.3], [53.9, 78.9], [54.2, 68.7], [55.2, 72.9]]
+  },
+  {
+    "object": 623246,
+    "zone": 16591,
+    "positionEvidence": "recorded solo object pickup",
+    "source": "https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71139/loot.json",
+    "loot": {"item": 266424, "evidence": "item in every recorded opening (solo)"},
+    "positions": [[44.26, 50.38], [45.02, 51.89], [45.43, 55.91], [46.25, 52.24], [46.44, 52.78]]
+  },
+  {
+    "object": 656405,
+    "zone": 45,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/656405",
+    "positions": [[29.4, 65.0]]
+  },
+  {
+    "object": 670338,
+    "zone": 400,
+    "positionEvidence": "recorded solo object pickup",
+    "source": "https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.70862/loot.json",
+    "loot": {"item": 279383, "evidence": "item in every recorded opening (solo)"},
+    "positions": [[28.0, 49.86]]
+  },
+  {
+    "object": 670348,
+    "zone": 267,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/670348",
+    "positions": [[72.0, 80.5]]
+  },
+  {
+    "object": 671892,
+    "zone": 11,
+    "positionEvidence": "Forever Scout player-confirmed object map",
+    "source": "https://guide.wow4ever.se/en/objects/671892",
+    "loot": {"item": 280132, "evidence": "reported contents for this object"},
+    "positions": [[35.0, 20.0]]
+  },
+  {
+    "object": 671892,
+    "zone": 11,
+    "positionEvidence": "ForeverDB observed container location",
+    "source": "https://www.foreverdb.app/en/forever/objects/671892/razormaw-eggs",
+    "loot": {"item": 280132, "evidence": "reported contents for this object"},
+    "positions": [[66.0, 33.9], [66.7, 37.7]]
+  },
+  {
+    "object": 671931,
+    "zone": 11,
+    "positionEvidence": "Forever Scout player-confirmed object map",
+    "source": "https://guide.wow4ever.se/en/objects/671931",
+    "loot": {"item": 280132, "evidence": "reported contents for this object"},
+    "positions": [[35.0, 20.0]]
+  },
+  {
+    "object": 671931,
+    "zone": 11,
+    "positionEvidence": "ForeverDB observed container location",
+    "source": "https://www.foreverdb.app/en/forever/objects/671931/razormaw-egg",
+    "loot": {"item": 280132, "evidence": "reported contents for this object"},
+    "positions": [[65.9, 31.7], [67.3, 37.1]]
+  },
+  {
+    "object": 672334,
+    "zone": 11,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/672334",
+    "positions": [[71.4, 47.3]]
+  },
+  {
+    "object": 672336,
+    "zone": 11,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/672336",
+    "positions": [[65.9, 46.8]]
+  },
+  {
+    "object": 672337,
+    "zone": 11,
+    "positionEvidence": "exact Wowhead Forever object map position",
+    "source": "https://nether.wowhead.com/forever/tooltip/object/672337",
+    "positions": [[70.1, 46.6]]
+  },
+  {
+    "object": 673206,
+    "zone": 11,
+    "positionEvidence": "recorded group object pickup",
+    "source": "https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71037/loot.json",
+    "loot": {"item": 280806, "evidence": "item in every recorded opening (group)"},
+    "positions": [[62.28, 28.07], [62.3, 26.99]]
+  }
+]

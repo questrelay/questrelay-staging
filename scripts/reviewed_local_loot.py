@@ -100,7 +100,11 @@ def apply_quest(quest, issued):
         if objective.get("type") != "item":
             continue
         item = objective.get("target")
-        if item in range(12430, 12437):
+        if quest["id"] == 97047 and item == 216617:
+            # Forever recordings 70888 and 71037 show ordinary Opening (6477).
+            # Platform landmark: wowhead.com/forever/object=424002/kurzen-supply-crate#comments
+            objective["instruction"] = "Inside Kurzen's cave, open the crate on the platform beside Bookie Herod's Strongbox."
+        elif item in range(12430, 12437):
             objective["farmTool"] = {"items": [12384], "providers": [[10307, 975]]}
         elif item in (13354, 13356, 13357):
             objective["farmTool"] = {"items": [13370], "providers": [[11056, 5237], [11057, 5238]]}

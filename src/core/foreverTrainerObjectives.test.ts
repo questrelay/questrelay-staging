@@ -112,6 +112,22 @@ it.each([[93546, 259229], [96060, 271992]])("has Vindael supply the tool require
     .some(s => s.kind === "turnin")).toBe(false);
 });
 
+it("takes a non-miner carrying Vindael's pickaxe to a nearby named Spectral Iron Deposit", async () => {
+  const quest = world.questById.get(93546)!;
+  const pins = quest.objectives[0].locations;
+  expect(new Set(pins.map(p => p.sourceId))).toEqual(new Set([613761, 613764]));
+  for (const pin of pins) {
+    const deposit = world.objects[String(pin.sourceId)];
+    expect(deposit?.name).toBe("Spectral Iron Deposit");
+    expect(deposit.locations).toContainEqual(expect.objectContaining({ zone: 16651, x: pin.x, y: pin.y }));
+  }
+  const steps = await run(quest, 1, 1, 45, { professions: [], x: 42.8, y: 87.8,
+    bagItems: { 259229: 1 }, questLog: [{ questId: quest.id, title: quest.name }] });
+  expect(steps.find(s => s.objectiveRefs?.length)).toMatchObject({ zone: 16651, x: 42.8, y: 87.8,
+    detail: expect.stringMatching(/keep Vindael's Spectral Pickaxe in your bags/i) });
+  expect(steps.at(-1)?.kind).toBe("turnin");
+});
+
 it("gets the right keys and remains before unlocking or burying them", async () => {
   for (const [id, race, level, needs] of [[498, 2, 24, [3467, 3499]], [6395, 5, 6, [16333]]] as const) {
     const q = world.questById.get(id)!;
