@@ -138,7 +138,7 @@ function QuestRelay:RefreshWorldWalk(canvas, map, width, height, scale)
   world.canvas, world.map, world.width, world.height, world.scale = canvas, map, width, height, scale
   -- If boarding advanced the guide, the active landing walk is on the prior card.
   local previous = steps[world.start - 1]
-  local landing = slot == 0 and previous and previous.arrivalPath or nil
+  local landing = previous and (slot == 0 or self:HasIncomingWalk(current)) and previous.arrivalPath or nil
   if world.paths[0] ~= landing then changed = true end
   world.paths[0] = landing
   -- Panning moves the canvas parent without requiring a new projection.
@@ -148,6 +148,7 @@ function QuestRelay:RefreshWorldWalk(canvas, map, width, height, scale)
     if step and offset > 0 and self:IsDone(step.id) then step = nil end
     local index = offset * 2 + 1
     local approach, arrival = step and step.walkPath, step and step.arrivalPath
+    if offset > 0 and approach and approach == world.paths[index - 1] then approach = nil end
     if offset == 0 and leg == "rejoin" then approach = points end
     if offset == 0 and (slot == 2 or (riding and slot == 1)) then approach = nil end
     if world.paths[index] ~= approach or world.paths[index + 1] ~= arrival then changed = true end
@@ -162,7 +163,8 @@ function QuestRelay:RefreshWorldWalk(canvas, map, width, height, scale)
     beginDrawing(world, canvas, 9990) -- below Quest Relay's numbered pins
     for index = 0, 6 do
       if world.paths[index] then
-        local active = not riding and (index == slot or (not slot and index == (world.paths[1] and 1 or 2)))
+        local first = world.paths[0] and 0 or (world.paths[1] and 1 or 2)
+        local active = not riding and index == (slot or first)
         drawWorldPath(self, world.paths[index], active, index == slot and turn or 1)
       end
     end

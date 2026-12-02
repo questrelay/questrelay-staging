@@ -1220,6 +1220,13 @@ function characterAtOutdoorStart(dataset: Dataset, character: CharacterProfile):
     ? dataset.dungeons.filter(dungeon => dungeon.id === byArea.id || dungeonContainsArea(byArea, dungeon.id))
     : dataset.dungeons.filter(dungeon => name && (dungeon.name.toLowerCase() === name ||
       dungeon.aliases?.some(alias => alias.toLowerCase() === name)));
+  if (dungeons.some(dungeon => dungeon.id === 2257)) {
+    // The tram has no single outdoor entrance. Resolve only the reported platform.
+    const terminal = character.tramPlatform === 1537 ? dataset.flightById.get(-2175) :
+      character.tramPlatform === 1519 ? dataset.flightById.get(-2173) : undefined;
+    return terminal ? { ...character, zone: terminal.zone, zoneName: zoneName(dataset, terminal.zone), x: terminal.x, y: terminal.y } :
+      { ...character, zone: 2257, x: undefined, y: undefined };
+  }
   const entrance = dungeons[0]?.entrance;
   if (entrance?.zone == null || !dataset.zoneById.has(entrance.zone)) return character;
   if (dungeons.some(dungeon => dungeon.entrance.zone !== entrance.zone)) return character;
@@ -1866,6 +1873,7 @@ interface Journey {
   walk: ReturnType<typeof travelEstimate>;
   legs?: TransitLegs;
   discovery?: FlightDiscovery;
+  tramStart?: { station: FlightPoint; minutes: number };
 }
 
 // Flight knowledge is immutable, including in speculative route branches.
@@ -1894,6 +1902,21 @@ function departureDiscovery(state: TransitState, from: Point) {
 }
 
 function chooseJourney(state: TransitState, from: Point, to: Location): Journey {
+  if (from.zone === 2257 && to.zone !== 2257) {
+    // Price each legal exit with one conservative ride when the platform is unknown.
+    let best: Journey | undefined;
+    for (const id of [-2175, -2173]) {
+      const edge = state.dataset.flightTransports.get(id)?.find(leg => leg.kind === "tram");
+      if (edge?.kind !== "tram") continue;
+      const station = state.dataset.flightById.get(edge.to);
+      if (!station) continue;
+      const onward = chooseJourney(state, station, to);
+      const tramStart = { station, minutes: edge.minutes + 1 }; // includes waiting to board
+      const minutes = onward.minutes + tramStart.minutes;
+      if (!best || minutes < best.minutes) best = { ...onward, minutes, tramStart };
+    }
+    if (best) return best;
+  }
   if (to.walkOnly || !state.flights.unavailable.size || from.estimated || !located(from) || from.zone === to.zone) return onwardJourney(state, from, to);
   // A confirmed missing stop is learned when physically passing the master.
   // Price the following journey from that floor with the new flight knowledge.
@@ -1969,6 +1992,15 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
     location = { ...location, zone: state.position.zone ?? 0 };
   }
   const journey = chooseJourney(state, state.position, location);
+  if (journey.tramStart) {
+    const { station, minutes } = journey.tramStart;
+    state.minutes += minutes;
+    state.position = station;
+    const city = station.zone === 1537 ? "Ironforge" : "Stormwind";
+    addStep(state, { kind: "travel", title: `Reach the ${city} platform in the Deeprun Tram`,
+      detail: "If you are on the other platform, ride the tram across. Continue when you reach this platform.",
+      zone: station.zone, x: station.x, y: station.y, z: station.z });
+  }
   if (journey.discovery) {
     const { station, approach } = journey.discovery;
     state.minutes += approach;

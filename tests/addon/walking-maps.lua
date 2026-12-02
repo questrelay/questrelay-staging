@@ -134,11 +134,26 @@ QuestRelay:RefreshMinimapWalk()
 assert(#linesIn(Minimap) == 0, "Showed a path in flight")
 function UnitOnTaxi() return false end
 -- Taxi automation can advance the guide before the player walks from the landing.
+current, playerX, playerY = steps[2], .1, .9
+QuestRelay:RefreshWorldWalk(canvas, 77, 800, 400, 1)
+assert(hasSegment(linesIn(canvas), 600,-280,640,-320), "the current quest must show the landing trail even before rejoining it")
+assert(not QuestRelay:WalkingTarget(current), "previewing a distant landing trail may not advance the compass")
 current, playerX, playerY = steps[2], .55, .54
 QuestRelay:RefreshMinimapWalk()
 assert(hasSegment(linesIn(Minimap), 0,0,10,-10), "Advancing at boarding removed the post-landing minimap walk")
 QuestRelay:RefreshWorldWalk(canvas, 77, 800, 400, 1)
 assert(hasSegment(linesIn(canvas), 600,-280,640,-320), "World map lost the active post-landing walk")
+-- Older exports carried the same trail on both cards. A future or current copy
+-- must never paint a full second line behind the player's remaining path.
+steps[2].walkPath = steps[1].arrivalPath
+current, playerX, playerY = steps[1], .4, .5
+QuestRelay:RefreshWorldWalk(canvas, 77, 800, 400, 1)
+assert(#linesIn(canvas) == 4, "a future duplicate of the landing path was drawn on the taxi card")
+current, playerX, playerY = steps[2], .555, .55
+QuestRelay:RefreshWorldWalk(canvas, 77, 800, 400, 1)
+assert(#linesIn(canvas) == 1 and hasSegment(linesIn(canvas),620,-300,640,-320),
+  "the active quest restored the already walked half of the landing trail")
+steps[2].walkPath = nil
 -- Exercise real world-map ticks, with the minimap and compass out of the loop.
 WorldMapFrame = CreateFrame("Frame", nil, UIParent)
 function WorldMapFrame:GetCanvas() return canvas end

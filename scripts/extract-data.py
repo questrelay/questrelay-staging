@@ -2356,6 +2356,9 @@ def main() -> None:
 
     title_counts = Counter(title_key(q) for q in quests)
     meta = {
+        # The direct Forever field distinguishes offer closures from inferred guide ordering.
+        "recordedBreadcrumbTargets": {lead: target for lead, target in sorted(leads_to.items())
+                                      if target in quest_by_id and lead in quest_by_id[target]["breadcrumb"]},
         "permanentBreadcrumbTargets": sorted(i for i in one_time if quest_by_id[i].get("breadcrumb")),
         "oneTimeSharedTitleIds": sorted(i for i in one_time if title_counts[title_key(quest_by_id[i])] > 1),
         "reputationBases": reputation_bases,

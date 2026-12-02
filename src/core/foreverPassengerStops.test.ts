@@ -1,6 +1,6 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { decodeGuide, encodeGuideText, guideToLua } from "./addon";
+import { decodeGuide, encodeGuideText, guideToLua, parseProfile } from "./addon";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
@@ -146,4 +146,33 @@ it("can walk every connection between passenger stops and local transit on the r
   const walk = world.terrain!.path(world.flightById.get(26)!, pier)!;
   expect(walk).toContainEqual(expect.objectContaining({ x: 37.21405, y: 44.54778 }));
   expect(walk).toContainEqual(expect.objectContaining({ x: 37.26776, y: 44.44221 }));
+});
+
+it("starts imported tram quest hand-ins from the observed platform or directs the player to the appropriate one", async () => {
+  for (const [id, city, other] of [[725, 1537, 1519], [1363, 1519, 1537]]) {
+    const quest = world.questById.get(id)!;
+    const data = { ...world, quests: [quest], questById: new Map([[id, quest]]), repeatables: [], mobReputation: [] };
+    const raw = { race: 3, class: 1, level: 45, zone: 2257, zoneName: "Tram des profondeurs", x: null, y: null,
+      questsDone: quest.preAll, questLog: [{ questId: id, title: quest.name, readyForTurnIn: true }] };
+    async function from(patch: object) {
+      const character = parseProfile(JSON.stringify({ ...raw, ...patch }), data);
+      return planRoute(data, { character, preferences: { ...defaultPreferences(46), dungeons: [] } });
+    }
+    const same = await from({ tramPlatform: city });
+    expect(same.steps.map(s => s.kind)).toEqual(["turnin"]);
+    expect(same.character).toMatchObject({ zone: 2257, tramPlatform: city });
+    const opposite = await from({ tramPlatform: other });
+    expect(opposite.steps.map(s => s.kind)).toEqual(["transport", "turnin"]);
+    expect(opposite.steps[0]).toMatchObject({ zone: other, arrival: { zone: city } });
+    for (const patch of [{}, { tramPlatform: 17 }, { zone: null, zoneName: "Deeprun Tram" }]) {
+      const unknown = await from(patch);
+      expect(unknown.steps.map(s => s.kind)).toEqual(["travel", "turnin"]);
+      expect(unknown.steps[0]).toMatchObject({ title: expect.stringContaining("platform"), zone: city,
+        detail: expect.stringContaining("other platform") });
+      expect(unknown.summary.estimatedMinutes).toBeGreaterThan(same.summary.estimatedMinutes);
+    }
+    const outside = await from({ zone: city, x: quest.end!.x, y: quest.end!.y, tramPlatform: other });
+    expect(outside.character.tramPlatform).toBeUndefined();
+    expect(outside.steps.map(s => s.kind)).toEqual(["turnin"]);
+  }
 });

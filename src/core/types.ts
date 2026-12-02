@@ -502,6 +502,8 @@ export interface ClassRequirement {
 export interface DatasetMeta {
   /** One-time quests whose turn-ins permanently close an introductory offer. */
   permanentBreadcrumbTargets?: number[];
+  /** Direct Forever breadcrumb field, keyed by introduction. Inferred series links are omitted. */
+  recordedBreadcrumbTargets?: Record<number, number>;
   /** Same-name quests confirmed one-time by the source offer and reset flags. */
   oneTimeSharedTitleIds?: number[];
   reputationBases?: Record<string, { races: number; classes: number; points: number }[]>;
@@ -659,6 +661,8 @@ export interface CharacterProfile {
   zoneName?: string;
   x?: number;
   y?: number;
+  /** City served by the platform observed inside the Deeprun Tram (area 2257). */
+  tramPlatform?: 1537 | 1519;
   /** The inn the player's hearthstone is currently bound to, as the client reports it. */
   hearth?: string;
   /** Seconds remaining on the carried hearthstone at the time of the addon snapshot. */

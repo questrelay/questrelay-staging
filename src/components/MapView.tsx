@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CharacterProfile, Dataset, GuideStep, Zone } from "../core/types";
-import { hasMapPosition, mapLegs, nearbyWalkingPaths, projectPoint, projectWalk, type MapOrigin } from "./mapWalks";
+import { activeWalkingLeg, hasMapPosition, mapLegs, nearbyWalkingPaths, projectPoint, projectWalk, type MapOrigin } from "./mapWalks";
 import { panMapViewport, zoomMapViewport, type MapViewport } from "../core/mapViewport";
 import { useApp } from "../state";
 import { Segmented } from "./ui";
@@ -247,7 +247,7 @@ interface ZonePoint {
 function useWalkingRoute(dataset: Dataset | null, steps: GuideStep[], activeIndex: number, origin?: MapOrigin) {
   const legs = useMemo(() => mapLegs(steps, origin), [steps, origin]);
   const paths = useMemo(() => nearbyWalkingPaths(legs, activeIndex, dataset?.terrain), [legs, activeIndex, dataset?.terrain]);
-  const unavailable = [...paths].some(([leg, path]) => leg.stepIndex === activeIndex && !path?.length);
+  const unavailable = [...paths].some(([leg, path]) => activeWalkingLeg(leg, activeIndex) && !path?.length);
   return { legs, paths, unavailable };
 }
 
@@ -261,7 +261,7 @@ function WalkingOverlay({ dataset, paths, activeIndex, surface, zoneId, scale }:
 }) {
   const lines = useMemo(() => [...paths].flatMap(([leg, path]) => {
     if (!path) return [];
-    return projectWalk(path, dataset, surface, zoneId).map(points => ({ points, active: leg.stepIndex === activeIndex }));
+    return projectWalk(path, dataset, surface, zoneId).map(points => ({ points, active: activeWalkingLeg(leg, activeIndex) }));
   }).sort((a, b) => Number(a.active) - Number(b.active)), [dataset, paths, activeIndex, surface, zoneId]);
   return lines.map(({ points, active }, index) => (
     <polyline key={index} points={points} fill="none" stroke="#ffe9a6"

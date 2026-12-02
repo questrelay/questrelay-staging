@@ -135,6 +135,137 @@ do
   QuestRelayGuides,QuestRelayActive=nil,nil
 end
 
+-- A genuine offer at an earlier guide visit can be accepted manually even
+-- when automatic quest handling correctly leaves the introduction open.
+do
+  for _, pair in ipairs({{1339,1338},{415,413},{763,767},{1361,1362}}) do
+    assert(QuestRelayQuestClosures[pair[2]][pair[1]]=="breadcrumb", "use the recorded direction of an offer closure")
+  end
+  assert(QuestRelayQuestClosures[98221][473]=="exclusive" and QuestRelayQuestClosures[1200][1198]=="exclusive",
+    "inferred ordering keeps its existing automatic guard without adding a manual warning")
+  local originalStep, originalPrint, originalGuid = QuestRelay.CurrentStep, QuestRelay.Print, UnitGUID
+  local notices, raw = {}, "Creature-0-1-2-3-1374-000001"
+  UnitGUID = function(unit) return unit == "npc" and raw end
+  function QuestRelay:Print(message) notices[#notices+1] = message end
+  local earlier={id="early",kind="turnin",quest=315,questName="The Perfect Stout",npc=1374}
+  local lead={id="lead",kind="accept",quest=415,questName="Rejold's New Brew",npc=1378}
+  local handin={id="lead-done",kind="turnin",quest=415,questName=lead.questName,npc=1374}
+  local offer={id="later",kind="accept",quest=413,questName="Shimmer Stout",npc=1374}
+  local route={name="Early offer",id="early-offer",steps={earlier,lead,handin,offer}}
+  QuestRelayGuides, QuestRelayActive = {[route.name]=route},route.name
+  local current=earlier
+  function QuestRelay:CurrentStep() return current end
+  id=offer.quest
+  local state=QuestRelay:State()
+  local function detail() events.QUEST_DETAIL:RunScript("OnEvent","QUEST_DETAIL") end
+  local function gossip() events.GOSSIP_SHOW:RunScript("OnEvent","GOSSIP_SHOW") end
+  local function clear() state.breadcrumbNotices=nil; notices={} end
+  local oldAccept,oldTurnIn=QuestRelayDB.settings.autoAccept,QuestRelayDB.settings.autoTurnIn
+  QuestRelayDB.settings.autoAccept,QuestRelayDB.settings.autoTurnIn=false,false
+  raw="Creature-0-1-2-3-1378-000002";gossip();detail();assert(#notices==0)
+  raw="Creature-0-1-2-3-1374-000001"
+  current={id="somewhere-else",kind="travel"};detail();assert(#notices==0)
+  state.done[earlier.id]=true
+  state.browsing=true;detail();assert(#notices==0);state.browsing=false
+  earlier.detail = "To the brewer. Turn in Rejold's New Brew before accepting Shimmer Stout."
+  detail();assert(#notices==0,"a cue already present on the guide card should not be repeated in chat");earlier.detail=nil
+  gossip();detail();gossip()
+  assert(#notices==1 and notices[1]:find(lead.questName,1,true) and notices[1]:find(offer.questName,1,true),
+    "one actionable reminder even with quest automation off, including the follow-up menu after a hand-in")
+  clear();state.done[lead.id]=true;detail();assert(#notices==0);state.done[lead.id]=nil
+  clear();state.turnedIn={[lead.quest]=true};detail();assert(#notices==0);state.turnedIn=nil
+  C_QuestLog={GetNumQuestLogEntries=function() return 1 end,GetInfo=function() return {questID=415,title=lead.questName} end}
+  detail();assert(#notices==0);C_QuestLog=nil
+  clear();route.steps={earlier,lead,offer,handin};detail();assert(#notices==0)
+  route.steps={earlier,lead,handin};detail();assert(#notices==0)
+  route.steps={earlier,lead,handin,offer};raw="Player-1-1374";detail();assert(#notices==0)
+  raw="Creature-0-1-2-3-1374-000001";current=earlier;state.done[earlier.id]=nil
+  local modern=C_GossipInfo;C_GossipInfo=nil
+  GetNumAvailableQuests=function() return 1 end
+  GetAvailableQuestInfo=function() return nil,nil,nil,nil,413 end
+  events.QUEST_GREETING:RunScript("OnEvent","QUEST_GREETING")
+  assert(#notices==1,"Classic gossip must recognize the same NPC offer by quest ID")
+  clear()
+  local secret, previousSecret = {}, issecretvalue
+  issecretvalue = function(value) return value == secret end
+  local getID=GetQuestID
+  GetQuestID=function() error("quest detail closed") end
+  detail();GetQuestID=function() return secret end;detail()
+  assert(#notices==0,"an unidentified quest page must not display a reminder")
+  GetQuestID=getID
+  local npcGUID=UnitGUID
+  UnitGUID=function() return secret end;detail()
+  UnitGUID=function() error("npc unavailable") end;detail()
+  assert(#notices==0,"an unidentified NPC must not display a reminder")
+  UnitGUID=npcGUID
+  local inaccessible = setmetatable({}, {__index=function() error("restricted offer field") end})
+  C_GossipInfo = {GetAvailableQuests=function() error("restricted gossip") end}
+  GetNumAvailableQuests = function() return secret end
+  gossip();assert(#notices==0,"a restricted gossip pane is safe with automation off")
+  C_GossipInfo.GetAvailableQuests = function() return secret end
+  GetNumAvailableQuests = function() return nil end
+  gossip();assert(#notices==0)
+  C_GossipInfo.GetAvailableQuests = function() return {false, secret, inaccessible, {questID=secret}, {questID=413}} end
+  GetNumAvailableQuests = function() error("restricted greeting") end
+  gossip();assert(#notices==1,"an unreadable modern row must not hide a genuine later offer")
+  clear()
+  C_GossipInfo.GetAvailableQuests = function() return "not ready" end
+  GetNumAvailableQuests = function() return 4 end
+  GetAvailableQuestInfo = function(slot)
+    if slot==1 then error("restricted quest info") end
+    return nil,nil,nil,nil,({[2]=secret,[3]="413",[4]=413})[slot]
+  end
+  gossip();assert(#notices==1,"Classic slots remain independent when a different slot is inaccessible")
+  clear()
+  earlier.detail="Ask about Rejold's New Brew and Shimmer Stout."
+  detail();assert(#notices==1,"an ordinary mention of two titles is not an existing instruction")
+  clear()
+  offer.npcName="Rejold Barleybrew"
+  earlier.detail="Turn in Rejold's New Brew before accepting Rejold Barleybrew's Shimmer Stout."
+  detail();assert(#notices==0,"the exact NPC-specific instruction is already on the card")
+  earlier.detail=nil
+  -- Grimand Elmore is the destination for two different introductions. Different native menus
+  -- can report different subsets, including the same offer again after a hand-in.
+  local function quest(kind,q,name)
+    return {id=kind..q,kind=kind,quest=q,questName=name,npc=1416}
+  end
+  earlier=quest("turnin",322,"Blessed Arm");current=earlier
+  route.steps={earlier,quest("accept",1097,"Elmore's Task"),quest("turnin",1097,"Elmore's Task"),
+    quest("accept",353,"Stormpike's Delivery"),quest("accept",1700,"Grimand Elmore"),
+    quest("turnin",1700,"Grimand Elmore"),quest("accept",1705,"Burning Blood")}
+  raw="Creature-0-1-2-3-1416-000001"
+  C_GossipInfo.GetAvailableQuests=function() return {{questID=353}} end
+  GetNumAvailableQuests=function() return 2 end
+  GetAvailableQuestInfo=function(i) return nil,nil,nil,nil,i==1 and 353 or 1705 end
+  gossip();gossip()
+  assert(#notices==2 and notices[1]:find("Elmore's Task",1,true) and notices[2]:find("Grimand Elmore",1,true),
+    "each distinct at-risk introduction at one NPC receives its own reminder")
+  -- A freshly loaded guide object resolves to the persisted progress for its stable ID.
+  QuestRelayGuides[route.name]={id=route.id,name=route.name,steps=route.steps}
+  gossip();assert(#notices==2,"reloading a guide preserves acknowledged reminders")
+  QuestRelayGuides[route.name].id="other-route"
+  gossip();assert(#notices==4,"a separate guide has its own reminders")
+  C_GossipInfo.GetAvailableQuests=function() return {secret,{questID=secret},{questID=0},inaccessible,{questID=100}} end
+  local selectedID
+  C_GossipInfo.SelectAvailableQuest=function(q) selectedID=q end
+  QuestRelayDB.settings.autoAccept=true;current={quest=100}
+  gossip();assert(selectedID==100,"automation still selects the valid modern guide offer")
+  C_GossipInfo=nil;selectedID=nil
+  GetAvailableQuestInfo=function(i)
+    if i==1 then error("restricted") end
+    return nil,nil,nil,nil,100
+  end
+  local originalSelect=SelectAvailableQuest
+  SelectAvailableQuest=function(i) selectedID=i end
+  gossip();assert(selectedID==2,"the later valid Classic offer retains its original slot")
+  SelectAvailableQuest=originalSelect
+  issecretvalue=previousSecret
+  GetNumAvailableQuests,GetAvailableQuestInfo,C_GossipInfo=nil,nil,modern
+  QuestRelayDB.settings.autoAccept,QuestRelayDB.settings.autoTurnIn=oldAccept,oldTurnIn
+  QuestRelay.CurrentStep,QuestRelay.Print,UnitGUID=originalStep,originalPrint,originalGuid
+  QuestRelayGuides,QuestRelayActive=nil,nil
+end
+
 -- Rashona Straglash offers several cloth donations at once. The menu can list a
 -- fully stocked, off-route donation ahead of the guide's current donation.
 QuestRelayDB.settings.autoAccept = true

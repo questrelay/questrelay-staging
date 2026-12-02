@@ -630,6 +630,8 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     xpMax: profile.xpMax,
     rested: profile.rested,
     ...profileMapPosition(dataset, profile),
+    tramPlatform: profile.zone === 2257 && (profile.tramPlatform === 1537 || profile.tramPlatform === 1519)
+      ? profile.tramPlatform : undefined,
     zoneName: typeof profile.zoneName === "string" ? profile.zoneName : undefined,
     hearth: profile.hearth?.trim() || undefined,
     merchantsFavor: Number.isSafeInteger(profile.merchantsFavor) && profile.merchantsFavor! >= 0 ? profile.merchantsFavor : undefined,

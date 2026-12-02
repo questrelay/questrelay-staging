@@ -406,13 +406,32 @@ function QuestRelay:WantedQuest(questId)
   return false
 end
 
-local function closesPlannedQuest(self, questId, accepting)
-  if not questId then return false end
+local function publicValue(value)
+  if not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+local function readDialogueValue(getter, ...)
+  if not getter then return end
+  local ok, value = pcall(getter, ...)
+  if ok then return publicValue(value) end
+end
+
+local function dialogQuestID()
+  local id = readDialogueValue(GetQuestID)
+  if type(id) == "number" and id > 0 then return id end
+end
+
+local function offerClosures(questId)
   local closures = QuestRelayQuestClosures and QuestRelayQuestClosures[questId]
   if QuestRelayHordeQuestClosures and QuestRelayHordeQuestClosures[questId]
-      and UnitFactionGroup and UnitFactionGroup("player") == "Horde" then
+      and readDialogueValue(UnitFactionGroup, "player") == "Horde" then
     closures = QuestRelayHordeQuestClosures[questId]
   end
+  return closures
+end
+
+local function closesPlannedQuest(self, questId, accepting)
+  local closures = offerClosures(questId)
   if not closures then return false end
   local state = self:State()
   if not state then return false end
@@ -420,7 +439,7 @@ local function closesPlannedQuest(self, questId, accepting)
   for id, rule in pairs(closures) do
     -- Accepting a parent can open its child. A pickup-only gate is safe to
     -- close once the child is in the log, even if its turn-in is still ahead.
-    if not accepting or rule == "exclusive" then
+    if not accepting or rule == "exclusive" or rule == "breadcrumb" then
       local repeatable = self.RepeatableQuests and self.RepeatableQuests[id]
       local completed = not repeatable and ((state.turnedIn and state.turnedIn[id]) or self:QuestTurnedIn(id))
       if not completed and (rule ~= "pickup" or not self:QuestLogIndex(nil, id)) then pending[id] = true end
@@ -483,8 +502,84 @@ local function questOffer(self, questId, allowOptional, full)
   end
 end
 
+-- Only explain an actual offer at its real NPC during an earlier guide visit.
+-- A pair of ordered pickups distinguishes a planned introduction from mutually
+-- exclusive quest choices. Browsing, banked quests and completed pairs stay quiet.
+local function explainEarlyOffer(self, questId)
+  local closures = questId and offerClosures(questId)
+  if not closures then return end
+  local hasIntro
+  for _, rule in pairs(closures) do if rule == "breadcrumb" then hasIntro = true break end end
+  if not hasIntro then return end
+  local guid = readDialogueValue(UnitGUID, "npc")
+  local npc = type(guid) == "string" and tonumber(guid:match("^Creature%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-"))
+  if not npc then return end
+  local state = self:State()
+  if not state or state.browsing or (state.breadcrumbNotices and state.breadcrumbNotices[questId]) then return end
+  local current = self:CurrentStep()
+  local earlier, lead, pickedUp = nil, nil, {}
+  for _, step in ipairs(self:Steps()) do
+    local id = step.quest
+    if id == questId and step.kind == "accept" then
+      if lead and not state.done[step.id] and step.npc == npc and step.questName then
+        local held, _, failed = self:QuestLogEntry(lead.questName, lead.quest)
+        if held or failed or (state.turnedIn and state.turnedIn[lead.quest]) or self:QuestTurnedIn(lead.quest) then return end
+        local hint = earlier.detail or ""
+        local instruction = "Turn in " .. lead.questName .. " before accepting "
+        if hint:find(instruction .. step.questName .. ".", 1, true)
+            or (step.npcName and hint:find(instruction .. step.npcName .. "'s " .. step.questName .. ".", 1, true)) then return end
+        state.breadcrumbNotices = state.breadcrumbNotices or {}
+        state.breadcrumbNotices[questId] = true
+        self:Print(instruction .. step.questName .. ".")
+      end
+      return
+    elseif id and closures[id] == "breadcrumb" then
+      if earlier and step.kind == "accept" and not state.done[step.id] then pickedUp[id] = true end
+      if pickedUp[id] and step.kind == "turnin" and step.questName and not state.done[step.id] then lead = step end
+    elseif not earlier and step.npc == npc and (step.kind == "accept" or step.kind == "turnin")
+        and (state.done[step.id] or (current and current.id == step.id)) then
+      earlier = step
+    end
+  end
+end
+
+-- Blizzard can temporarily hide individual offers or the entire greeting. Keep
+-- only readable quest IDs and their original Classic slots for selection.
+local function positiveInteger(value)
+  return type(value) == "number" and value > 0 and value < math.huge and value == math.floor(value)
+end
+
+local function arrayLength(array) return #array end
+local function classicOfferID(slot) return select(5, GetAvailableQuestInfo(slot)) end
+
+local function availableOffers(self)
+  local modern, classic, seen = {}, {}, {}
+  local function record(list, slot, id)
+    if not positiveInteger(id) then return end
+    list[#list + 1] = {slot=slot, id=id}
+    if not seen[id] then
+      seen[id] = true
+      explainEarlyOffer(self, id)
+    end
+  end
+  local rows = readDialogueValue(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
+  local count = type(rows) == "table" and readDialogueValue(arrayLength, rows)
+  if positiveInteger(count) then
+    for index = 1, count do
+      local row = readDialogueValue(rawget, rows, index)
+      if type(row) == "table" then record(modern, index, readDialogueValue(rawget, row, "questID")) end
+    end
+  end
+  count = GetAvailableQuestInfo and readDialogueValue(GetNumAvailableQuests)
+  if positiveInteger(count) then
+    for slot = 1, count do record(classic, slot, readDialogueValue(classicOfferID, slot)) end
+  end
+  return modern, classic
+end
+
 function QuestRelay:AutoQuestGossip()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
+  local offers, classic = availableOffers(self)
   local autoTurnIn = QuestRelayDB.settings.autoTurnIn ~= false
   local autoAccept = QuestRelayDB.settings.autoAccept ~= false
   local full = autoAccept and self:QuestLogFull()
@@ -499,15 +594,15 @@ function QuestRelay:AutoQuestGossip()
       end
     end
   end
-  if C_GossipInfo and C_GossipInfo.GetAvailableQuests and C_GossipInfo.SelectAvailableQuest and autoAccept then
+  if autoAccept and C_GossipInfo and C_GossipInfo.SelectAvailableQuest then
     local optional
-    for _, quest in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
-      local offer = questOffer(self, quest.questID, not optional, full)
+    for _, quest in ipairs(offers) do
+      local offer = questOffer(self, quest.id, not optional, full)
       if offer == "guide" then
-        C_GossipInfo.SelectAvailableQuest(quest.questID)
+        C_GossipInfo.SelectAvailableQuest(quest.id)
         return
       end
-      if offer == "optional" then optional = quest.questID end
+      if offer == "optional" then optional = quest.id end
     end
     if optional then C_GossipInfo.SelectAvailableQuest(optional); return end
   end
@@ -524,41 +619,26 @@ function QuestRelay:AutoQuestGossip()
       end
     end
   end
-  if autoAccept and GetNumAvailableQuests and GetAvailableQuestInfo and SelectAvailableQuest then
+  if autoAccept and SelectAvailableQuest then
     local optional
-    for index = 1, GetNumAvailableQuests() do
-      local _, _, _, _, questId = GetAvailableQuestInfo(index)
-      local offer = questOffer(self, questId, not optional, full)
+    for _, entry in ipairs(classic) do
+      local offer = questOffer(self, entry.id, not optional, full)
       if offer == "guide" then
-        SelectAvailableQuest(index)
+        SelectAvailableQuest(entry.slot)
         return
       end
-      if offer == "optional" then optional = index end
+      if offer == "optional" then optional = entry.slot end
     end
     if optional then SelectAvailableQuest(optional) end
   end
 end
 
-local function publicValue(value)
-  if not (issecretvalue and issecretvalue(value)) then return value end
-end
-
-local function readDialogueValue(getter, ...)
-  if not getter then return end
-  local ok, value = pcall(getter, ...)
-  if ok then return publicValue(value) end
-end
-
-local function dialogQuestID()
-  local id = readDialogueValue(GetQuestID)
-  if type(id) == "number" and id > 0 then return id end
-end
-
 function QuestRelay:AutoQuestDetail()
   if IsShiftKeyDown and IsShiftKeyDown() then return end
-  if QuestRelayDB.settings.autoAccept == false then return end
   local questId = dialogQuestID()
   if not questId then return end
+  explainEarlyOffer(self, questId)
+  if QuestRelayDB.settings.autoAccept == false then return end
   if not questOffer(self, questId, true) then return end
   if QuestGetAutoAccept and QuestGetAutoAccept() then
     if AcknowledgeAutoAcceptQuest then AcknowledgeAutoAcceptQuest() end

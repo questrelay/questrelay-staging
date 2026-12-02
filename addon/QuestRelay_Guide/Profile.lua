@@ -639,6 +639,21 @@ function QuestRelay:ObserveOutdoorMounts()
   end
 end
 
+-- Map 369 has two platforms but a single area name. Forever AreaTrigger 2166
+-- opens into Ironforge and 2171 into Stormwind. Use only players at the
+-- city portal. The moving cars and the shared tunnel do not identify an exit.
+local function tramPlatform(area)
+  if area ~= 2257 or not UnitPosition then return end
+  local ok, platform = pcall(function()
+    local north, west, z, world = UnitPosition("player")
+    if world ~= 369 or type(north) ~= "number" or type(west) ~= "number" or type(z) ~= "number"
+        or (north == 0 and west == 0) or math.abs(z + 4) > 10 then return end
+    if (north-76.03)^2 + (west-10.50)^2 <= 25^2 then return 1537 end
+    if (north-80.16)^2 + (west-2490.88)^2 <= 25^2 then return 1519 end
+  end)
+  if ok then return platform end
+end
+
 function QuestRelay:BuildProfile()
   local zoneName, x, y, zone = self:PlayerPos()
   local level = UnitLevel("player") or 1
@@ -669,6 +684,7 @@ function QuestRelay:BuildProfile()
     hearthCooldownSeconds = self:HearthCooldownSeconds(),
     flightPoints = self:FlightKnowledge(),
     zone = zone,
+    tramPlatform = tramPlatform(zone),
     x = x,
     y = y,
     questsDone = self:CompletedQuestIds(),
@@ -709,6 +725,7 @@ function QuestRelay:ProfileJSON()
   parts[#parts + 1] = '"x":' .. (profile.x and string.format("%.2f", profile.x) or "null") .. ","
   parts[#parts + 1] = '"y":' .. (profile.y and string.format("%.2f", profile.y) or "null") .. ","
   parts[#parts + 1] = '"hearth":' .. jsonString(profile.hearth) .. ","
+  if profile.tramPlatform then parts[#parts + 1] = '"tramPlatform":' .. profile.tramPlatform .. "," end
   if profile.merchantsFavor ~= nil then
     parts[#parts + 1] = '"merchantsFavor":' .. tostring(profile.merchantsFavor) .. ","
   end

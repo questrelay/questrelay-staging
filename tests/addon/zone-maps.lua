@@ -58,6 +58,18 @@ currentMap, inside, realName=1434,false,"Tram des profondeurs"
 GetInstanceInfo = function() return realName, "none", 0, "", 0, 0, false, 369 end
 name,px,py,area=captured()
 assert(area == 2257 and not px and not py, "the tram interior cannot reuse outdoor coordinates")
+local function tramPosition(north, west, z, world)
+  UnitPosition = function() return north, west, z, world end
+  return QuestRelay:ProfileJSON()
+end
+assert(tramPosition(76.03,10.50,-4.30,369):find('"tramPlatform":1537',1,true), "the Ironforge platform is identified inside the tram")
+assert(tramPosition(80.16,2490.88,-1.86,369):find('"tramPlatform":1519',1,true), "the Stormwind platform is identified inside the tram")
+assert(not tramPosition(0,0,0,369):find('"tramPlatform"',1,true), "the missing-position sentinel is not a platform")
+assert(not tramPosition(4.5,2490.8,0,369):find('"tramPlatform"',1,true), "a tram car near the Stormwind station cannot confirm an exit")
+assert(not tramPosition(76,1250,-4,369):find('"tramPlatform"',1,true), "no city can be inferred midway through a trip")
+assert(not tramPosition(76,10,-4,0):find('"tramPlatform"',1,true), "a position on another physical map cannot identify a platform")
+UnitPosition = function() error("not available here") end
+assert(not QuestRelay:ProfileJSON():find('"tramPlatform"',1,true), "a restricted API must not interrupt profile capture")
 GetInstanceInfo=nil
 currentMap,realName=10000,"Vallée de Strangleronce"
 name,px,py,area=captured()

@@ -112,6 +112,20 @@ it("leaves gaps for missing terrain, invalid geometry, manual transfers, hearth 
   expect(prepared.steps.every(s => !s.walkPath && !s.arrivalPath)).toBe(true);
 });
 
+it("encodes a landing trail once across a flight and its quest while keeping other floors distinct", async () => {
+  const landing = { ...at(20, 40), z: 10 }, contact = { ...at(30, 50), z: 24 };
+  const fly = step("flight", { kind: "fly", arrival: landing, journeyDestination: contact });
+  const quest = step("contact", { ...contact, walkFrom: landing });
+  const dataset = fixture((from, to) => [from, at(19, 48), to]);
+  const [[taxi, next], [separate], [, upper]] = (await prepareAddonGuides([
+    guide([fly, quest]), guide([quest]), guide([fly, { ...quest, z: 43 }]),
+  ], dataset)).map(route => decodeGuide(encodeGuide(route)).steps);
+  expect(taxi.arrivalPath).toBeTruthy();
+  expect(next.walkPath).toBeUndefined();
+  expect(separate.walkPath).toBe(taxi.arrivalPath);
+  expect(upper.walkPath).toBeTruthy();
+});
+
 it("reduces a straight trail within the point budget and drops an oversized winding trail intact", async () => {
   const straight = Array.from({ length: 3000 }, (_, i) => at(i / 30, 20));
   const corners = straight.map((p, i) => ({ ...p, y: i % 2 ? 30 : 70 }));

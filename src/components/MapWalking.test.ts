@@ -110,6 +110,24 @@ describe("terrain on the guide maps", () => {
     expect(svg).not.toContain("<polyline ");
   });
 
+  it.each([true, false])("highlights the landing trail once on either card (explicit approach %s)", explicit => {
+    const station = point(3, 70, 30), contact = point(3, 80, 60);
+    const steps = [
+      step("taxi", point(3, 10, 30), { kind: "fly", arrival: station, journeyDestination: contact }),
+      step("quest", contact, explicit ? { walkFrom: station } : {}),
+    ];
+    path.mockImplementation((from, to) => [from, point(3, from.x, to.y), to]);
+    for (const selected of steps) {
+      path.mockClear();
+      const svg = draw(steps, selected.id);
+      expect(svg.match(/class="walking-path"/g)).toHaveLength(1);
+      expect(svg).toContain("Selected ground path");
+      expect(path).toHaveBeenCalledTimes(1);
+    }
+    path.mockReturnValue(undefined);
+    expect(draw(steps, "quest")).toContain("Ground path unavailable");
+  });
+
   it("uses stored travel minutes for old guides and never invents a start at a missing pin", () => {
     path.mockImplementation((from, to) => [from, point(3, from.x, to.y), to]);
     const svg = draw([

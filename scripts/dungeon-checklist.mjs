@@ -84,7 +84,8 @@ try {
       // A pickup or hand-in at the destination can permanently close a planned
       // introduction. Preserve the direction of the planner's completed-quest locks.
       for (const closer of index.exclusiveWith.get(quest.id) ?? []) {
-        (sideClosures[closer] ??= {})[quest.id] = "exclusive";
+        const breadcrumb = data.meta.recordedBreadcrumbTargets?.[quest.id] === closer && data.questById.get(closer)?.breadcrumb.includes(quest.id);
+        (sideClosures[closer] ??= {})[quest.id] = breadcrumb ? "breadcrumb" : "exclusive";
       }
       if (quest.activeParent) (sideClosures[quest.activeParent] ??= {})[quest.id] ??= "active";
       for (const closer of [quest.pickupWhileActive, quest.unavailableAfter]) {

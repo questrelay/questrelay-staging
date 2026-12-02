@@ -63,7 +63,9 @@ local function startStep(self, step)
     local steps = self:Steps()
     for i = 1, #steps do
       if steps[i] == step then
-        if i > 1 then state.previousArrival = leg(self, steps[i - 1].arrivalPath) end
+        if i > 1 and steps[i - 1].arrivalPath ~= step.walkPath then
+          state.previousArrival = leg(self, steps[i - 1].arrivalPath)
+        end
         break
       end
     end
@@ -145,6 +147,14 @@ local function leadsToStep(self, state)
       (north - b.north) / b.height, b) <= CORRIDOR_YARDS ^ 2
     return state.connected
   end
+end
+
+-- A player can open the map away from the trail immediately after a flight.
+-- The map may preview this leg without moving the live turn-by-turn cursor.
+function QuestRelay:HasIncomingWalk(step)
+  local state = self.walkNavigation
+  return state and state.step == step and not state.approach and not state.lastPath
+    and state.previousArrival and leadsToStep(self, state)
 end
 
 local function useLeg(state, path, index, fraction, phase, preview)

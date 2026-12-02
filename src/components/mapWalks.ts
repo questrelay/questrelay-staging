@@ -20,11 +20,15 @@ export function nearbyWalkingPaths(legs: MapLeg[], index: number, terrain: Datas
   // Even guides thousands of steps long only request terrain around the
   // focus. The remainder of the itinerary stays visible as schematic links.
   for (const leg of legs) {
-    if (leg.walking && Math.abs(leg.stepIndex - index) <= 2) {
+    if (leg.walking && index >= leg.stepIndex - 2 && index <= (leg.followingStepIndex ?? leg.stepIndex) + 2) {
       paths.set(leg, terrain?.path(leg.from, leg.to));
     }
   }
   return paths;
+}
+
+export function activeWalkingLeg(leg: MapLeg, index: number) {
+  return leg.stepIndex === index || leg.followingStepIndex === index;
 }
 
 export function projectWalk(
