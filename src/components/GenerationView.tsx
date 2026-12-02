@@ -3,8 +3,8 @@ import { useApp } from "../state";
 import { confirmAction, isDesktop } from "../core/desktop";
 import type { Dataset, Guide, PlanProgress, PlanRequest } from "../core/types";
 import { optimizeRouteParallel } from "../core/parallel";
-import { scoreRoute } from "../core/planner";
-import { formatDuration, formatNumber } from "../core/guide";
+import { missingRequiredDungeons } from "../core/planner";
+import { formatDuration, formatNumber, standingLabel } from "../core/guide";
 import { GenerationRoutePreview } from "./GenerationRoutePreview";
 import { RouteReputationComparison } from "./RouteReputationComparison";
 import { Button, Card, ProgressBar } from "./ui";
@@ -269,11 +269,20 @@ export function GenerationView({
   const minutes = best ? best.summary.estimatedMinutes : (progress?.minutes ?? 0);
   const quests = best ? best.summary.questCount : (progress?.questsScanned ?? 0);
   const standings = best?.summary.reputations ?? [];
-  const partial = useMemo(() => {
-    if (!best) return false;
-    const score = scoreRoute(best);
-    return !score.reached || score.missingMandatory > 0 || Object.values(score.reputationDeficits).some(points => points > 0);
-  }, [best]);
+  const unfinished = useMemo(() => {
+    if (!best) return [];
+    const { reachedLevel, targetLevel, reputations } = best.summary;
+    const goals = reachedLevel < targetLevel ? [`Level ${reachedLevel} of ${targetLevel}`] : [];
+    for (const id of missingRequiredDungeons(best.steps, best.preferences.mandatoryDungeons ?? [])) {
+      goals.push(`${dataset.dungeonById.get(id)?.name ?? `Dungeon ${id}`} · required run missing`);
+    }
+    for (const result of reputations ?? []) {
+      const shortfall = result.targetPoints - result.earned;
+      if (shortfall > 0) goals.push(`${result.name} · ${shortfall.toLocaleString()} rep short of ${standingLabel(result.target)}`);
+    }
+    return goals;
+  }, [best, dataset]);
+  const partial = unfinished.length > 0;
   const searchPct = Math.min(1, (elapsed * 1000) / budgetMs);
   const sinceImprovement = Math.max(0, Math.round(elapsed - lastImprovement));
   const phases: { key: string; label: string; done: boolean; live?: boolean }[] = [
@@ -343,6 +352,14 @@ export function GenerationView({
           )}
           {best && !searching && (
             <p className="muted small generation-note">Search finished after {runs} route{runs === 1 ? "" : "s"}. {partial ? "The best route found still has unmet goals." : "All selected level, dungeon and reputation goals are covered."}</p>
+          )}
+          {partial && (
+            <details className="generation-goals">
+              <summary>{unfinished.length} unfinished {unfinished.length === 1 ? "goal" : "goals"}</summary>
+              <ul aria-label="Unfinished route goals">
+                {unfinished.map(goal => <li key={goal}>{goal}</li>)}
+              </ul>
+            </details>
           )}
           {best && savedGuide && <RouteReputationComparison dataset={dataset} saved={savedGuide} candidate={best} />}
         </div>

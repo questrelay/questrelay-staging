@@ -31,6 +31,10 @@
 .wizard-live .generation-map .map-shell, .wizard-live .map-placeholder { min-height: 230px; }
 .wizard-live .log-list { max-height: 220px; }
 .wizard-live .generation-actions { flex: none; }
+.generation-goals { margin-top: 8px; font-size: 0.875rem; }
+.generation-goals summary { color: var(--gold); cursor: pointer; }
+.generation-goals ul { margin: 6px 0 0; padding-inline-start: 20px; }
+.generation-goals li + li { margin-top: 4px; }
 .route-comparison { margin: 14px 0 8px; }
 .route-comparison h3 { margin: 0 0 8px; font-size: 15px; }
 .route-comparison details { border-top: 1px solid var(--border-soft); }

@@ -275,7 +275,7 @@ test("empty guide and backup files report the selected file and preserve the lib
   }
 });
 
-async function previewReplacement(page) {
+async function previewReplacement(page, candidate = guide) {
   // Give the UI a reproducible new route whose step IDs collide with the old route.
   await page.addInitScript(guide => {
     window.Worker = class {
@@ -289,13 +289,30 @@ async function previewReplacement(page) {
       }
       terminate() {}
     };
-  }, guide);
+  }, candidate);
   await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
   await page.reload();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Regenerate guide", exact: true }).click();
   await page.getByRole("button", { name: "Apply & save" }).waitFor({ timeout: 10000 });
 }
+
+test("the search preview identifies each unmet route setting before saving", async t => {
+  const [page] = await twoTabs(t);
+  await previewReplacement(page, { ...guide, preferences: { ...guide.preferences, mandatoryDungeons: [718] },
+    summary: { ...guide.summary, reputations: [
+      { factionId: 68, name: "Undercity", target: "exalted", targetPoints: 42000, earned: 41650, standing: "revered", reached: false },
+      { factionId: 21, name: "Booty Bay", target: "honored", targetPoints: 9000, earned: 9000, standing: "honored", reached: true },
+    ] } });
+  await page.getByText("3 unfinished goals", { exact: true }).click({ timeout: 4_000 });
+  const list = page.getByRole("list", { name: "Unfinished route goals" });
+  await list.getByText(/Level 46 of 47/).waitFor();
+  await list.getByText(/Wailing Caverns/).waitFor();
+  await list.getByText(/Undercity.*350 rep short of Exalted/).waitFor();
+  assert.equal(await list.getByText(/Booty Bay/).count(), 0);
+  await page.getByRole("button", { name: "Stop searching", exact: true }).click();
+  await list.waitFor();
+});
 
 test("regeneration measures variation search time separately from the initial route and pauses", async t => {
   const page = await browser.newPage();

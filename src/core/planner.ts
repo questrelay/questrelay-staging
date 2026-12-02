@@ -978,10 +978,13 @@ export function scoreRoute(guide: Guide, mandatoryDungeons = guide.preferences.m
   return routeScore(guide.summary, guide.steps, mandatoryDungeons);
 }
 
+export function missingRequiredDungeons(steps: GuideStep[], required: number[]): number[] {
+  if (!required.length) return [];
+  const run = new Set(steps.filter(step => step.kind === "dungeon").map(step => step.dungeonId));
+  return required.filter(id => !run.has(id));
+}
+
 function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons: number[] = []): RouteScore {
-  const run = new Set(
-    steps.filter((step) => step.kind === "dungeon" && step.dungeonId != null).map((step) => step.dungeonId!),
-  );
   return {
     reached: summary.reachedLevel >= summary.targetLevel,
     minutes: summary.estimatedMinutes,
@@ -989,7 +992,7 @@ function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons
     totalXp: summary.totalXp,
     quests: summary.questCount,
     steps: summary.stepCount,
-    missingMandatory: mandatoryDungeons.filter((id) => !run.has(id)).length,
+    missingMandatory: missingRequiredDungeons(steps, mandatoryDungeons).length,
     manualTransfers: steps.filter(s => s.manualTransfer).length,
     reputationDeficits: Object.fromEntries((summary.reputations ?? []).map(r => [r.factionId, Math.max(0, r.targetPoints - r.earned)])),
   };
