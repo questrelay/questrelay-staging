@@ -53,6 +53,56 @@ test("route workers agree with the preview on mounts and the character's opening
 
 const disk = { name: "Diskwarrior", level: 49, race: 6, class: 1 };
 const pasted = { name: "Pastedmage", level: 35, race: 1, class: 8 };
+
+for (const change of ["race", "class", "name", "case only"]) test(`the planner receives the correct quest history after editing the synced character (${change})`, async () => {
+  const original = { name: "Warrior", realm: "Forever", playerGuid: "Player-1-AA", source: "addon", race: 6, class: 1, level: 49, xp: 350,
+    questsDone: [677], questLog: [{ questId: 678, title: "Call to Arms" }], bagItems: { 4458: 1 }, professions: [{ id: 186, skill: 200 }],
+    reputations: [{ id: 21, name: "Booty Bay", standing: 6, min: 9000, max: 21000, value: 9100 }],
+    moneyCopper: 50000, diplomatRank: 3, zone: 33, x: 27, y: 77, hearth: "Booty Bay", zoneName: "Stranglethorn Vale" };
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript(profile => {
+      localStorage.setItem("questrelay.v1.profile", JSON.stringify(profile));
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(message, ...args) {
+        if (message.request?.character) window.plannerCharacter = message.request.character;
+        return post.call(this, message, ...args);
+      };
+    }, original);
+    await page.goto(server.resolvedUrls.local[0] + "#/new");
+    if (change === "name" || change === "case only") await page.getByLabel("Character name", { exact: true }).fill(change === "name" ? "Second" : "WARRIOR");
+    else {
+      await page.locator("#character-" + change).click();
+      await page.getByRole("option", { name: change === "race" ? "Human" : "Druid", exact: true }).click();
+    }
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    if (change !== "case only") await page.getByRole("button", { name: "Mining", exact: true }).waitFor({ timeout: 4000 });
+    await page.getByRole("tab", { name: /Reputation/ }).click();
+    if (change !== "case only") await page.getByText(/so the addon writes your reputation/).waitFor({ timeout: 4000 });
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Generate guide", exact: true }).click();
+    await page.waitForFunction(() => !!window.plannerCharacter);
+    const next = await page.evaluate(() => window.plannerCharacter);
+    if (change === "case only") {
+      assert.equal(next.name, "WARRIOR");
+      assert.equal(next.playerGuid, original.playerGuid);
+      assert.deepEqual(next.questsDone, [677]);
+      assert.deepEqual(next.bagItems, original.bagItems);
+      return;
+    }
+    assert.deepEqual(next.questsDone, []);
+    assert.deepEqual(next.questLog, []);
+    assert.deepEqual(next.professions, []);
+    for (const field of ["playerGuid", "bagItems", "hearth", "x", "y", "moneyCopper", "diplomatRank"]) assert.equal(next[field], undefined, field);
+    assert.equal(next.source, "manual");
+    assert.equal(next.level, 49);
+    assert.equal(next.zone, change === "race" ? 12 : 215);
+    assert.equal(next.race, change === "race" ? 1 : 6);
+    assert.equal(next.class, change === "class" ? 11 : 1);
+    assert.equal(next.name, change === "name" ? "Second" : "Warrior");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.profile")).questsDone), [677]);
+  } finally { await page.close(); }
+});
 async function openWizard() {
   const page = await browser.newPage();
   await page.addInitScript(profile => {

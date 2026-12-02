@@ -4,6 +4,8 @@ The planner uses the addon's count of empty ordinary slots, the quantities alrea
 
 The Alliance and Horde “Sign Me Up!” applications must stay in the bags while the character receives the Massive Pile of Forms. The Dreadsteed ritual needs a slot for each missing personal tool, plus Mor'zul's Instructions on a new pickup. With 17 Enriched Manna Biscuits in a single stack and full bags, the paladin can buy the remaining three individually at auction. Two partly filled biscuit stacks can accommodate the quartermaster’s full lot of five.
 
+Ordinary quest boxes occupy their slot while the player takes their loot. A new *Seeping Corruption* pickup needs space for the box and four distinct vials. A character who already carries some of the needed vials can take just the missing ones. *The Warsong Reports* also checks space for each signed reply before the courier takes the unsigned report. These checks use the Forever catalog's verified item sources and stack sizes and the Classic server's order of operations. The Forever server's inventory code is unpublished. [Loot storage](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Handlers/LootHandler.cpp#L191) · [Container removal](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Handlers/LootHandler.cpp#L559) · [Quest reward capacity](https://github.com/vmangos/core/blob/78b4ad2697fa1f7d769c15482f5ec7fff468652d/src/game/Objects/Player.cpp#L12765)
+
 Capital cloth donations use the space available at that point in the guide. Turning in 60 Mageweave frees three ordinary slots for the next trip. Seven Runecloth split between two ordinary stacks leave room for another 33, enough for two repeat donations in one visit.
 
 ## Evidence and limits

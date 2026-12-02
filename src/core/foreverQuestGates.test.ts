@@ -183,6 +183,23 @@ it("opens one Warsong bundle and exchanges each report after Kadrak's pickup", a
   const exchanges = imported.steps.filter(s => s.kind === "turnin").map(s => s.questId);
   expect(exchanges).toEqual([6545, 6546, 6543]);
   expect(imported.steps.some(s => s.questId === 6543 && s.kind === "use")).toBe(false);
+
+  // The three unsigned reports stack, but the couriers return three distinct
+  // replies. A quest item reward must fit before its input is consumed.
+  for (const [bagFreeSlots, feasible] of [[3, false], [4, true]] as const) {
+    const packed = await planRoute(scope, { character: { ...character, bagItems: {}, bagFreeSlots }, preferences });
+    expect(packed.steps.some(s => s.questId === 6543 && s.kind === "turnin")).toBe(feasible);
+  }
+  const partiallyFilled = { ...held, bagItems: { 16783: 1, 16746: 2 }, bagFreeSlots: 2 };
+  const opened = await planRoute(scope, { character: partiallyFilled, preferences });
+  expect(opened.steps.find(s => s.title === "Open Bundle of Reports")?.shoppingItem).toMatchObject({ id: 16746, bagTarget: 5 });
+  expect(opened.steps.some(s => s.questId === 6543 && s.kind === "turnin")).toBe(true);
+  const full = await planRoute(scope, { character: { ...partiallyFilled, bagFreeSlots: 0 }, preferences });
+  expect(full.steps.some(s => s.kind === "turnin")).toBe(false);
+  const enoughReports = await planRoute(scope, { character: {
+    ...partiallyFilled, bagFreeSlots: 3, bagItems: { 16783: 1, 16746: 3 } }, preferences });
+  expect(enoughReports.steps.some(s => s.title === "Open Bundle of Reports")).toBe(false);
+  expect(enoughReports.steps.some(s => s.questId === 6543 && s.kind === "turnin")).toBe(true);
 });
 
 it("prepares the feed outside before the paladin's Dire Maul West run", async () => {

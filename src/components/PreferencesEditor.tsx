@@ -3,14 +3,14 @@ import type { CharacterProfile, PlanPreferences, Standing, Zone } from "../core/
 import { hasClass, hasRace, factionAvailable } from "../core/data";
 import { normalizeProfessions } from "../core/professions";
 import { STANDINGS, filterExclusiveGoals, reputationPointsLabel, reputationStanding } from "../core/guide";
-import { sameCharacter, useApp } from "../state";
+import { useApp } from "../state";
 import { Badge, Button, SearchInput, Tabs, Toggle } from "./ui";
 import { Ban, Check, Compass, MapPin, RefreshCw, Sparkles, Star } from "lucide-react";
 
 type PreferenceTab = "general" | "zones" | "dungeons" | "reputation";
 
 export function PreferencesEditor({ value, onChange, character }: { value: PlanPreferences; onChange: (value: PlanPreferences) => void; character: CharacterProfile }) {
-  const { dataset, profile, syncProfile, notify } = useApp();
+  const { dataset, syncProfile, notify } = useApp();
   const [tab, setTab] = useState<PreferenceTab>("general");
   const [zoneQuery, setZoneQuery] = useState("");
   const [dungeonQuery, setDungeonQuery] = useState("");
@@ -94,14 +94,9 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
     onChange({ ...value, professions });
   };
 
-  // The character snapshot can be older than the live profile, so prefer its own
-  // professions and fall back to the synced profile for the same character.
   const professionProgress = useMemo(() => {
-    const source = character.professions?.length
-      ? character.professions
-      : (profile && sameCharacter(profile, character) ? profile.professions : undefined) ?? [];
-    return new Map(normalizeProfessions(source, dataset.meta.professions).map(p => [p.id, p]));
-  }, [character.name, character.professions, character.realm, dataset, profile]);
+    return new Map(normalizeProfessions(character.professions ?? [], dataset.meta.professions).map(p => [p.id, p]));
+  }, [character.professions, dataset]);
 
   const secondarySkills = new Set(["cooking", "fishing", "first aid"]);
   const primaryProfessions = dataset.meta.professions.filter((profession) => !secondarySkills.has(profession.name.toLowerCase()));
@@ -158,14 +153,9 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
     if (next.length !== value.reputationGoals.length) onChange({ ...value, reputationGoals: next });
   }, [availableFactionIds, dataset.factionById, onChange, value]);
 
-  // The character being planned carries the synced standings. Older guide snapshots do
-  // not, so fall back to the live profile when it is the same character.
   const reputationById = useMemo(() => {
-    const source = character.reputations?.length
-      ? character.reputations
-      : (profile && profile.name === character.name ? profile.reputations : undefined) ?? [];
-    return new Map(source.map((reputation) => [reputation.id, reputation]));
-  }, [character.name, character.reputations, profile]);
+    return new Map((character.reputations ?? []).map((reputation) => [reputation.id, reputation]));
+  }, [character.reputations]);
 
   const reputationGoal = (id: number) => value.reputationGoals.find((goal) => goal.factionId === id);
 

@@ -96,3 +96,70 @@ it("resumes an opened box with mixed empty and filled vials, and detects a missi
   const missing = await replay(3568, 2, 52, { ...log, bagItems: { ...bags, 10690: 0 } });
   expect(missing.some(s => s.kind === "turnin")).toBe(false);
 });
+
+it("requires ordinary slots for the four different vials while the loot box is still carried", async () => {
+  const questLog = [{ title: "Seeping Corruption", questId: 3568 }];
+  for (const [profile, feasible] of [
+    [{ bagItems: {}, bagFreeSlots: 2 }, false],
+    [{ bagItems: {}, bagFreeSlots: 4 }, false],
+    [{ bagItems: {}, bagFreeSlots: 5 }, true],
+    [{ questLog, bagItems: { 10695: 1 }, bagFreeSlots: 3 }, false],
+    [{ questLog, bagItems: { 10695: 1 }, bagFreeSlots: 4 }, true],
+  ] as [Partial<CharacterProfile>, boolean][]) {
+    const steps = await replay(3568, 2, 52, profile);
+    expect(steps.some(step => step.title === "Open Box of Empty Vials"), JSON.stringify(profile)).toBe(feasible);
+    expect(steps.some(step => step.kind === "turnin")).toBe(feasible);
+  }
+});
+
+it.each([1, 2])("checks the three different quest items from A Small Pack for race %i", async race => {
+  const questLog = [{ questId: 3845, title: "It's a Secret to Everybody" }];
+  for (const [profile, feasible] of [
+    [{ bagItems: {}, bagFreeSlots: 3 }, false],
+    [{ bagItems: {}, bagFreeSlots: 4 }, true],
+    [{ questLog, bagItems: { 11107: 1, 11104: 1 }, bagFreeSlots: 1 }, false],
+    [{ questLog, bagItems: { 11107: 1, 11104: 1 }, bagFreeSlots: 2 }, true],
+    [{ questLog, bagItems: { 11104: 1, 11105: 1, 11106: 1 }, bagFreeSlots: 0 }, true],
+  ] as [Partial<CharacterProfile>, boolean][]) {
+    const steps = await replay(3845, race, 52, profile);
+    expect(steps.some(step => step.kind === "turnin"), JSON.stringify(profile)).toBe(feasible);
+  }
+});
+
+it("reuses carried and already filled vials before looting the rest of a box", async () => {
+  const profile = { questLog: [{ title: "Seeping Corruption", questId: 3568 }], bagFreeSlots: 2,
+    bagItems: { 10695: 1, 10687: 1, 10692: 1 } };
+  const steps = await replay(3568, 2, 52, profile);
+  expect(steps.find(s => s.title === "Open Box of Empty Vials")?.shoppingItem).toMatchObject({ id: 10689, bagTarget: 1 });
+  expect(steps.at(-1)?.kind).toBe("turnin");
+  expect(await replay(3568, 2, 52, { ...profile, bagFreeSlots: 1 })).toHaveLength(0);
+});
+
+it("counts only the quest molt from the Hoard, with or without spare room for the other loot", async () => {
+  for (const race of [1, 2]) {
+    const character = { bagItems: { 10569: 1 }, questLog: [{ questId: 4022, title: "A Taste of Flame" }] };
+    for (const [free, feasible] of [[0, false], [1, true]] as const) {
+      const steps = await replay(4022, race, 54, { ...character, bagFreeSlots: free });
+      expect(steps.some(s => s.kind === "turnin")).toBe(feasible);
+    }
+  }
+});
+
+it("reserves the paladin's satchel, scryer and barding on a full-catalog Scholomance route", async () => {
+  const quest = world.questById.get(7647)!;
+  const chain = new Set([quest.id]);
+  for (const id of chain) for (const child of world.children.get(id) ?? []) chain.add(child);
+  const recent = { ...emptyCharacter(1, 2, 60), zone: quest.start!.zone!, x: quest.start!.x!, y: quest.start!.y!,
+    questsDone: world.quests.filter(q => !chain.has(q.id)).map(q => q.id) };
+  const preferences = { ...defaultPreferences(60), dungeons: [2057], mandatoryDungeons: [2057] };
+  for (const [bags, feasible] of [
+    [{ bagFreeSlots: 2, bagItems: {} }, false],
+    [{ bagFreeSlots: 3, bagItems: {} }, true],
+    [{ bagFreeSlots: 1, bagItems: { 18804: 1 }, questLog: [{ questId: 7647, title: quest.name }] }, false],
+    [{ bagFreeSlots: 1, bagItems: { 18804: 1, 18746: 1 }, questLog: [{ questId: 7647, title: quest.name }] }, true],
+  ] as [Partial<CharacterProfile>, boolean][]) {
+    const route = await planRoute(world, { character: { ...recent, ...bags }, preferences }, { background: true });
+    expect(route.steps.some(s => s.questRewards?.some(r => r.id === quest.id))).toBe(feasible);
+    expect(route.steps.some(s => s.kind === "turnin" && s.questId === quest.id)).toBe(feasible);
+  }
+});

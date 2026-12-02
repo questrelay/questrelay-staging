@@ -12,11 +12,11 @@ beforeAll(async () => {
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
-async function collect(quest: Quest, npc: number, carried: number | null = 0, group = false, extra?: Quest) {
+async function collect(quest: Quest, npc: number, carried: number | null = 0, group = false, extra?: Quest, dataset = world) {
   const item = quest.objectives[0];
   const point = item.locations.find(p => p.sourceId === npc)!;
   const quests = extra ? [quest, extra] : [quest];
-  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), children: new Map(),
+  const data = { ...dataset, quests, questById: new Map(quests.map(q => [q.id, q])), children: new Map(),
     repeatables: [], dungeons: [], mobReputation: world.mobReputation.filter(m => m.creatureId === npc) };
   const level = quest.level + 1;
   const character = { ...emptyCharacter(6, 1, level), name: "Miner", source: "addon" as const,
@@ -119,4 +119,36 @@ it("shares a corpse across two different drops without duplicating its reputatio
     s.objectiveRefs.some(o => o.questId === quest.id));
   expect(stop?.kind).toBe("collect");
   expect(route.summary.reputations[0].sources!.find(r => r.key === "kill/1096")?.points).toBe(40);
+});
+
+it.each([676, 4723, 14492])("ties the payout to the selected site when the quest uses NPC %i", async npc => {
+  const base = world.questById.get(600)!;
+  const objective = base.objectives[0];
+  const point = objective.locations.find(p => p.sourceId === npc)!;
+  const quest = { ...base, objectives: [{ ...objective, locations: [point] }] };
+  const item = world.items[3917];
+  const dataset = { ...world, items: { ...world.items, 3917: { ...item, sources: item.sources.filter(s => s.id === npc) } } };
+  const guide = await collect(quest, npc, 0, false, undefined, dataset);
+  expect(guide.steps.find(s => s.questId === quest.id && s.kind === "collect")).toMatchObject({ npcId: npc });
+  const sources = guide.summary.reputations[0].sources ?? [];
+  expect(sources.filter(s => s.key.startsWith("kill/"))).toEqual([]);
+  expect(sources.find(s => s.key === "quest/600")?.points).toBe(100);
+});
+
+it("counts a single trip once for duplicate imported log entries when a legacy character has no GUID", async () => {
+  const quest = world.questById.get(213)!;
+  const item = quest.objectives[0];
+  const point = item.locations.find(p => p.sourceId === 1096)!;
+  const entry = { questId: quest.id, title: quest.name };
+  const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), children: new Map(),
+    repeatables: [], dungeons: [], mobReputation: world.mobReputation.filter(m => m.creatureId === 1096) };
+  const level = quest.level + 1;
+  const guide = await planRoute(data, { character: { ...emptyCharacter(6, 1, level), source: "addon",
+    zone: point.zone, x: point.x, y: point.y, xp: world.meta.xpTable[level] - 1,
+    bagItems: { 4106: 6 }, questLog: [entry, { ...entry }], questsDone: quest.preAny,
+    reputations: [{ id: 21, name: "Booty Bay", value: 3200, min: 3000, max: 9000, standing: 5 }] },
+    preferences: { ...defaultPreferences(level + 1), reputationGoals: [{ factionId: 21, target: "friendly" }] } }, { background: true });
+  expect(guide.steps.filter(s => s.kind === "collect" && s.questId === quest.id)).toHaveLength(1);
+  expect(guide.summary.reputations[0].sources?.find(s => s.key === "kill/1096")?.points).toBe(10);
+  expect(guide.summary.reputations[0].sources?.find(s => s.key === "quest/213")?.points).toBe(100);
 });

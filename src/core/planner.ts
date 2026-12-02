@@ -72,7 +72,7 @@ import { FlightRoutes, LEARN_FLIGHT_MINUTES, transitFare } from "./flightRoutes"
 import { verifiedTaxiMenu } from "./taxiMenu";
 import { sameMapPosition } from "./mapWalks";
 import { sourcesBeforeAuction, supportedAuctionPoints } from "./auctionStandings";
-import { combineAuctionTrips } from "./shoppingTrips";
+import { combineAuctionTrips, isAuctionPurchase } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
 import { canAcquireItem, canBuyQuestItem, vendorPurchaseCopper, vendorPurchaseStanding, vendorPurchaseUnits, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
@@ -184,24 +184,30 @@ interface PlannerState {
   explore?: number;
 }
 
+// Deliveries sometimes simulate several hand-ins before emitting their shared card.
+interface PayoutCard { id?: string }
+
 interface ReputationPayment extends ReputationContribution {
+  card?: PayoutCard;
   faction: number;
   previous?: ReputationPayment;
 }
 
-function recordPayout(state: PlannerState, faction: number, points: number, key: string, name: string): void {
+function recordPayout(state: PlannerState, faction: number, points: number, key: string, name: string, card?: PayoutCard): void {
   if (points && state.repFactions.has(faction)) {
-    state.reputationHistory = { previous: state.reputationHistory, faction, key, name, points };
+    state.reputationHistory = { previous: state.reputationHistory, faction, key, name, points, card };
   }
 }
 
 function summarizePayouts(state: PlannerState, summary: GuideSummary): void {
   if (!summary.reputations.length) return;
-  const early = sourcesBeforeAuction(state.steps);
+  const firstPurchase = state.steps.findIndex(isAuctionPurchase);
+  const beforeAuction = firstPurchase < 0 ? undefined : new Set(state.steps.slice(0, firstPurchase).map(step => step.id));
   const floorChanges = new Map<number, number>();
   const totals = new Map<number, Map<string, ReputationContribution>>();
   for (let item = state.reputationHistory; item; item = item.previous) {
-    if (early && (item.points < 0 || early.has(item.key))) {
+    // Keep every loss. Count a gain only if its card precedes the first unpriced purchase.
+    if (beforeAuction && (item.points < 0 || (item.card?.id != null && beforeAuction.has(item.card.id)))) {
       floorChanges.set(item.faction, (floorChanges.get(item.faction) ?? 0) + item.points);
     }
     let faction = totals.get(item.faction);
@@ -214,7 +220,7 @@ function summarizePayouts(state: PlannerState, summary: GuideSummary): void {
   for (const row of summary.reputations) {
     row.startingPoints = starts.get(row.factionId) ?? 0;
     row.sources = [...totals.get(row.factionId)?.values() ?? []];
-    if (early && Math.abs(row.startingPoints + row.sources.reduce((sum, s) => sum + s.points, 0) - row.earned) < 0.00001)
+    if (beforeAuction && Math.abs(row.startingPoints + row.sources.reduce((sum, s) => sum + s.points, 0) - row.earned) < 0.00001)
       row.auctionIndependentFloor = row.startingPoints + (floorChanges.get(row.factionId) ?? 0);
   }
 }
@@ -2462,12 +2468,19 @@ function pickupBagStock(state: PlannerState, quest: Quest, level: number): Map<n
  * tools together without counting a later turn-in as room for an earlier pickup. */
 function reserveBagPickups(state: PlannerState, stock: Map<number, number>, quest: Quest): Map<number, number> | null {
   const needsKit = quest.dungeonVendorKit && !state.ready.has(quest.id);
-  if (!needsKit && (state.inLog.has(quest.id) || !quest.itemOnAccept && !quest.sourceItem && !quest.alternateStarterItems?.length)) return stock;
+  const needsLoot = !state.ready.has(quest.id) && (quest.suppliedBundle || quest.objectives.some(o => o.bagContainer));
+  if (!needsKit && !needsLoot && (state.inLog.has(quest.id) || !quest.itemOnAccept && !quest.sourceItem && !quest.alternateStarterItems?.length)) return stock;
   const preview = { ...state, bagItems: stock };
   const after = pickupBagStock(preview, quest, state.level);
-  if (!after || !needsKit) return after;
-  for (const id of quest.dungeonVendorKit!.items) after.set(id, Math.max(1, after.get(id) ?? 0));
-  return state.bagSpace.fits(after) ? after : null;
+  if (!after) return null;
+  if (needsKit) for (const id of quest.dungeonVendorKit!.items) after.set(id, Math.max(1, after.get(id) ?? 0));
+  if (needsLoot && quest.suppliedBundle) {
+    for (const item of bundledTools(quest, after, state.index.objectivesFor(quest))) {
+      after.set(item.id, (after.get(item.id) ?? 0) + item.count);
+    }
+  }
+  if (!state.bagSpace.fits(after)) return null;
+  return needsLoot ? reserveObjectiveLoot(state, after, quest) : after;
 }
 
 function canPickUpQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon): boolean {
@@ -2521,7 +2534,7 @@ function performStarterEncounter(state: PlannerState, quest: Quest, plan: Starte
     npcId: boss.id, npcName: boss.name, minCombatLevel: plan.minLevel, shoppingItem: { id: reward, bagTarget: 1 } });
   const beforeXp = state.xpTotal;
   for (const enemy of [{ id: boss.id, count: 1 }, ...encounter.adds])
-    addQuestKills(state, enemy.id, combatNpcLevel(state.dataset, enemy.id, quest.level), enemy.count);
+    addQuestKills(state, enemy.id, combatNpcLevel(state.dataset, enemy.id, quest.level), enemy.count, step);
   step.xp = state.xpTotal - beforeXp || undefined;
   state.bagItems.set(reward, 1);
   refreshMaterialReadiness(state);
@@ -2531,33 +2544,69 @@ function bundleContents(bundle: NonNullable<Quest["suppliedBundle"]>) {
   return "contents" in bundle ? bundle.contents : [{ id: bundle.item, count: bundle.count }];
 }
 
-function unpackQuestBundle(stock: Map<number, number>, bundle: NonNullable<Quest["suppliedBundle"]>): void {
-  const held = stock.get(bundle.id) ?? 0;
-  if (held < 1) return;
-  if (held === 1) stock.delete(bundle.id);
-  else stock.set(bundle.id, held - 1);
-  for (const { id, count } of bundleContents(bundle)) stock.set(id, (stock.get(id) ?? 0) + count);
-}
-
-function needsBundledTool(quest: Quest, objectives: QuestObjective[], stock: ReadonlyMap<number, number>): boolean {
-  if (!quest.suppliedBundle) return false;
-  const contents = bundleContents(quest.suppliedBundle);
-  return objectives.some(o => o.actionItems?.some(id => contents.some(item => item.id === id)) &&
-    !o.actionItems.some(id => stock.has(id)));
-}
-
-function openQuestBundle(state: PlannerState, quest: Quest): void {
+function bundledTools(quest: Quest, stock: ReadonlyMap<number, number>, objectives: QuestObjective[]) {
   const bundle = quest.suppliedBundle;
-  if (!bundle || !state.bagItems.has(bundle.id)) return;
-  const contents = bundleContents(bundle);
-  unpackQuestBundle(state.bagItems, bundle);
+  if (!bundle || !stock.has(bundle.id)) return [];
+  const remaining = missingQuestItems(objectives, stock);
+  const reagents = summonReagentCosts(remaining);
+  return bundleContents(bundle).filter(({ id }) => (reagents.get(id) ?? 0) > (stock.get(id) ?? 0) ||
+    remaining.some(o => o.actionItems?.includes(id) && !o.actionItems.some(tool => stock.has(tool))));
+}
+
+/** Ordinary loot must fit before releasing the box. When taking only some of
+ * its contents, leave the box in the projected inventory. */
+function stockAfterOpening(space: BagSpace, stock: Map<number, number>, bundle: NonNullable<Quest["suppliedBundle"]>,
+  contents: { id: number; count: number }[]): Map<number, number> | null {
+  const held = stock.get(bundle.id) ?? 0;
+  if (!held || !contents.length) return stock;
+  const opened = new Map(stock);
+  for (const { id, count } of contents) opened.set(id, (opened.get(id) ?? 0) + count);
+  if (!space.fits(opened)) return null;
+  if (contents.length === bundleContents(bundle).length) {
+    if (held === 1) opened.delete(bundle.id);
+    else opened.set(bundle.id, held - 1);
+  }
+  return opened;
+}
+
+function openQuestBundle(state: PlannerState, quest: Quest, contents: { id: number; count: number }[]): boolean {
+  const bundle = quest.suppliedBundle;
+  if (!bundle || !state.bagItems.has(bundle.id) || !contents.length) return true;
+  const stock = stockAfterOpening(state.bagSpace, state.bagItems, bundle, contents);
+  if (!stock) return false;
+  state.bagItems = stock;
   state.minutes += 0.1;
   addStep(state, {
     kind: "use", title: `Open ${state.dataset.items[bundle.id].name}`,
     detail: contents.map(({ id, count }) => `${state.dataset.items[id].name}${count > 1 ? ` ×${count}` : ""}`).join(", "),
     zone: safeZone(state.dataset, state.position.zone, quest.zone), x: state.position.x ?? undefined, y: state.position.y ?? undefined,
-    questId: quest.id, questName: quest.name, shoppingItem: { id: contents[0].id, bagTarget: state.bagItems.get(contents[0].id)! },
+    questId: quest.id, questName: quest.name, shoppingItem: { id: contents[0].id, bagTarget: stock.get(contents[0].id)! },
   });
+  return true;
+}
+
+/** A bagContainer can also be a spell transformation. Only actual item loot
+ * has to fit alongside the source. Reserve the quest's needed contents only. */
+function reserveObjectiveLoot(state: PlannerState, stock: Map<number, number>, quest: Quest): Map<number, number> | null {
+  if (state.character.bagFreeSlots == null || !quest.objectives.some(o => o.bagContainer)) return stock;
+  const remaining = missingQuestItems(state.index.objectivesFor(quest), stock);
+  let packed = stock;
+  for (const o of remaining) {
+    const container = o.bagContainer;
+    if (!container || !o.target || !stock.has(container)) continue;
+    const fromBox = (id: number) => state.dataset.items[id]?.sources.some(s => s.type === "item" && s.id === container);
+    if (!fromBox(o.target)) continue;
+    if (packed === stock) packed = new Map(stock);
+    packed.set(o.target, (packed.get(o.target) ?? 0) + o.amount);
+    // The paladin's satchel supplies the barding and the scryer used in the
+    // encounter. Its action accepts the box as a proxy for the unlooted tool.
+    for (const action of remaining) {
+      if (!action.actionItems?.includes(container) || action.actionItems.some(id => id !== container && stock.has(id))) continue;
+      const tools = action.actionItems.filter(id => id !== container && fromBox(id));
+      if (tools.length === 1) packed.set(tools[0], Math.max(1, packed.get(tools[0]) ?? 0));
+    }
+  }
+  return packed === stock || state.bagSpace.fits(packed) ? packed : null;
 }
 
 function wornTurnInItems(state: PlannerState, quest: Quest): number[] {
@@ -2596,22 +2645,25 @@ function questWork(state: PlannerState, quest: Quest, level = state.level, mode 
   const keptStarter = starter && costs?.has(starter) && !state.bagItems.has(starter);
   const freshTool = provided && fresh && (quest.suppliedBundle ||
     quest.objectives.some(o => (o.type === "item" && o.target === provided) || o.exchangeInput?.id === provided ||
-      o.requiredTool === provided || o.actionItems?.includes(provided) || o.farmTool?.items.includes(provided)));
-  let work: PlannedObjective[] | null;
+      o.requiredTool === provided || o.bagContainer === provided || o.actionItems?.includes(provided) || o.farmTool?.items.includes(provided)));
+  let stock = state.bagItems;
   const worn = wornTurnInItems(state, quest);
   if (freshTool || keptStarter || recoverStarter || worn.length || (quest.suppliedBundle && state.bagItems.has(quest.suppliedBundle.id))) {
-    const stock = new Map(state.bagItems);
+    stock = new Map(state.bagItems);
     if (recoverStarter) stock.set(quest.sourceItem!, 1);
     for (const id of worn) stock.set(id, (stock.get(id) ?? 0) + 1);
     if (freshTool || keptStarter) applyPickupItems(stock, quest, starter, costs);
-    if (quest.suppliedBundle) unpackQuestBundle(stock, quest.suppliedBundle);
-    work = state.index.workObjectives(quest, level, mode, dungeon, stock, state.done, state.reputation);
-  } else {
-    work = state.index.workObjectives(quest, level, mode, dungeon, state.bagItems, state.done, state.reputation);
+    if (quest.suppliedBundle) {
+      const opened = stockAfterOpening(state.bagSpace, stock, quest.suppliedBundle, bundledTools(quest, stock, state.index.objectivesFor(quest)));
+      if (!opened) return null;
+      stock = opened;
+    }
   }
+  let work = state.index.workObjectives(quest, level, mode, dungeon, stock, state.done, state.reputation);
+  if (!work || !reserveObjectiveLoot(state, stock, quest)) return null;
   // A lost gathering tool is unnecessary when the route already prefers the
   // auction house. Keep that market choice after omitting the replacement trip.
-  if (!work || !quest.objectives.some(o => o.farmTool && o.target != null && canShopForQuestItem(state.dataset, o.target, true))) return work;
+  if (!quest.objectives.some(o => o.farmTool && o.target != null && canShopForQuestItem(state.dataset, o.target, true))) return work;
   for (const pickup of work.filter(o => o.picksUpReusableTool)) {
     const uses: PlannedObjective[] = work.filter(o => o.requiredTool === pickup.target);
     if (!uses.length || !uses.every(o => o.farmTool && objectiveDestination(state, o, state.position, quest).purchase)) continue;
@@ -2622,6 +2674,15 @@ function questWork(state: PlannerState, quest: Quest, level = state.level, mode 
 
 function canWorkQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon, withSummons = false): boolean {
   if (quest.turnInHelpers?.length && !withSummons) return false;
+  if (quest.activeParent && state.character.bagFreeSlots != null && state.dataset.questById.get(quest.activeParent)?.suppliedBundle) {
+    // The Warsong couriers check room for their signed replies before taking
+    // the report. Keep previous replies in the trial until the parent hand-in.
+    const stock = new Map(state.bagItems);
+    for (const reward of quest.rewardItems) {
+      if (!reward.choice) stock.set(reward.id, (stock.get(reward.id) ?? 0) + reward.count);
+    }
+    if (!state.bagSpace.fits(stock)) return false;
+  }
   if (state.ready.has(quest.id)) return true;
   if (quest.ridingTrainerFactions && !state.knownSpells.has(APPRENTICE_RIDING)) {
     // Paladins and warlocks can earn the skill with their class mount. Keep their gold.
@@ -2930,7 +2991,7 @@ function objectiveMobXp(state: PlannerState, quest: Quest, objective: PlannedObj
 }
 
 /** Pay required kills. A loot step already includes its estimated combat XP. */
-function addQuestKills(state: PlannerState, target: number | null, mobLevel: number, count: number, source: "slay" | "loot" = "slay"): void {
+function addQuestKills(state: PlannerState, target: number | null, mobLevel: number, count: number, card: GuideStep, source: "slay" | "loot" = "slay"): void {
   const mob = target != null ? state.index.killAwards.get(target) : null;
   const side = mob ? raceInfo(state.dataset, state.character.race)?.faction : undefined;
   for (let i = 0; i < count; i++) {
@@ -2940,7 +3001,7 @@ function addQuestKills(state: PlannerState, target: number | null, mobLevel: num
         // A +5 cartel kill yields +2 or +3 to siblings. A minimum count
         // can only promise the smaller whole-number award for each corpse.
         const gain = source === "loot" ? Math.floor(points - current) : points - current;
-        recordPayout(state, id, gain, `kill/${mob.creatureId}`, mob.name);
+        recordPayout(state, id, gain, `kill/${mob.creatureId}`, mob.name, card);
         state.reputation.set(id, current + gain);
       }
     }
@@ -2961,14 +3022,14 @@ function reputationGainFor(state: PlannerState, quest: Quest): number {
 }
 
 function addReputationRewards(state: PlannerState, rewards: Quest["reputationRewards"], ceiling = Infinity,
-  sourceKey?: string, name?: string): void {
+  sourceKey?: string, name?: string, card?: PayoutCard): void {
   for (const reward of rewards ?? []) {
     if (!questRewardApplies(reward, state)) continue;
     const current = state.reputation.get(reward.faction) ?? 0;
     const amount = questRewardAmount(reward, state.character.diplomatRank);
     const gain = amount > 0 ? Math.min(amount, Math.max(0, ceiling - current)) : amount;
     const after = clampReputation(current + gain);
-    if (sourceKey && name) recordPayout(state, reward.faction, after - current, sourceKey, name);
+    if (sourceKey && name) recordPayout(state, reward.faction, after - current, sourceKey, name, card);
     state.reputation.set(reward.faction, after);
   }
 }
@@ -2988,7 +3049,7 @@ function spendBagItem(state: PlannerState, item: number, needed: number): void {
   else state.bagItems.delete(item);
 }
 
-function completeQuestRewards(state: PlannerState, quest: Quest, delivery?: RepeatableQuest): void {
+function completeQuestRewards(state: PlannerState, quest: Quest, delivery?: RepeatableQuest, card?: PayoutCard): void {
   const skill = ridingReward(quest);
   if (skill) state.knownSpells = new Set(state.knownSpells).add(skill).add(APPRENTICE_RIDING);
   if (quest.rewardSpell && state.index.gateSpells.has(quest.rewardSpell))
@@ -3032,7 +3093,7 @@ function completeQuestRewards(state: PlannerState, quest: Quest, delivery?: Repe
   const key = `${schedule && schedule !== "once" ? "delivery" : "quest"}/${quest.id}`;
   const rewards = source?.rewards ?? quest.reputationRewards;
   const accessibleBefore = rewards.map(r => (state.reputation.get(r.faction) ?? 0) >= 0);
-  addReputationRewards(state, rewards, source?.farm?.ceiling, key, quest.name);
+  addReputationRewards(state, rewards, source?.farm?.ceiling, key, quest.name, card);
   if (rewards.some((r, i) => accessibleBefore[i] !== ((state.reputation.get(r.faction) ?? 0) >= 0))) {
     state.contactStandingChanges = new Set(state.contactStandingChanges).add(quest.id);
   }
@@ -3554,13 +3615,14 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
     const batch = count > 1 ? ` per turn-in (${needed.toLocaleString()} total)` : "";
     return `${item.amount}× ${item.name}${batch}${inBags ? `, ${inBags.toLocaleString()} in bags` : ""}`;
   });
-  completeQuestRewards(state, quest, record);
+  const card: PayoutCard = {};
+  completeQuestRewards(state, quest, record, card);
   if (count > 1) {
     state.moneyCopper += (count - 1) * quest.rewardMoney;
     for (const item of record.requiredItems) spendBagItem(state, item.id, (count - 1) * item.amount);
     refreshMaterialReadiness(state);
     addReputationRewards(state, record.rewards.map(r => ({ ...r, amount: r.amount * (count - 1) })), farm.ceiling,
-      `delivery/${record.id}`, record.name);
+      `delivery/${record.id}`, record.name, card);
     state.repTurnIns.set(quest.id, (state.repTurnIns.get(quest.id) ?? 0) + count - 1);
   }
   state.done.add(quest.id);
@@ -3575,14 +3637,14 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
   else notes.push("Classic estimate for Gadgetzan through Honored. The reward at Revered is unverified.");
   const xp = record.schedule === "once" ? Math.round(quest.xp * questXpFactor(state.level, quest.level)) : 0;
   if (record.schedule === "once") state.questCount++;
-  addStep(state, {
+  card.id = addStep(state, {
     kind: "reputation", deliveryCount: count, title: `Turn in ${record.name}${count > 1 ? ` ×${count}` : ""}`,
     questId: quest.id, questName: quest.name,
     detail: notes.join(" "), zone: end.zone, x: end.x, y: end.y, xp: xp || undefined,
     reputationFarm: { faction, gain: earned, seconds: (state.minutes - started) * 60 },
     reputationTarget: { faction, name, points: Math.floor(after) },
     ...npcFields(record.end),
-  });
+  }).id;
   addXp(state, xp, "quests");
   return true;
 }
@@ -3685,12 +3747,12 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
       if (addFarmDelivery(state, quest, record, faction, name, target)) return true;
       continue;
     }
-    const turnIn = (route: PlannerState, limit: number, consumeSupplied = false) => {
+    const turnIn = (route: PlannerState, limit: number, consumeSupplied = false, card?: PayoutCard) => {
       let count = 0;
       do {
         if (consumeSupplied && !route.ready.has(quest.id) &&
             record.requiredItems.some(item => (route.bagItems.get(item.id) ?? 0) < item.amount)) break;
-        completeQuestRewards(route, quest, record);
+        completeQuestRewards(route, quest, record, card);
         route.done.add(record.id);
         route.ready.delete(record.id);
         route.inLog.delete(record.id);
@@ -3722,7 +3784,8 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
       addStep(trial, { kind: "accept", ...pickupFields(trial, quest, start), zone: start.zone,
         x: start.x, y: start.y, questId: quest.id, questName: quest.name });
     }
-    const times = turnIn(trial, count, true);
+    const card: PayoutCard = {};
+    const times = turnIn(trial, count, true, card);
     if (!times) continue;
     if (onlyId == null && trial.steps.slice(state.steps.length).some(step => step.auctionPurchase)) {
       // Two writs can grant the same standing. Use the material already in
@@ -3765,13 +3828,13 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
       }
     }
     state.minutes += times * 1.2 + 0.5;
-    addStep(state, {
+    card.id = addStep(state, {
       kind: "reputation", deliveryCount: times, title: `Turn in ${record.name}${times > 1 ? ` ×${times}` : ""}`,
       questId: quest.id, questName: quest.name,
       detail: notes.join(" · "), zone: end.zone, x: end.x, y: end.y,
       ...(library ? { dungeonId: library.id, reputationTarget: { faction, name, points: before + earned } } : {}),
       ...npcFields(record.end),
-    });
+    }).id;
     return true;
   }
   return false;
@@ -4117,9 +4180,10 @@ function addReputationGrind(state: PlannerState, faction: number, name: string, 
   const campY = Math.round(location.y);
   const campKey = `farm/${location.zone}/${campX}/${campY}`;
   const campName = `${zoneName(state.dataset, location.zone)} (${campX}, ${campY})`;
+  const card: PayoutCard = {};
   for (const [id, points] of state.reputation) {
     const delta = points - (starting.get(id) ?? 0);
-    recordPayout(state, id, delta, campKey, campName);
+    recordPayout(state, id, delta, campKey, campName, card);
     if (id === faction) continue;
     if (delta < 0 || (delta > 0 && state.repFactions.has(id))) {
       effects.push(`${state.dataset.factionById.get(id)?.name ?? `Faction ${id}`} ${delta < 0 ? "−" : "+"}${Math.abs(delta).toLocaleString()} rep`);
@@ -4147,7 +4211,7 @@ function addReputationGrind(state: PlannerState, faction: number, name: string, 
   const sourceNote = southsea
     ? "Classic reports put the local pirate reward ceiling at 11,999/12,000 Honored. High-standing spillover to the other original cartel towns is a Classic estimate, unverified on live Forever."
     : "Rank caps and spillover are estimates.";
-  addStep(state, {
+  card.id = addStep(state, {
     kind: "reputation", title: onlyMob ? `Grind ${single.count.toLocaleString()} ${single.npcName}` : `Farm ${name} reputation in ${zoneName(state.dataset, location.zone)}`,
     reputationFarm: { faction, gain: earned, seconds },
     // Live standing is whole points. A final kill can overshoot a requested rank or quest gate.
@@ -4155,7 +4219,7 @@ function addReputationGrind(state: PlannerState, faction: number, name: string, 
     killTarget: single?.count, npcId: single?.npcId, npcName: single?.npcName, killTargets: single ? undefined : killTargets, killGroups,
     minCombatLevel, detail: `${mix}. Estimated ${effects.join(" · ")}. About ${minutes.toLocaleString()} min farming, including respawns.${reason} ${direct ? "Forever base rewards" : "Estimated kill rewards"}. ${sourceNote}`,
     zone: location.zone, x: location.x, y: location.y, xp: xp || undefined,
-  });
+  }).id;
   addXp(state, xp, "mobs");
   return true;
 }
@@ -5495,14 +5559,14 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     for (const [target, kill] of killGroups) {
       if (kill.confirmed) {
         confirmedByTarget.set(target, (confirmedByTarget.get(target) ?? 0) + kill.confirmed);
-        addQuestKills(state, target, kill.mobLevel, kill.confirmed);
+        addQuestKills(state, target, kill.mobLevel, kill.confirmed, step);
       }
       const estimated = kill.amount - kill.confirmed;
       if (estimated > 0) addXp(state, objectiveMobXp(state, kill.quest, { ...kill.objective, amount: estimated }), "mobs");
     }
     for (const { id, extraKills, mobLevel, extraConfirmed } of farms) {
       addXp(state, farmXp(state, mobLevel, extraKills), "mobs");
-      if (extraConfirmed) addQuestKills(state, id, mobLevel, extraConfirmed, "loot");
+      if (extraConfirmed) addQuestKills(state, id, mobLevel, extraConfirmed, step, "loot");
     }
     for (const item of others.values()) addXp(state, objectiveMobXp(state, item.quest, item.objective), "mobs");
     step.xp = state.xpTotal - startingXp || undefined;
@@ -5529,7 +5593,7 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     moveTo(state, item.end, `Travel to ${zoneName(state.dataset, item.end.zone)}`);
     state.minutes += 0.25;
     const questXp = Math.round(item.quest.xp * questXpFactor(state.level, item.quest.level));
-    addStep(state, {
+    const card = addStep(state, {
       kind: "turnin",
       title: `Turn in: ${item.quest.name}`,
       detail: item.quest.end?.name ? contactDirections("To", item.quest.end) : `Reward: ${questXp.toLocaleString()} XP`,
@@ -5543,7 +5607,7 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
       group,
     });
     addXp(state, questXp, "quests");
-    completeQuestRewards(state, item.quest);
+    completeQuestRewards(state, item.quest, undefined, card);
     state.done.add(item.quest.id);
     state.inLog.delete(item.quest.id);
     state.questCount += 1;
@@ -5706,7 +5770,11 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
     const instructions = [...missing, ...work.filter(o => o.summonQuest)].map(o => o.instruction).filter(Boolean);
     addPickup(trial, quest, dungeon, instructions.join(" ") || (missing.length ? "Collect the required quest rewards while this quest is in your log." : "Prepare for the encounter while the quest is in your log."));
   }
-  openQuestBundle(trial, quest);
+  if (quest.suppliedBundle) {
+    const contents = bundleContents(quest.suppliedBundle).filter(({ id }) =>
+      suppliers.reduce((sum, s) => sum + (trial.index.itemCosts.get(s!.id)?.get(id) ?? 0), 0) > (trial.bagItems.get(id) ?? 0));
+    if (!openQuestBundle(trial, quest, contents)) return;
+  }
   for (const supplier of suppliers) {
     if (!supplier || !isQuestAvailable(trial, supplier, true) || !canWorkQuest(trial, supplier)) return;
     addQuest(trial, supplier);
@@ -5854,9 +5922,9 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
     if (objective.picksUpReusableTool && objective.target != null) state.bagItems.set(objective.target, 1);
     const startingXp = state.xpTotal;
     if (objective.summonQuest && location.source === "fight" && location.sourceId != null) {
-      addQuestKills(state, location.sourceId, combatNpcLevel(state.dataset, location.sourceId, quest.level), 1);
+      addQuestKills(state, location.sourceId, combatNpcLevel(state.dataset, location.sourceId, quest.level), 1, step);
     } else if (objective.type === "creature" && !objective.unverifiedKills) {
-      addQuestKills(state, objective.target, targetLevelFor(state, quest, objective, location), objective.amount || 1);
+      addQuestKills(state, objective.target, targetLevelFor(state, quest, objective, location), objective.amount || 1, step);
     } else {
       addXp(state, objectiveXp ?? objectiveMobXp(state, quest, objective, location), "mobs");
       if (!purchase && objective.type === "item" && location.sourceId != null) {
@@ -5864,7 +5932,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
         // The estimated fights may level the character past a gray cutoff
         // before the final successful drops. Price these kills at the later level.
         if (minimum && !objectives.some(o => isKillObjective(o) && o.target === location.sourceId))
-          addQuestKills(state, location.sourceId, targetLevelFor(state, quest, objective, location), minimum, "loot");
+          addQuestKills(state, location.sourceId, targetLevelFor(state, quest, objective, location), minimum, step, "loot");
       }
     }
     step.xp = state.xpTotal - startingXp || undefined;
@@ -5914,7 +5982,7 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
   state.questCount += 1;
   if (isClassQuest(quest)) state.classQuests += 1;
 
-  if (needsBundledTool(quest, objectives, state.bagItems)) openQuestBundle(state, quest);
+  openQuestBundle(state, quest, bundledTools(quest, state.bagItems, objectives));
   for (const objective of objectives) {
     const box = objective.exchangeInput?.resultBox;
     if (!box || !state.bagItems.has(box)) continue;
@@ -5929,7 +5997,7 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
   state.minutes += 0.25;
   const questXp = state.xpCounted.has(quest.id) || (quest.replacesStarterFor && state.done.has(quest.id)) ? 0 :
     Math.round(quest.xp * questXpFactor(state.level, quest.level));
-  addStep(state, {
+  const card = addStep(state, {
     kind: "turnin",
     title: `Turn in: ${quest.name}`,
     detail: quest.end?.name ? contactDirections("To", quest.end) : `Reward: ${questXp.toLocaleString()} XP`,
@@ -5943,7 +6011,7 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
     optional: isProfessionQuest(quest),
   });
   addXp(state, questXp, "quests");
-  completeQuestRewards(state, quest);
+  completeQuestRewards(state, quest, undefined, card);
   state.done.add(quest.id);
   state.inLog.delete(quest.id);
   state.ready.delete(quest.id);
@@ -6593,7 +6661,7 @@ function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): number | u
   state.minutes += 0.25;
   const questXp = Math.min(questTurnInXp(state.level, quest), state.maxEarnableXp - state.xpTotal);
   const alreadyCounted = state.xpCounted.has(quest.id);
-  addStep(state, {
+  const card = addStep(state, {
     kind: "turnin",
     title: `Turn in: ${quest.name}`,
     detail: quest.end?.name
@@ -6613,7 +6681,7 @@ function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): number | u
   state.ready.delete(quest.id);
   state.inLog.delete(quest.id);
   state.questCount += 1;
-  completeQuestRewards(state, quest);
+  completeQuestRewards(state, quest, undefined, card);
   if (isClassQuest(quest)) state.classQuests += 1;
   return alreadyCounted ? 0 : questXp;
 }

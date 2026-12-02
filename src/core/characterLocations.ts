@@ -22,8 +22,7 @@ export function sameCharacterIdentity(a: CharacterProfile, b: CharacterProfile):
 }
 
 export function compatibleCharacters(a: CharacterProfile, b: CharacterProfile): boolean {
-  return a.source !== "addon" || b.source !== "addon" || (a.race === b.race && a.class === b.class &&
-    (!a.playerGuid || !b.playerGuid || a.playerGuid === b.playerGuid));
+  return a.race === b.race && a.class === b.class && (!a.playerGuid || !b.playerGuid || a.playerGuid === b.playerGuid);
 }
 
 function observedZone(character: CharacterProfile, dataset: Dataset): string | undefined {

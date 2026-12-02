@@ -45,6 +45,15 @@ describe("matching a synced profile to a guide", () => {
     expect(guideForProfile([other, forever], player("Classic"), other.id)).toBeUndefined();
   });
 
+  it("does not give a manual namesake the synced character's quest progress after changing class or race", () => {
+    const addon = { ...forever.character, source: "addon" as const, questsDone: [677], playerGuid: "Player-1-AA" };
+    for (const change of [{ race: 3 }, { class: 8 }]) {
+      const manual = { ...forever, character: { ...forever.character, ...change } };
+      expect(guideForProfile([manual], addon, manual.id)).toBeUndefined();
+      expect(sameCharacterIdentity(manual.character, addon)).toBe(false);
+    }
+  });
+
   it("prioritizes a confirmed player ID and leaves an unidentified export unassigned after a name is reused", () => {
     const saved = { ...classic, character: { ...classic.character, source: "addon" as const } };
     const first = { ...saved, id: "old", character: { ...saved.character, playerGuid: "Player-1-AA" } };

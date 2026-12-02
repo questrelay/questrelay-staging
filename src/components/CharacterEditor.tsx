@@ -3,7 +3,7 @@ import type { CharacterProfile } from "../core/types";
 import { classInfo, raceClassAllowed, raceInfo } from "../core/data";
 import { parseProfile } from "../core/addon";
 import { emptyCharacter, groundTravelPace } from "../core/guide";
-import { sameCharacter, useApp } from "../state";
+import { useApp } from "../state";
 import { Badge, Button, Field, Stepper, TextInput } from "./ui";
 import { CharacterSelect } from "./CharacterSelect";
 import { Download, RefreshCw, RotateCcw, UserRound } from "lucide-react";
@@ -32,17 +32,19 @@ export function CharacterEditor({
   const race = raceInfo(dataset, character.race);
   const classes = dataset.meta.classes.filter((c) => raceClassAllowed(dataset, character.race, c.id));
 
+  const changeIdentity = (name: string, race: number, classId: number) =>
+    onChange({ ...emptyCharacter(race, classId, character.level), name, zone: dataset.meta.startZones[String(race)] });
+
   const setName = (name: string) => {
-    const next = { ...character, name };
-    if (!sameCharacter(character, next)) next.source = "manual";
-    onChange(next);
+    if (name.trim().toLowerCase() === character.name.trim().toLowerCase()) onChange({ ...character, name });
+    else changeIdentity(name, character.race, character.class);
   };
 
   const setRace = (id: number) => {
     if (id === character.race) return;
     const allowed = dataset.meta.classes.filter((c) => raceClassAllowed(dataset, id, c.id));
     const nextClass = allowed.some((c) => c.id === character.class) ? character.class : allowed[0]?.id ?? character.class;
-    onChange({ ...character, race: id, class: nextClass, zone: dataset.meta.startZones[String(id)] ?? character.zone, source: "manual" });
+    changeIdentity(character.name, id, nextClass);
   };
 
   const importPaste = async () => {
@@ -119,7 +121,7 @@ export function CharacterEditor({
         </Field>
         <Field label="Class" htmlFor="character-class">
           <CharacterSelect kind="class" value={character.class} options={classes}
-            onChange={(id) => { if (id !== character.class) onChange({ ...character, class: id, usableMountSpells: undefined, classTravel: undefined }); }} />
+            onChange={(id) => { if (id !== character.class) changeIdentity(character.name, character.race, id); }} />
         </Field>
         <Field label="Start level">
           <Stepper value={character.level} min={1} max={Math.max(1, targetLevel - 1)} onChange={(level) => onChange({ ...character, level, xp: 0,

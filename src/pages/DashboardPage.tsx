@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { auctionStandingOutlook } from "../core/auctionStandings";
-import { useApp } from "../state";
+import { profileForGuide, useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { FarmStanding } from "../components/FarmStanding";
 import { SourceCodeLink } from "../components/SourceCodeLink";
@@ -15,7 +15,6 @@ import {
   progressFraction,
 } from "../core/guide";
 import { classInfo, raceInfo, zoneName } from "../core/data";
-import { sameCharacterIdentity } from "../core/characterLocations";
 import { isDesktop } from "../core/desktop";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Ring, Stat, Tabs } from "../components/ui";
 import { LevelCurveChart, XpBreakdown } from "../components/GuideCharts";
@@ -40,7 +39,7 @@ import {
 import type { GuideStep } from "../core/types";
 
 export function DashboardPage() {
-  const { dataset, activeGuide, activeProgress, profile: syncedProfile, characterLocation, updateProgress, navigate, syncProfile, addon } = useApp();
+  const { dataset, guides, activeGuide, activeProgress, profile: syncedProfile, characterLocation, updateProgress, navigate, syncProfile, addon } = useApp();
   const [tab, setTab] = useState<"journey" | "map" | "insights">("journey");
 
   if (!dataset) return null;
@@ -49,7 +48,7 @@ export function DashboardPage() {
   }
 
   const guide = activeGuide;
-  const profile = syncedProfile && sameCharacterIdentity(syncedProfile, guide.character) ? syncedProfile : null;
+  const profile = profileForGuide(guides, syncedProfile, guide);
   const progress = activeProgress;
   const cls = classInfo(dataset, guide.character.class);
   const race = raceInfo(dataset, guide.character.race);
