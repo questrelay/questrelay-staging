@@ -247,7 +247,8 @@ export function GuidePage({ id }: { id: string }) {
             </Card>
             <div className="guide-map-pane">
               <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={current?.id} profile={profile} title="Route map" defaultMode="zone" fill />
-              {current && <QuestRewardCard key={current.id} dataset={dataset} step={current} race={guide.character.race} level={rewardLevel} xpLimit={rewardLimit} />}
+              {current && <QuestRewardCard key={current.id} dataset={dataset} step={current} race={guide.character.race}
+                level={rewardLevel} diplomatRank={guide.character.diplomatRank} xpLimit={rewardLimit} />}
             </div>
           </div>
         )}

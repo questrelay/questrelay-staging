@@ -5,7 +5,7 @@ import { defaultPreferences } from "./guide";
 import { decodeGuide, encodeGuideText, guideToLua } from "./addon";
 import { planRoute } from "./planner";
 import { PlannerQuestIndex } from "./plannerIndex";
-import type { Dataset } from "./types";
+import type { CharacterProfile, Dataset } from "./types";
 
 let world: Dataset;
 beforeAll(async () => {
@@ -182,4 +182,63 @@ it("routes pre-instance work outdoors and requires Blackrock Depths for the Core
   expect(world.questById.get(2843)!.objectives[0]).toMatchObject({ type: "talk", instruction: expect.stringMatching(/wait for Scooty/i) });
   expect(world.dungeonById.get(1584)?.quests).toContain(7848);
   expect(world.dungeonById.get(2717)?.quests).not.toContain(7848);
+});
+
+it.each([
+  [2747, 8643, 81], [2748, 8644, 530], [2749, 8645, 81], [2750, 8646, 81],
+])("redeems a previously appraised egg for the character's own capital on quest %i", async (id, item, horde) => {
+  const quest = world.questById.get(id)!;
+  const record = world.repeatables.find(r => r.id === id);
+  const data = { ...world, quests: [quest], questById: new Map([[id, quest]]), children: new Map(),
+    repeatables: record ? [record] : [], mobReputation: [], dungeons: [] };
+  for (const [race, faction, opposing] of [[6, horde, 69], [3, 69, horde]]) {
+    const request = { character: { name: "Appraiser", source: "addon" as const, race, class: 1, level: 60, xp: 0,
+      zone: 440, x: 52.36, y: 26.91, questsDone: [2741, id], questLog: [], professions: [], bagItems: { [item]: 1 },
+      reputations: [{ id: faction, name: "Home", standing: 6, min: 9000, max: 21000, value: 12000 },
+        { id: opposing, name: "Opposing", standing: 1, min: -42000, max: -6000, value: -42000 }] },
+      preferences: { ...defaultPreferences(60), reputationGoals: [{ factionId: faction, target: "revered" as const }] } };
+    const route = await planRoute(data, request, { background: true });
+    expect(route.summary.reputations[0].earned).toBe(12010);
+    expect(route.steps.filter(s => s.questId === id)).toEqual([expect.objectContaining({
+      kind: "reputation", npcId: 7763, deliveryCount: 1, zone: 440,
+    })]);
+    expect(quest.reputationRewards.find(r => r.faction === opposing)?.races).toBe(
+      world.factions.find(f => f.id === opposing)!.races);
+    const missing: Partial<CharacterProfile>[] = [{ bagItems: {} }, { bagItems: { 8564: 1 } }, { questsDone: [] }];
+    for (const changes of missing) {
+      const blocked = await planRoute(data, { ...request, character: { ...request.character, ...changes } });
+      expect(blocked.summary.reputations[0].earned).toBe(12000);
+    }
+  }
+});
+
+it("uses confirmed Ordinary Egg spillover for Horde goals and respects the umbrella standing cap", async () => {
+  const quest = world.questById.get(2749)!;
+  const record = world.repeatables.find(r => r.id === quest.id)!;
+  const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), children: new Map(),
+    repeatables: [record], mobReputation: [], dungeons: [] };
+  for (const [faction, value, expected] of [[68, 11970, 11972], [67, 20999, 21001], [67, 21000, 21000]]) {
+    const route = await planRoute(data, { character: { name: "Courier", source: "addon", race: 6, class: 1,
+      level: 60, xp: 0, zone: 440, x: 52.36, y: 26.91, questsDone: [2741, 2749], questLog: [], professions: [],
+      bagItems: { 8645: 1 }, reputations: [{ id: faction, name: "Faction", standing: value === 21000 ? 7 : 6,
+        min: value === 21000 ? 21000 : 9000, max: value === 21000 ? 42000 : 21000, value }] },
+      preferences: { ...defaultPreferences(60), reputationGoals: [{ factionId: faction, target: "exalted" }] } });
+    expect(route.summary.reputations[0].earned).toBe(expected);
+    expect(route.steps.filter(s => s.questId === 2749)).toHaveLength(value === expected ? 0 : 1);
+  }
+});
+
+it("redeems the Ordinary Egg in a full Forever route before leaving Gadgetzan", async () => {
+  const quest = world.questById.get(2749)!;
+  const character = { name: "Courier", source: "addon" as const, race: 6, class: 1, level: 60, xp: 0,
+    zone: 440, x: quest.end!.x!, y: quest.end!.y!, moneyCopper: 0, questsDone: world.quests.map(q => q.id),
+    questLog: [], professions: [], bagItems: { 8645: 1 },
+    reputations: [{ id: 68, name: "Undercity", standing: 6, min: 9000, max: 21000, value: 20998 }] };
+  const preferences = { ...defaultPreferences(60), reputationGoals: [{ factionId: 68, target: "revered" as const }],
+    excludedZones: world.zones.filter(z => z.id !== 440).map(z => z.id) };
+  const route = await planRoute(world, { character, preferences }, { background: true });
+  expect(route.steps.find(s => s.questId === 2749)).toMatchObject({ npcId: 7763, kind: "reputation", deliveryCount: 1 });
+  expect(route.summary.reputations[0]).toMatchObject({ factionId: 68, reached: true, earned: 21000 });
+  const withoutEgg = await planRoute(world, { character: { ...character, bagItems: {} }, preferences }, { background: true });
+  expect(withoutEgg.summary.reputations[0]).toMatchObject({ reached: false, earned: 20998 });
 });

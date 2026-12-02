@@ -223,6 +223,8 @@ export interface ReputationGoal {
 export interface ReputationReward {
   faction: number;
   amount: number;
+  /** Forever turn-ins confirm this positive award receives the Diplomat talent bonus. */
+  diplomat?: true;
   /** Absolute standing below which this recipient earns the hand-in award, checked before payment. */
   standingBelow?: number;
   /** Set when a shared quest's reward is explicitly restricted by character race. */
@@ -727,6 +729,8 @@ export interface CharacterProfile {
   /** Carried money in copper when the profile was recorded. */
   moneyCopper?: number;
   merchantsFavor?: number;
+  /** Effective rank observed in the committed Forever Legacy tree. */
+  diplomatRank?: number;
   flightPoints?: FlightKnowledge;
   taxiMenu?: TaxiMenu;
   /** Collected mount spells the game confirmed usable by this character at export. */

@@ -105,19 +105,33 @@ local guid, build, rank, staged, price = "Player-123-00abc123", "71139", 0, fals
 function GetBuildInfo() return "1.60.1", build end
 function UnitGUID(unit) return unit=="npc" and "Creature-0-1-0-2-3310-000000ABCD" or guid end
 function UnitReaction(a,b) assert(a=="npc" and b=="player"); return 6 end
-Constants = {LegacyConsts={LEGACY_TREE_ADVENTURE_ID=599}}
+-- The 71139 CASC plus the client hotfix cache link Diplomat to one live
+-- Progression node, independent of localized names and the Adventure config.
+local progression, adventure = 1189, 1188
+Constants = {LegacyConsts={LEGACY_TREE_ADVENTURE_ID=adventure, LEGACY_TREE_PROGRESSION_ID=progression}}
+local diplomat, draft, config, definition = 0, false, 79, 1225485
+local noProgression, hideRank = false, false
+local secretFare = {}
 C_Traits = {
-  GetConfigIDByTreeID=function(tree) assert(tree==599);return 78 end,
-  ConfigHasStagedChanges=function(config) assert(config==78);return staged end,
-  GetTreeNodes=function() return {50,51} end,
-  GetNodeInfo=function(_,id) return {entryIDs={id+100},activeRank=rank} end,
-  GetEntryInfo=function(_,id) return {definitionID=id+200} end,
-  GetDefinitionInfo=function(id) return {spellID=id==351 and 1225490 or 12345} end,
+  GetConfigIDByTreeID=function(tree)
+    if tree==adventure then return 78 end
+    if tree==progression and not noProgression then return config end
+  end,
+  ConfigHasStagedChanges=function(c) if c==78 then return staged end; assert(c==config);return draft end,
+  GetTreeNodes=function(tree) return tree==adventure and {110300} or {110314} end,
+  GetNodeInfo=function(c,id)
+    if id==110300 and c==78 then return {entryIDs={136853},activeRank=rank} end
+    if id==110314 and c==config then return {entryIDs={136868},activeRank=hideRank and secretFare or diplomat} end
+  end,
+  GetEntryInfo=function(c,id)
+    if c==78 and id==136853 then return {definitionID=141616} end
+    if c==config and id==136868 then return {definitionID=141631} end
+  end,
+  GetDefinitionInfo=function(id) return {spellID=id==141631 and definition or 1225490,overrideName="Diplomate"} end,
 }
 rows={{name="Gadgetzan",state=1,nodeID=40,slotIndex=4},{name="Orgrimmar",state=0,nodeID=23,slotIndex=3},
       {name="Thunder Bluff",state=1,nodeID=22,slotIndex=2},{name="Freewind Post",state=1,nodeID=30,slotIndex=1}}
 legacy={{"Orgrimmar","CURRENT"},{"Gadgetzan","REACHABLE"},{"Thunder Bluff","REACHABLE"},{"Freewind Post","REACHABLE"}}
-local secretFare={}
 issecretvalue=function(v) return v==secretFare end
 function GetNumRoutes(slot) return slot==3 and 2 or 1 end
 function TaxiGetNodeSlot(slot,hop,src) assert(hop==1);return src and 1 or slot end
@@ -132,6 +146,36 @@ rank,staged=0,true;assert(not QuestRelay:ProfileTaxiMenu())
 staged,build=false,"71138";assert(not QuestRelay:ProfileTaxiMenu())
 build,guid="71139","Player-124-00abc123";assert(not QuestRelay:ProfileTaxiMenu())
 guid="Player-123-00abc123";assert(QuestRelay:ProfileTaxiMenu().fares[1][2]==657)
+local nodeInfo = C_Traits.GetNodeInfo
 C_Traits.GetNodeInfo=function() error("restricted") end
 assert(not QuestRelay:ProfileTaxiMenu())
+C_Traits.GetNodeInfo = nodeInfo
 print("Native direct fares survive reload for the same player, build and committed Frequent Flier rank")
+
+local function exported(expected)
+  local profile = QuestRelay:BuildProfile()
+  assert(profile.diplomatRank==expected, "BuildProfile expected "..tostring(expected).." got "..tostring(profile.diplomatRank))
+  local json = QuestRelay:ProfileJSON()
+  assert(json:match('"name":') and tonumber(json:match('"diplomatRank":(%d+)'))==expected)
+  if expected==nil then assert(not json:find('"diplomatRank"',1,true)) end
+end
+exported(0)
+diplomat=5;exported(5)
+rank=1;diplomat=2;exported(2)
+rank, staged = 0, true; exported(2); assert(not QuestRelay:ProfileTaxiMenu())
+staged, draft = false, true; exported(nil); assert(QuestRelay:ProfileTaxiMenu())
+draft=false;config=703;diplomat=3;exported(3)
+hideRank=true;exported(nil)
+hideRank=false;diplomat=6;exported(nil)
+diplomat=2.5;exported(nil)
+diplomat=3;definition=1225490;exported(nil);definition=1225485
+noProgression=true;exported(nil)
+noProgression=false;build="71138";diplomat=5;exported(nil)
+build="71139";diplomat=1;exported(1)
+local getNodes = C_Traits.GetTreeNodes
+C_Traits.GetTreeNodes = function() return {110300} end; exported(nil)
+C_Traits.GetTreeNodes = getNodes
+Constants.LegacyConsts.LEGACY_TREE_PROGRESSION_ID=nil;exported(nil)
+Constants.LegacyConsts.LEGACY_TREE_PROGRESSION_ID=progression
+C_Traits.GetNodeInfo=function() error("loading") end;exported(nil)
+print("Committed Forever Diplomat ranks survive the real native profile and JSON paths")

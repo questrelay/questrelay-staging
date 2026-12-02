@@ -655,6 +655,8 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     zoneName: profileZoneName(dataset, profile),
     hearth: profile.hearth?.trim() || undefined,
     merchantsFavor: Number.isSafeInteger(profile.merchantsFavor) && profile.merchantsFavor! >= 0 ? profile.merchantsFavor : undefined,
+    diplomatRank: profile.source === "addon" && Number.isInteger(profile.diplomatRank) && profile.diplomatRank! >= 0 && profile.diplomatRank! <= 5
+      ? profile.diplomatRank : undefined,
     moneyCopper: Number.isSafeInteger(profile.moneyCopper) && profile.moneyCopper! >= 0 ? profile.moneyCopper : undefined,
     hearthCooldownSeconds: typeof profile.hearthCooldownSeconds === "number" && Number.isFinite(profile.hearthCooldownSeconds)
       && profile.hearthCooldownSeconds >= 0 ? Math.ceil(profile.hearthCooldownSeconds) : undefined,

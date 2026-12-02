@@ -788,6 +788,7 @@ function QuestRelay:BuildProfile()
     rested = rested,
     hearth = hearth,
     merchantsFavor = self:MerchantsFavor(),
+    diplomatRank = self.ProfileDiplomatRank and self:ProfileDiplomatRank(),
     moneyCopper = GetMoney and GetMoney() or nil,
     hearthCooldownSeconds = self:HearthCooldownSeconds(),
     flightPoints = self:FlightKnowledge(),
@@ -843,6 +844,9 @@ function QuestRelay:ProfileJSON()
     parts[#parts + 1] = '"instanceExit":{"trigger":' .. profile.instanceExit.trigger .. ',"build":' .. profile.instanceExit.build .. '},'
   end
   if profile.tramPlatform then parts[#parts + 1] = '"tramPlatform":' .. profile.tramPlatform .. "," end
+  if profile.diplomatRank ~= nil then
+    parts[#parts + 1] = '"diplomatRank":' .. profile.diplomatRank .. ","
+  end
   if profile.merchantsFavor ~= nil then
     parts[#parts + 1] = '"merchantsFavor":' .. tostring(profile.merchantsFavor) .. ","
   end

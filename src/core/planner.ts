@@ -63,7 +63,7 @@ import { importedQuestTimer, routeTimerExpired, timedRouteStartBy } from "./ques
 import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
-import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, questRewardApplies, startingReputation } from "./reputationSources";
+import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, questRewardAmount, questRewardApplies, startingReputation } from "./reputationSources";
 import { APPRENTICE_RIDING, apprenticeFee, openingSpells, ridingReward } from "./riding";
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
 import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
@@ -2949,7 +2949,7 @@ function reputationGainFor(state: PlannerState, quest: Quest): number {
     if (!state.repFactions.has(reward.faction)) continue;
     const target = state.repTargets.get(reward.faction);
     if (target && (state.reputation.get(reward.faction) ?? 0) >= standingPoints(target)) continue;
-    if (reward.amount > 0) gain += reward.amount;
+    if (reward.amount > 0) gain += questRewardAmount(reward, state.character.diplomatRank);
   }
   return gain;
 }
@@ -2959,7 +2959,8 @@ function addReputationRewards(state: PlannerState, rewards: Quest["reputationRew
   for (const reward of rewards ?? []) {
     if (!questRewardApplies(reward, state)) continue;
     const current = state.reputation.get(reward.faction) ?? 0;
-    const gain = reward.amount > 0 ? Math.min(reward.amount, Math.max(0, ceiling - current)) : reward.amount;
+    const amount = questRewardAmount(reward, state.character.diplomatRank);
+    const gain = amount > 0 ? Math.min(amount, Math.max(0, ceiling - current)) : amount;
     const after = clampReputation(current + gain);
     if (sourceKey && name) recordPayout(state, reward.faction, after - current, sourceKey, name);
     state.reputation.set(reward.faction, after);
@@ -3655,7 +3656,7 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
   onlyId?: number, filter?: (record: RepeatableQuest) => boolean): boolean {
   const candidates = state.dataset.repeatables
     .filter(record => (!filter || filter(record)) && (onlyId === undefined || onlyId === record.id))
-    .map(record => ({ record, gain: factionGain(record.rewards, faction) }))
+    .map(record => ({ record, gain: factionGain(record.rewards, faction, state) }))
     .filter(candidate => candidate.gain > 0)
     .sort((a, b) => b.gain - a.gain);
   for (const { record } of candidates) {

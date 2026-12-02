@@ -4,6 +4,7 @@ import { canDoUnmappedInstanceObjective, canPickChestLock, dungeonContainsArea, 
 import { canShopForQuestItem } from "./foreverData";
 import { buildReputationCamps, type ReputationCamp } from "./reputationCamps";
 import { prepareFarmObjective } from "./questFarmTools";
+import { questRewardAmount } from "./reputationSources";
 import { carriedQuestId, completedQuestHistory, isNamedEvent, missingQuestItems, questMaterialCosts, questObjectiveProgress, questsNamed, summonReagentCosts } from "./questInventory";
 import type { Dataset, Dungeon, MobReputation, PlanRequest, Quest, QuestObjective } from "./types";
 
@@ -344,7 +345,8 @@ export class PlannerQuestIndex {
     if (!quests) {
       quests = this.eligible.map(quest => ({
         quest,
-        reward: quest.reputationRewards.reduce((sum, r) => sum + (r.faction === faction ? Math.max(0, r.amount) : 0), 0),
+        reward: quest.reputationRewards.reduce((sum, r) => sum + (r.faction === faction && r.amount > 0
+          ? questRewardAmount(r, this.request.character.diplomatRank) : 0), 0),
       })).filter(item => item.reward > 0).sort((a, b) => b.reward - a.reward).map(item => item.quest);
       this.byFaction.set(faction, quests);
     }

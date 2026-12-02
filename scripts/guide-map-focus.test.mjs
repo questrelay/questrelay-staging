@@ -278,6 +278,21 @@ test("Old Fire-Eye shows whole-point ranges for allied shares and its exact Eart
   ]);
 });
 
+test("a saved Diplomat rank shows the adjusted Scrimshank payout and the cartel's standing limit", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const saved = { ...guide, character: { ...guide.character, race: 6, source: "addon", diplomatRank: 5 },
+    steps: [{ ...guide.steps[0], kind: "turnin", questId: 10, questName: "The Scrimshank Redemption", title: "Turn in: The Scrimshank Redemption" }] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const card = page.getByRole("region", { name: "Selected quest rewards" });
+  await card.getByText("Reputation · Diplomat +10%", { exact: true }).waitFor();
+  const payouts = await card.locator(".quest-reward-stats small").allTextContents();
+  assert.ok(payouts.includes("+110 Gadgetzan"));
+  assert.ok(payouts.includes("+55 Steamwheedle Cartel (if below Revered at hand-in)"));
+});
+
 test("shared quest rewards show each quest, its recorded payout, and guaranteed versus choice items", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

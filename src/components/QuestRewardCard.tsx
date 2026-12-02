@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { questXpFactor, raceMaskIncludes } from "../core/data";
 import { formatMoney, formatStandingPoints, formatXp, stepQuestIds } from "../core/guide";
+import { questRewardAmount } from "../core/reputationSources";
 import type { Dataset, GuideStep } from "../core/types";
 import { Badge } from "./ui";
 
@@ -10,7 +11,9 @@ function reputationAmount(amount: number): string {
   return amount > 0 ? `+${low}–${high}` : `${low} to ${high}`;
 }
 
-export function QuestRewardCard({ dataset, step, race, level, xpLimit = Infinity }: { dataset: Dataset; step: GuideStep; race: number; level: number; xpLimit?: number }) {
+export function QuestRewardCard({ dataset, step, race, level, diplomatRank, xpLimit = Infinity }: {
+  dataset: Dataset; step: GuideStep; race: number; level: number; diplomatRank?: number; xpLimit?: number
+}) {
   const [selected, setSelected] = useState<number>();
   const choices = [...stepQuestIds(step)].flatMap(id => {
     const quest = dataset.questById.get(id);
@@ -27,6 +30,7 @@ export function QuestRewardCard({ dataset, step, race, level, xpLimit = Infinity
   const money = (entry.id === step.questId ? step.handInCopper : undefined) ?? recorded?.money ?? quest?.rewardMoney ?? 0;
   const items = quest?.rewardItems ?? [];
   const reputation = quest?.reputationRewards?.filter(reward => !reward.races || raceMaskIncludes(reward.races, race)) ?? [];
+  const boosted = reputation.some(reward => questRewardAmount(reward, diplomatRank) > reward.amount);
 
   return (
     <section className="card quest-rewards-card" aria-label="Selected quest rewards" tabIndex={0}>
@@ -55,14 +59,14 @@ export function QuestRewardCard({ dataset, step, race, level, xpLimit = Infinity
           </strong>
         </div>
         {quest && <div>
-          <span>Reputation</span>
+          <span>Reputation{boosted && ` · Diplomat +${diplomatRank! * 2}%`}</span>
           <strong>
             {reputation.length
               ? reputation.map((reward) => {
                   const faction = dataset.factionById.get(reward.faction)?.name ?? `Faction ${reward.faction}`;
                   return (
                     <small key={reward.faction} className={reward.amount < 0 ? "quest-reward-negative" : ""}>
-                      {reputationAmount(reward.amount)} {faction}
+                      {reputationAmount(questRewardAmount(reward, diplomatRank))} {faction}
                       {reward.standingBelow != null && ` (if below ${formatStandingPoints(reward.standingBelow)} at hand-in)`}
                     </small>
                   );

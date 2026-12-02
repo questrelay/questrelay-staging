@@ -18,7 +18,12 @@ export function passesRepGate(points: Map<number, number>, gate?: ReputationGate
   return current != null && gate[1] != null && (upper ? current < gate[1] : current >= gate[1]);
 }
 
-type QuestStanding = { character: Pick<CharacterProfile, "race">; reputation: ReadonlyMap<number, number> };
+type QuestStanding = { character: Pick<CharacterProfile, "race" | "diplomatRank">; reputation: ReadonlyMap<number, number> };
+
+export function questRewardAmount(reward: ReputationReward, rank = 0): number {
+  if (!reward.diplomat || reward.amount <= 0 || !Number.isInteger(rank) || rank < 1 || rank > 5) return reward.amount;
+  return reward.amount * (50 + rank) / 50;
+}
 
 export function questRewardApplies(reward: ReputationReward, state: QuestStanding): boolean {
   return (!reward.races || raceMaskIncludes(reward.races, state.character.race)) &&
@@ -26,7 +31,8 @@ export function questRewardApplies(reward: ReputationReward, state: QuestStandin
 }
 
 export function factionGain(rewards: ReputationReward[], faction: number, state?: QuestStanding): number {
-  return rewards.reduce((sum, r) => sum + (r.faction === faction && (!state || questRewardApplies(r, state)) ? r.amount : 0), 0);
+  return rewards.reduce((sum, r) => sum + (r.faction === faction && (!state || questRewardApplies(r, state))
+    ? questRewardAmount(r, state?.character.diplomatRank) : 0), 0);
 }
 
 export function clampReputation(points: number): number {

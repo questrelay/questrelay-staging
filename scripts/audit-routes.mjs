@@ -279,7 +279,8 @@ try {
           if (inline) uncertainAwards.add(r.faction);
           else if (standing && (!r.races || hasRace({ races: r.races }, race)) &&
             (r.standingBelow == null || (standing.get(r.faction) ?? Infinity) < r.standingBelow)) {
-            standing.set(r.faction, Math.max(-42000, Math.min(42999, (standing.get(r.faction) ?? 0) + r.amount)));
+            const payout = r.diplomat && r.amount > 0 ? r.amount * (50 + (character.diplomatRank ?? 0)) / 50 : r.amount;
+            standing.set(r.faction, Math.max(-42000, Math.min(42999, (standing.get(r.faction) ?? 0) + payout)));
           }
         }
         completed.add(q.id);

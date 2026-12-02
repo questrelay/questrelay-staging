@@ -11,36 +11,47 @@ local function integer(v)
     and v >= 0 and v < 2147483648 and math.floor(v) == v
 end
 
-local flierNode
-local function flierRank()
-  local tree = Constants and Constants.LegacyConsts and Constants.LegacyConsts.LEGACY_TREE_ADVENTURE_ID
+local function supportedBuild()
+  if type(GetBuildInfo) ~= "function" then return false end
+  local ok, _, build = pcall(GetBuildInfo)
+  return ok and not (issecretvalue and issecretvalue(build)) and tonumber(build) == 71139
+end
+
+-- The 71139 client tables and hotfixes link each of these spells to a single
+-- node in its respective tree. Several unlinked definitions share the spell.
+local function committedRank(treeKey, nodeId, spellId, maxRank)
+  local tree = Constants and Constants.LegacyConsts and Constants.LegacyConsts[treeKey]
   local api = C_Traits
-  if not tree or not api then return end
+  if not supportedBuild() or not tree or not api then return end
   local config = value(api.GetConfigIDByTreeID, tree)
   if not integer(config) or value(api.ConfigHasStagedChanges, config) ~= false then return end
-  -- 1225490 is Frequent Flier on 71139. Resolve the single entry once. Read
-  -- the effective rank again after a reload, unlearning or a config change.
-  if not flierNode then
-    local nodes = value(api.GetTreeNodes, tree)
-    if type(nodes) ~= "table" then return end
-    for _, id in ipairs(nodes) do
+  local nodes = value(api.GetTreeNodes, tree)
+  if type(nodes) ~= "table" then return end
+  for _, id in ipairs(nodes) do
+    if id == nodeId then
       local node = value(api.GetNodeInfo, config, id)
-      if node and type(node.entryIDs) == "table" and #node.entryIDs == 1 then
-        local entry = value(api.GetEntryInfo, config, node.entryIDs[1])
-        local def = entry and value(api.GetDefinitionInfo, entry.definitionID)
-        if def and def.spellID == 1225490 then flierNode = id; break end
+      if not node or type(node.entryIDs) ~= "table" or #node.entryIDs ~= 1 then return end
+      local entry = value(api.GetEntryInfo, config, node.entryIDs[1])
+      local def = entry and value(api.GetDefinitionInfo, entry.definitionID)
+      if def and def.spellID == spellId and integer(node.activeRank) and node.activeRank <= maxRank then
+        return node.activeRank
       end
+      return
     end
   end
-  local node = flierNode and value(api.GetNodeInfo, config, flierNode)
-  if node and (node.activeRank == 0 or node.activeRank == 1) then return node.activeRank end
+end
+
+local function flierRank()
+  return committedRank("LEGACY_TREE_ADVENTURE_ID", 110300, 1225490, 1)
+end
+
+function QuestRelay:ProfileDiplomatRank()
+  return value(committedRank, "LEGACY_TREE_PROGRESSION_ID", 110314, 1225485, 5)
 end
 
 local function playerAndBuild()
   local guid = value(UnitGUID, "player")
-  if type(guid) ~= "string" or not guid:match("^Player%-%d+%-%x+$") or not GetBuildInfo then return end
-  local ok, _, build = pcall(GetBuildInfo)
-  if ok and not (issecretvalue and issecretvalue(build)) and tonumber(build) == 71139 then return guid end
+  if type(guid) == "string" and guid:match("^Player%-%d+%-%x+$") and supportedBuild() then return guid end
 end
 
 function QuestRelay:ObserveTaxiFares(nodes, origin)

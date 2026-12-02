@@ -50,6 +50,7 @@ import forever_regional_windows
 import forever_riding
 import forever_riverglades_rewards
 import forever_cartel_quests
+import forever_diplomat
 import observed_quest_rewards
 import reviewed_focus_items
 import reviewed_interactions
@@ -83,6 +84,12 @@ from forever_item_actions import apply_item_action
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+# Each unique Egg-O-Matic result can be redeemed again when that exact item is carried.
+# Forever quest packets (70938–71139) list both capital slots. For #2749 the 70959 and 71139
+# Horde hand-in receipts pay Thunder Bluff. The opposing capital is locked by client_faction.
+# https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf/1.60.1.71139
+APPRAISED_EGGS = {2747: 8643, 2748: 8644, 2749: 8645, 2750: 8646}
+
 DEFAULT_SOURCE = Path(os.environ.get("FG_DATA_DIR", ROOT.parent / "factoruide" / "data"))
 DEFAULT_OUT = ROOT / "public" / "data" / "forever"
 
@@ -1459,6 +1466,7 @@ def main() -> None:
     corrections = {entry["quest"]: entry["reward"] for entry in rep_catalog.get("source_corrections", [])}
     riverglades_rewards = forever_riverglades_rewards.reviewed_rewards()
     cartel_quest_rewards = forever_cartel_quests.load()
+    diplomat_quests = forever_diplomat.load()
     cartel_members = forever_cartel_quests.family(faction_rows)
     with (HERE / "forever-loot-quest-levels.csv").open(encoding="utf-8", newline="") as source:
         packet_levels = {(int(row["quest"]), int(row["minimum"])): int(row["level"]) for row in csv.DictReader(source)}
@@ -1739,6 +1747,22 @@ def main() -> None:
         forever_riverglades_rewards.merge_rewards(rep_rewards, qid, riverglades_rewards)
         observed_quest_rewards.apply(qid, rep_rewards)
         forever_cartel_quests.apply(qid, rep_rewards, cartel_quest_rewards, cartel_members)
+        forever_diplomat.apply(qid, rep_rewards, diplomat_quests)
+        if qid in APPRAISED_EGGS:
+            for reward in rep_rewards:
+                reward["races"] = faction_races[reward["faction"]]
+            if qid == 2749:
+                # 70959 and 71139 both pay +10 Thunder Bluff and +2 or +3 to each
+                # of these four recipients. A unique egg buys one roll, so credit
+                # the guaranteed whole points of the client's 25% share.
+                town = next(r for r in faction_rows if r["ID"] == 81)
+                for recipient in (67, 68, 76, 530):
+                    row = next(r for r in faction_rows if r["ID"] == recipient)
+                    cap = 5 if recipient == 67 else 7
+                    if (town["ParentFactionMod_1"], row["ParentFactionMod_0"], row["ParentFactionCap_0"]) != (0.25, 1.0, cap):
+                        raise ValueError(f"Review Ordinary Egg spillover for faction {recipient}")
+                    rep_rewards.append({"faction": recipient, "amount": 2, "races": faction_races[81],
+                                        **({"standingBelow": 21000} if recipient == 67 else {})})
         link = links.get(qid, {})
         cls_reqs = class_req_quests.get(qid, [])
         q = {
@@ -2285,7 +2309,7 @@ def main() -> None:
     }
     # These outdoor recipients also accept additional complete sets. Keep the
     # ordinary quest route for acquiring the first set, including ZG's raid.
-    carried_turnins = {*reviewed_instance_objectives.LIBRARY_BOOKS, 8195, 8238, 8239, 8466, 8467, 8469, 7736, 7737, 8241, 8242}
+    carried_turnins = {*APPRAISED_EGGS, *reviewed_instance_objectives.LIBRARY_BOOKS, 8195, 8238, 8239, 8466, 8467, 8469, 7736, 7737, 8241, 8242}
     by_id = {record["id"]: record for record in repeatables}
     repeatable_flags = {r["id"] for r in quest_rows if int(r["special_flags"] or 0) & 1}
     for qid in sorted(set(other_givers) | carried_turnins):
@@ -2294,6 +2318,8 @@ def main() -> None:
             continue
         inputs = [{"id": o["target"], "name": o["name"], "amount": o["amount"]}
                   for o in quest["objectives"] if o["type"] == "item"]
+        if qid in APPRAISED_EGGS and [(i["id"], i["amount"]) for i in inputs] != [(APPRAISED_EGGS[qid], 1)]:
+            raise ValueError(f"Review the changed egg exchange for quest {qid}: {inputs}")
         if not inputs or (qid in other_givers and (not reference or
                 {i["id"] for i in inputs} != {i["id"] for i in reference["requiredItems"]})):
             continue
