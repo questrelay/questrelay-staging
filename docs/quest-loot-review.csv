@@ -82,6 +82,9 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 93318,WANTED: Vulgara the Insatiable,objective,Horde,257942,Vulgara's Head,254589,Vulgara the Insatiable,16593,Zephras Isle,42.66,52.8,1,,
 93465,Notes on Draenethyst,objective,Alliance,258774,Gimashi's Findings,255003,Gimashi,405,Desolace,80.8,76.6,,,
 93465,Notes on Draenethyst,objective,Horde,258774,Gimashi's Findings,255003,Gimashi,405,Desolace,80.8,76.6,,,
+93788,Borrowed Blades,objective,Horde,263972,Woodworker's Axe,256434,Turner's Mill Lumberjack,16591,Riverglades,37.41,60.37,,,
+93788,Borrowed Blades,objective,Horde,263972,Woodworker's Axe,256434,Turner's Mill Lumberjack,16591,Riverglades,37.63,66.69,,,
+93788,Borrowed Blades,objective,Horde,263972,Woodworker's Axe,256434,Turner's Mill Lumberjack,16591,Riverglades,41.9,64.93,,,
 93788,Borrowed Blades,objective,Horde,263972,Woodworker's Axe,256434,Turner's Mill Lumberjack,16591,Riverglades,42.7,57.91,1,,
 94003,The Skybreaker Bulwark,objective,Alliance,263993,Skybreaker Bulwark,257196,Zaal Stormshield,16593,Zephras Isle,56.63,50.37,1,,
 94003,The Skybreaker Bulwark,objective,Horde,263993,Skybreaker Bulwark,257196,Zaal Stormshield,16593,Zephras Isle,56.63,50.37,1,,
@@ -113,6 +116,7 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 95562,Cut Off the Heads,objective,Alliance,265750,Chogg's Head,256899,Chogg'Zac,16591,Riverglades,45.8,51.4,,,
 95562,Cut Off the Heads,objective,Alliance,265751,Zac's Head,256899,Chogg'Zac,16591,Riverglades,45.8,51.4,,,
 95913,Fit for a Princess,objective,Alliance,271432,Coyote Pelt,259267,Plains Coyote,16591,Riverglades,52.4,80.4,1,,
+95913,Fit for a Princess,objective,Alliance,271432,Coyote Pelt,259267,Plains Coyote,16591,Riverglades,54.56,89.26,,,
 95935,Hail the Dragonslayer,pickup,Alliance,271612,Head of Scaldaron,263141,Scaldaron,16591,Riverglades,30.4,72.2,1,0.2892,
 95935,Hail the Dragonslayer,objective,Alliance,271612,Head of Scaldaron,263141,Scaldaron,16591,Riverglades,30.7,72.4,1,0.2892,
 95935,Hail the Dragonslayer,pickup,Alliance,271612,Head of Scaldaron,263141,Scaldaron,16591,Riverglades,30.7,72.4,1,0.2892,
@@ -129,6 +133,7 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 98042,It's All Fun and Games Until...,objective,Alliance,279279,Peerless Eye,2338,Twilight Disciple,148,Darkshore,38.24,86.33,,,390
 98042,It's All Fun and Games Until...,objective,Alliance,279279,Peerless Eye,2339,Twilight Thug,148,Darkshore,39.05,86.19,,,390
 98298,Arugal's Folly,objective,Horde,280375,Worgen Bits,1924,Moonrage Bloodhowler,130,Silverpine Forest,51.74,78.86,1,,413
+98298,Arugal's Folly,objective,Horde,280375,Worgen Bits,1924,Moonrage Bloodhowler,130,Silverpine Forest,58.83,41.86,,,413
 98326,Frosthowl,objective,Alliance,280426,Sack of Fish,271587,Frosthowl,1,Dun Morogh,39.42,48.77,,,
 98392,Darkness in the Glade,objective,Alliance,280831,Hatescreech's Amulet,272034,Hatescreech,141,Teldrassil,35.05,39.29,1,,
 98392,Darkness in the Glade,objective,Alliance,280832,Windmistress Gaedress' Amulet,272044,Windmistress Gaedress,141,Teldrassil,33.18,36.13,1,,

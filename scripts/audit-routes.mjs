@@ -131,6 +131,13 @@ try {
       ids.add(card.id);
       const addonStep = exported[i];
       if (card.id !== addonStep.id || card.kind !== addonStep.kind || card.questId !== addonStep.questId) report("export changed the step identity");
+      if (addonStep.zone !== card.zone || addonStep.npcId !== (card.npcId || undefined) ||
+          addonStep.sourceItem !== (card.sourceItem || undefined)) report("addon export changed the map, NPC or quest item");
+      for (const axis of ["x", "y"]) {
+        const value = card[axis];
+        const expected = Number.isFinite(value) && value >= 0 && value <= 100 ? value : undefined;
+        if (addonStep[axis] !== expected) report(`addon export changed the waypoint's ${axis} coordinate`);
+      }
       if (card.kind === "transport" && card.arrival) {
         const landing = addonStep.arrival;
         const mapID = world.zoneById.get(card.arrival.zone)?.map?.id;

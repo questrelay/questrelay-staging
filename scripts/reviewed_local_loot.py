@@ -3,16 +3,24 @@
 from object_loot import material_locations
 
 
-# Four separated reaches with quest-tagged Jumbo Crawfish corpse windows. The
-# recorder has twelve positions, four shell drops and eleven reported deaths;
-# it does not attach an individual roll to a position or count simultaneous mobs.
-# https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71139/loot.json
-JUMBO_CRAWFISH = 258588
-CRAWFISH_REACHES = [(53.76, 81.36), (42.13, 65.96), (43.75, 60.32), (43.29, 53.62)]
+# Each listed build records a solo drop for the specified quest, with all
+# corpse windows for that NPC's quest bucket attributed to that quest. Every
+# selected UI position matches its recorded world position within one yard.
+# Other loot from that NPC cannot inherit an item-specific condition here.
+# (item, NPC): (zone, representative witnessed corpse positions)
+CORPSE_WAYPOINTS = {
+    (266157, 258588): (16591, [(53.76, 81.36), (42.13, 65.96), (43.75, 60.32), (43.29, 53.62)]),  # 94842, 71139
+    (280375, 1924): (130, [(58.83, 41.86)]),                 # 98298, 70862
+    (274047, 4654): (405, [(36.54, 61.23)]),                # 79361, 70888
+    (263972, 256434): (16591, [(37.63, 66.69), (41.9, 64.93), (37.41, 60.37)]),  # 93788, 70938
+    (252670, 251245): (16593, [(40.14, 45.81)]),             # 92515, 70959
+    (271432, 259267): (16591, [(54.56, 89.26)]),             # 95913, 71139
+}
 
 
-def crawfish_locations():
-    return [{"zone": 16591, "area": 16591, "x": x, "y": y} for x, y in CRAWFISH_REACHES]
+def corpse_locations(record):
+    zone, points = record
+    return [{"zone": zone, "area": zone, "x": x, "y": y} for x, y in points]
 
 
 # Regional gathering templates have distinct loot tables despite sharing names
@@ -46,8 +54,9 @@ def false_alias(row):
 
 
 def loot_locations(item, source, locations):
-    if item == 266157 and source["type"] == "npc" and source["id"] == JUMBO_CRAWFISH:
-        return [*locations, *crawfish_locations()]
+    record = CORPSE_WAYPOINTS.get((item, source["id"]))
+    if record and source["type"] == "npc":
+        return [*locations, *corpse_locations(record)]
     if source["type"] == "object" and source["id"] == 176344 and item in NOTE_SPAWNS:
         _, x, y, z = NOTE_SPAWNS[item]
         return [{"zone": 400, "area": 400, "x": x, "y": y, "z": z, "count": 1}]

@@ -2478,9 +2478,10 @@ def main() -> None:
             loot_alternatives[nid].append({k: v for k, v in alt.items() if k != "lootSpawns"})
 
     # Witnessed corpse positions are alternatives, never input spawn slots.
-    crawfish = npc_out.get(str(reviewed_local_loot.JUMBO_CRAWFISH))
-    if crawfish:
-        crawfish["locations"] = [*crawfish["locations"], *reviewed_local_loot.crawfish_locations()]
+    for (_, npc_id), record in reviewed_local_loot.CORPSE_WAYPOINTS.items():
+        npc = npc_out.get(str(npc_id))
+        if npc:
+            npc["locations"] = [*npc["locations"], *reviewed_local_loot.corpse_locations(record)]
 
     # Reference spawn mixtures are local to corroborated Forever waypoints.
     # Keep ordinary imported timers separate from this Classic camp estimate.

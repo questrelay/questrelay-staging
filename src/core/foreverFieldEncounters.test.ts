@@ -1,6 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { decodeGuide, encodeGuide } from "./addon";
+import { eligibleItemLocations } from "./combat";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
@@ -73,4 +74,31 @@ it.each([[53.76, 81.36], [42.13, 65.96]])("farms Jumbo Crawfish near the player'
   expect(location).toBeDefined();
   expect(location?.lootSpawns).toBeUndefined();
   expect(location?.count).toBeUndefined();
+});
+
+it.each([
+  [98298, 5, 280375, 1924, 130, 58.83, 41.86],
+  [79361, 2, 274047, 4654, 405, 36.54, 61.23],
+  [93788, 2, 263972, 256434, 16591, 37.63, 66.69],
+  [92515, 95, 252670, 251245, 16593, 40.14, 45.81],
+  [92515, 96, 252670, 251245, 16593, 40.14, 45.81],
+  [95913, 3, 271432, 259267, 16591, 54.56, 89.26],
+] as const)("considers the witnessed stop and exports a usable farm for quest %i and race %i", async (id, race, item, npc, zone, x, y) => {
+  const quest = world.questById.get(id)!;
+  const objective = quest.objectives.find(o => o.target === item)!;
+  const candidates = eligibleItemLocations(world, objective, quest.level + 5, "group", quest.level, race, []);
+  expect(candidates).toContainEqual(expect.objectContaining({ zone, x, y, sourceId: npc }));
+  const bagItems = Object.fromEntries(quest.objectives.filter(o => o.type === "item" && o.target !== item)
+    .map(o => [o.target!, o.amount]));
+  // One more drop lets a nearby witnessed individual compete fairly with a
+  // larger known camp that can remain preferable for a full stack.
+  bagItems[item] = objective.amount - 1;
+  const steps = await route(id, race, { zone, x, y, bagItems, questLog: [{ questId: id, title: quest.name }] });
+  const collect = steps.find(step => step.kind === "collect")!;
+  // Prideclaw and Maraudine Scout also have measured, well-populated camps.
+  const selected = id === 92515 ? { x: 44.17, y: 39.57 } : id === 79361 ? { x: 33.73, y: 55.75 } : { x, y };
+  expect(collect).toMatchObject({ zone, ...selected });
+  expect(collect.title).toContain(world.items[item].name);
+  expect(collect.detail).toContain(world.npcs[npc].name);
+  expect(world.npcs[npc].locations.find(p => p.x === x && p.y === y)).toEqual({ zone, area: zone, x, y });
 });
