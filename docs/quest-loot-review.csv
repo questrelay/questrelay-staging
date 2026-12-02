@@ -91,6 +91,7 @@ quest_id,quest,role,faction,item_id,item,npc_id,npc,zone_id,zone,x,y,spawn_slots
 94617,Coyote Huntin',objective,Alliance,265738,Sootfur's Pelt,258522,Sootfur,16591,Riverglades,54.5,85.4,,,
 94679,Snargl's Snout,objective,Alliance,265357,Snargl's Snout,255906,Snargl,16591,Riverglades,16.5,72.7,,,
 94680,Twilight Missives,objective,Horde,265745,Twilight Missive,254560,Twilight Shadowmancer,16591,Riverglades,46.26,53.98,1,,
+94842,Unsavory Plant Food,objective,Alliance,266157,Jumbo Crawfish Shell,258588,Jumbo Crawfish,16591,Riverglades,56.38,45.81,1,,
 94858,All That's Left,objective,Alliance,266252,Damaged Locket,259258,Converted Farmer,16591,Riverglades,53.4,45,,,
 94881,Curious Trinkets,objective,Alliance,266425,Twilight Charm,254560,Twilight Shadowmancer,16591,Riverglades,47.3,51.2,,,
 94881,Curious Trinkets,objective,Alliance,266425,Twilight Charm,254560,Twilight Shadowmancer,16591,Riverglades,49.6,46.3,,,

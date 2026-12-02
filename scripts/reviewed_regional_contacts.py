@@ -48,6 +48,9 @@ def apply(quest, start_entries, end_entries, choose_entity):
         contacts = [npc for npc in TRAINERS[qid] if ("npc", npc) in start_entries]
         if len(contacts) >= 2:
             quest["alternateOfferNpcs"] = contacts
+    if qid == 6126 and {("npc", 3033), ("npc", 262560)} <= set(start_entries):
+        # Turak in Thunder Bluff and Hana at Red Rocks both offer Lessons Anew.
+        quest["alternateOfferNpcs"] = [3033, 262560]
     if (qid == 79358 and ("npc", 259023) in end_entries and
             "for Veyric Thunderhame in Arathi Highlands" in (quest["objectivesText"] or "")):
         quest["end"] = choose_entity([("npc", 259023)], 45)

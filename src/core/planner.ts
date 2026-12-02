@@ -2247,6 +2247,12 @@ function itemSourceHint(dataset: Dataset, point: Location | null): string | unde
   }
 }
 
+function usesEstimatedDropRate(point: Location, amount: number): boolean {
+  return amount > 1 && (point.source === "npc" || point.source === "pickpocket") && !(point.chance && point.chance > 0);
+}
+
+const estimatedDropNote = "Farm time uses an estimated drop rate.";
+
 /** Apply the XP curve as a long farm levels the character and its mobs turn grey. */
 function farmXp(state: PlannerState, mobLevel: number, kills: number): number {
   let level = state.level;
@@ -3039,7 +3045,7 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
       title: action,
       detail: [purchase?.name ?? itemSourceHint(state.dataset, location),
         !purchase && tool && objective.farmTool?.equip ? `Wear ${state.dataset.items[tool].name} while looting.` : undefined,
-        quest.name].filter(Boolean).join(" · "),
+        quest.name, !purchase && usesEstimatedDropRate(location, quantity) ? estimatedDropNote : undefined].filter(Boolean).join(" · "),
       zone: location.zone, x: location.x, y: location.y, questId: quest.id, questName: quest.name,
       shoppingItem: { id: item.id, quantity, bagTarget }, xp: xp || undefined,
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
@@ -4753,6 +4759,8 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     }
     if (mergedItems.size) detailParts.push(`${mergedTitle} while here`);
     if (otherParts.length) detailParts.push(otherParts.join(", "));
+    if ([...separateItems.values()].some(i => usesEstimatedDropRate(i.item.location, i.amount)) ||
+      [...mergedItems.values()].some(i => usesEstimatedDropRate(i.source, i.amount))) detailParts.push(estimatedDropNote);
     let minCombatLevel = 0;
     for (const { quest, objective, location } of stop.objectives) {
       if (isKillObjective(objective) && !killTargets.has(objective.target!)) continue;
@@ -5035,7 +5043,9 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
         : [objective.picksUpReusableTool && !objective.instruction && location.sourceId && state.dataset.npcs[location.sourceId]
           ? `Speak with ${state.dataset.npcs[location.sourceId].name}`
           : kind === "collect" && !objective.itemAction ? itemSourceHint(state.dataset, location) : null,
-          objective.instruction, `Quest: ${quest.name}`].filter(Boolean).join(" · "),
+          objective.instruction, `Quest: ${quest.name}`,
+          kind === "collect" && !objective.itemAction && usesEstimatedDropRate(location, objective.amount) ? estimatedDropNote : undefined
+        ].filter(Boolean).join(" · "),
       zone: safeZone(state.dataset, location.zone, quest.zone),
       ...(objective.followNpc ? {} : { x: location.x, y: location.y }),
       ...(location.walkOnly ? { walkOnly: true } : {}),

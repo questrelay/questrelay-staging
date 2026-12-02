@@ -63,11 +63,19 @@ it("uses a trained rogue's tools on Cozzle's Footlocker", async () => {
 
 it("hands in the eight collected dragon eggs without requiring another visit to the Rookery", async () => {
   const carried = { questLog: [{ questId: 4735, title: "Egg Collection" }], bagItems: { 12241: 8, 12287: 1 } };
+  expect(world.items[12241]).toMatchObject({ name: "Collected Dragon Egg", itemLevel: 1, requiredLevel: 0, auctionRestricted: true, sources: [] });
   const steps = await route(4735, 1, 59, carried);
   expect(steps.some(s => s.questId === 4735 && s.kind === "turnin")).toBe(true);
   expect(steps.some(s => s.kind === "dungeon")).toBe(false);
   const noDevice = await route(4735, 1, 59, { ...carried, bagItems: { 12241: 8 } });
   expect(noDevice.some(s => s.questId === 4735 && s.kind === "turnin")).toBe(false);
+});
+
+it("maps Flintfire's Shipment to its recorded crate in Dun Morogh", () => {
+  const sources = world.items[280413].sources.filter(s => s.type === "object");
+  expect(sources.map(s => s.id)).toEqual([672508]);
+  expect(sources[0].locations).toContainEqual(expect.objectContaining({ zone: 1, x: 42.3, y: 47.5 }));
+  expect(world.objects[672508].name).toBe("Flintfire's Shipment");
 });
 
 it("requires the issued tools at both factions' termite mounds and excludes the imported undead sightings", () => {

@@ -42,6 +42,8 @@ import reviewed_events
 import reviewed_contact_approaches
 import passenger_transit
 import reviewed_regional_contacts
+import forever_regional_windows
+import forever_riverglades_rewards
 import reviewed_focus_items
 import reviewed_interactions
 import reviewed_instance_objectives
@@ -476,7 +478,7 @@ def farm_spawn_points(con: sqlite3.Connection, map_zone: Callable[[int | None], 
 
 def make_ref(kind: str, entity_id: int, names: dict, spawns: dict, prefer_zone: int | None = None) -> dict:
     key = (kind, entity_id)
-    locations = spawns.get(key, [])
+    locations = forever_regional_windows.contact_locations(kind, entity_id, spawns.get(key, []))
     if key in reviewed_regional_contacts.CONTACT_ZONES:
         locations = [p for p in locations if p["zone"] == reviewed_regional_contacts.CONTACT_ZONES[key]]
     chosen = loc(locations, prefer_zone)
@@ -1032,6 +1034,7 @@ def main() -> None:
     for qid, role, kind, eid in contact_evidence["contacts"]:
         if qid in quest_ids and not relations[qid][role]:
             relations[qid][role].append((kind, eid))
+    forever_regional_windows.apply_relations(relations, links)
     # Forever accepts all volumes at the two librarians. Some late volumes
     # still list the Season of Discovery mage trainers in the upstream tables.
     for qid in books & quest_ids:
@@ -1049,6 +1052,10 @@ def main() -> None:
     ):
         if r["quest_id"] in quest_ids:
             objectives[r["quest_id"]].append(dict(r))
+    # The item-starting log is also the sole client objective. The raw
+    # requirement only names the log and has no structured item relation.
+    objectives[94885] = [{"quest_id": 94885, "idx": 1, "type": "item", "target_id": 266427,
+                          "amount": 1, "text": None, "extra": None}]
 
     triggers = {
         r["ID"]: (float(r["Pos_0"]), float(r["Pos_1"]), r["ContinentID"])
@@ -1370,10 +1377,12 @@ def main() -> None:
     forever_rep = reputation_dir / "forever.json"
     rep_catalog = json.loads(forever_rep.read_text(encoding="utf-8")) if forever_rep.is_file() else {}
     corrections = {entry["quest"]: entry["reward"] for entry in rep_catalog.get("source_corrections", [])}
+    riverglades_rewards = forever_riverglades_rewards.reviewed_rewards()
     zone_levels: dict[int, list[int]] = defaultdict(list)
     zone_quest_count: Counter[int] = Counter()
 
     for r in quest_rows:
+        r = forever_regional_windows.packet_fields(r, questxp)
         qid = int(r["id"])
         if qid == 95986:
             # Watcher Cornelius offers and receives the Alliance hunt. The old
@@ -1382,7 +1391,7 @@ def main() -> None:
             # matches the two preceding quests offered to the same character.
             # https://efficient.games/wowf/quests/id95986
             r = {**r, "zone_or_sort": 16591, "min_level": 36, "races_mask": 4294967373, "xp": 3300,
-                 "source_item_id": 271779, "reputation_reward": "[[2826,150]]"}
+                 "source_item_id": 271779}
             relations[qid]["start"] = relations[qid]["end"] = [("npc", 259352)]
         if r["name"] is None or not str(r["name"]).strip():
             continue
@@ -1629,6 +1638,7 @@ def main() -> None:
             except (TypeError, ValueError, json.JSONDecodeError):
                 pass
 
+        forever_riverglades_rewards.merge_rewards(rep_rewards, qid, riverglades_rewards)
         link = links.get(qid, {})
         cls_reqs = class_req_quests.get(qid, [])
         q = {
@@ -1737,6 +1747,7 @@ def main() -> None:
         reviewed_faction_contacts.apply(q)
         reviewed_quest_starters.apply(q, choose_entity, instance_entrances)
         forever_client_starters.apply(q, r["source_item_id"], start_refs, item_names)
+        forever_regional_windows.apply_quest(q)
         reviewed_contact_approaches.apply_quest(q)
         passenger_transit.apply_tram_quest(q, tram)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
@@ -2499,6 +2510,10 @@ def main() -> None:
         exported_sources = []
         for source in sources:
             kind, source_id = source["type"], source["id"]
+            if kind == "object" and not spawns.get(("object", source_id)):
+                template = objects.get(source_id)
+                if template is None or (template.get("name") or "").casefold().startswith("test "):
+                    continue
             # A container item and a world object can share the same numeric ID.
             spawn_type = {"vendor": "npc", "fishing": "object", "pickpocket": "npc"}.get(kind, kind)
             entry = {**source, "locations": fishing_points(source, spawns.get((spawn_type, source_id), []))}

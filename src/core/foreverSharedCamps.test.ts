@@ -2,6 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
 import { eligibleItemLocations } from "./combat";
+import { decodeGuide, encodeGuide } from "./addon";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { sharedFarmDelay } from "./lootTiming";
 import { planRoute } from "./planner";
@@ -11,6 +12,36 @@ let world: Dataset;
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
+});
+
+it("explains estimated drop rates for repeated outdoor drops in the guide detail", async () => {
+  const id = 86576;
+  const q = world.questById.get(id)!;
+  const data = { ...world, quests: [q], questById: new Map([[id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const first = q.objectives[0].locations[0];
+  const character = { ...emptyCharacter(2, 1, 31), zone: first.zone, x: first.x, y: first.y,
+    questLog: [{ questId: id, title: q.name }] };
+  for (const carried of [0, 14, 15]) {
+    const route = await planRoute(data, { character: { ...character, bagItems: { 277936: carried } }, preferences: defaultPreferences(32) });
+    const step = decodeGuide(encodeGuide(route)).steps.find(s => s.kind === "collect");
+    if (carried === 15) expect(step).toBeUndefined();
+    else {
+      expect(step?.detail).toContain("Loot from Bloodfury");
+      expect(step?.title).not.toContain("rate");
+      expect(step?.detail?.includes("estimated drop rate")).toBe(carried === 0);
+    }
+  }
+});
+
+it("keeps the measured Singing Blue Crystal camp's instructions free of an assumed rate", async () => {
+  const q = world.questById.get(600)!;
+  const data = { ...world, quests: [q], questById: new Map([[q.id, q]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(6, 1, 49), zone: 33, x: 36.4, y: 56.2,
+    questLog: [{ questId: q.id, title: q.name }] };
+  const route = await planRoute(data, { character, preferences: defaultPreferences(50) });
+  const farm = decodeGuide(encodeGuide(route)).steps.find(s => s.kind === "collect");
+  expect(farm?.detail).toContain("Venture Co. Strip Miner");
+  expect(farm?.detail).not.toContain("estimated drop rate");
 });
 
 it("counts the ordinary Skullsplitter camp once when three species reuse its slots", () => {

@@ -18,6 +18,7 @@ npc_id,npc,item_id,item,reviewed_quests,observed_quest_or_ordinary,builds_with_d
 256899,Chogg'Zac,265751,Zac's Head,95427|95562,95427,2,2,2,2,2,0,0
 257001,Old Rot-Chum,268341,Rot-Covered Harpoon,95120,95120,2,2,2,2,2,0,0
 258522,Sootfur,265738,Sootfur's Pelt,94617,94617,1,1,1,1,1,0,0
+258588,Jumbo Crawfish,266157,Jumbo Crawfish Shell,94842,94842,1,4,4,12,11,0,0
 259267,Plains Coyote,271432,Coyote Pelt,95913,95913,1,4,4,7,8,0,0
 260429,Venture Co. Agent,268810,Ruzzgot's Shipment,95326,95326,1,1,1,1,1,0,0
 263307,Glade Viper,271776,Glade Viper Venom,96108,96108,1,8,8,14,15,6,0

@@ -189,6 +189,12 @@ export function applyCommonQuestOverrides(dataset: Dataset): Dataset {
       (quest.id === 95786 && quest.requiredParcel === 270340);
     const override = reviewedContacts ? undefined : QUEST_OVERRIDES[quest.id];
     let next = override?.common ? { ...quest, ...override.common } : quest;
+    // A recorded quest window identifies where a player actually spoke to
+    // the actor. Older contact overrides may point at a nearby generic spawn.
+    if (override?.common?.start && quest.start?.locations.some(p => p.source === "quest-window"))
+      next = { ...next, start: quest.start };
+    if (override?.common?.end && quest.end?.locations.some(p => p.source === "quest-window"))
+      next = { ...next, end: quest.end };
     // The old Ashenvale and Duskwood contacts put a patrol or mission
     // commander in the giver slot. The client links the token or mission item.
     if ((quest.id === 79090 || quest.id === 79098 || (quest.id >= 81730 && quest.id <= 81747)) && quest.start?.type === "item")

@@ -14,7 +14,7 @@ for item, row in CLIENT_ITEMS.items():
 NAMES = {
     6766: "Flayed Demon Skin (old2)", 17115: "Squirrel Token", 17116: "Squirrel Token",
     20946: "Tactical Task Briefing III", 21246: "Combat Task Briefing I", 21247: "Combat Task Briefing II",
-    212748: "Tattered Note", 272319: "Tattered Note",
+    212748: "Tattered Note", 272319: "Tattered Note", 266427: "Field Marshal's Log",
 }
 for offset, roman in enumerate("I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII".split()):
     for item in BY_QUEST[81730 + offset]:

@@ -273,6 +273,7 @@
     "object/642517": [16591, 61.7, 83.4]
   },
   "entities": {
+    "item/12241": {"name": "Collected Dragon Egg", "itemLevel": 1, "requiredLevel": 0, "auctionRestricted": true},
     "item/209693": {"name": "Perfect Blackfathom Pearl", "auctionRestricted": true},
     "item/209748": {"name": "Althalaxx Orb", "auctionRestricted": true},
     "item/209800": {"name": "Orb Fragments", "auctionRestricted": true},

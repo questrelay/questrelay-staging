@@ -16,7 +16,7 @@ beforeAll(async () => {
 
 it.each([1, 2])("retains every confirmed client item start after race %i contact overrides", race => {
   const catalog = applyPlanningOverrides(world, emptyCharacter(race, 1, 40));
-  expect(Object.keys(starterRows)).toHaveLength(280);
+  expect(Object.keys(starterRows)).toHaveLength(281);
   for (const [item, row] of Object.entries(starterRows)) {
     const quest = catalog.questById.get(Number(row[0]))!;
     expect([quest.sourceItem, ...quest.alternateStarterItems ?? []], quest.id + ": " + quest.name).toContain(Number(item));
