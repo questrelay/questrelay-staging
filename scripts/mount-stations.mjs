@@ -1,4 +1,4 @@
-// Add certified, directed taxi-station approaches to the geometric mask produced
+// Add certified, directed quest and taxi-station legs to the geometric mask produced
 // by mount-terrain.py. Reuse the planner's actual path and floor selection.
 // node scripts/mount-stations.mjs path/to/mask.bin public/data/forever
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ try {
   const mask = new GroundMountTerrain(buffer(base));
   // Offline sampling follows the same directed gate route and floor choices
   // that a generated guide draws. No candidate paths are expanded in workers.
-  class StationSampler extends TerrainRouter {
+  class MountSampler extends TerrainRouter {
     locate(point) {
       return this.ends(point, point)?.a;
     }
@@ -62,7 +62,7 @@ try {
       return Math.min(65535, Math.floor((longest * CELL_YARDS) / 10));
     }
   }
-  const terrain = new StationSampler(
+  const terrain = new MountSampler(
     buffer(graph),
     new Map((await readJSON("zones")).map((z) => [z.id, z])),
     mask,
@@ -80,8 +80,9 @@ try {
     }
     for (const child of Object.values(values)) gather(child);
   }
+  const quests = await readJSON("quests");
+  gather(quests);
   for (const file of [
-    "quests",
     "npcs",
     "objects",
     "items",
@@ -92,23 +93,52 @@ try {
     "flight",
   ])
     gather(await readJSON(file));
+  // A pair of directed certificates is keyed by the two exact sampled floors.
+  // Keep pairs that fail the proof in this map during construction as well,
+  // so shared quest contacts and common objectives never repeat the search.
+  const groups = new Map();
+  function consider(a, b) {
+    if (!a || !b || a.tile.map !== b.tile.map) return;
+    const first = floorKey(a), second = floorKey(b);
+    if (first === second) return;
+    const [start, end, startId, endId] = first < second ? [a, b, first, second] : [b, a, second, first];
+    let entries = groups.get(startId);
+    if (!entries) groups.set(startId, (entries = new Map()));
+    if (entries.has(endId)) return;
+    entries.set(endId, [terrain.eligibleYards(start, end), terrain.eligibleYards(end, start)]);
+  }
+  const stations = new Set();
+  for (const station of (await readJSON("flight")).points) {
+    const floor = terrain.locate(station);
+    if (!floor || stations.has(floorKey(floor))) continue;
+    stations.add(floorKey(floor));
+    for (const p of points.get(station.zone)?.values() ?? []) consider(floor, terrain.locate(p));
+  }
+
+  // These are actual transitions within a quest. Alternative sources serving
+  // the same objective are choices, rather than successive destinations.
+  const located = (p) => p?.zone && Number.isFinite(p.x) && Number.isFinite(p.y);
+  const contact = (p) => p ? [p, ...(p.locations ?? [])] : [];
+  const floors = (choices) => choices.filter(located).map((p) => terrain.locate(p)).filter(Boolean);
+  const byId = new Map(quests.map((q) => [q.id, q]));
+  for (const quest of quests) {
+    const pickup = floors(contact(quest.start));
+    const stops = [pickup, ...quest.objectives.map((o) => floors(o.locations ?? [])), floors(contact(quest.end))];
+    for (const previous of [...quest.preAll, ...quest.preAny]) {
+      for (const turnin of floors(contact(byId.get(previous)?.end))) {
+        for (const next of pickup) consider(turnin, next);
+      }
+    }
+    for (let i = 0; i < stops.length; i++) {
+      for (let j = i + 1; j < stops.length; j++) {
+        for (const from of stops[i]) for (const to of stops[j]) consider(from, to);
+      }
+    }
+  }
+
   const sections = [];
   let directed = 0;
-  const seen = new Set();
-  for (const station of (await readJSON("flight")).points) {
-    const stationFloor = terrain.locate(station);
-    if (!stationFloor) continue;
-    const id = floorKey(stationFloor);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const entries = new Map();
-    for (const p of points.get(station.zone)?.values() ?? []) {
-      const end = terrain.locate(p);
-      if (!end || entries.has(floorKey(end))) continue;
-      const out = terrain.eligibleYards(stationFloor, end),
-        back = terrain.eligibleYards(end, stationFloor);
-      entries.set(floorKey(end), [out, back]);
-    }
+  for (const [id, entries] of groups) {
     const useful = [...entries].filter(([, v]) => Math.max(...v) > 63).sort((a, b) => a[0] - b[0]);
     if (!useful.length) continue;
     const block = Buffer.alloc(6 + 8 * useful.length);
@@ -136,7 +166,7 @@ try {
   );
   const output = Buffer.concat([Buffer.from("QRM4"), packed]);
   await writeFile(resolve(directory, "ground-mounts.bin"), output);
-  console.log(`${sections.length} stations, ${directed} directions, ${output.length} total packed bytes`);
+  console.log(`${sections.length} floor groups, ${directed} directions, ${output.length} total packed bytes`);
 } finally {
   await server.close();
 }

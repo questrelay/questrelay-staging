@@ -99,7 +99,32 @@ STEPS = {
     (97196, 1): (722, "Recover the Coldbringer's Eye inside Razorfen Downs."),
 }
 
+# Forever quest-query packets give these Blackrock Spire / Dire Maul quests
+# twice the unmultiplied difficulty-table reward present in the merged DB.
+# 5103: 70938, 70959, 71037, 71091, 71139. The three librams: 71037, 71091, 71139.
+PACKET_REWARD_DIFFICULTY = {5103: 5, 7483: 2, 7484: 2, 7485: 2}
+
+
+def packet_reward(quest_id, level, xp, observed, table):
+    difficulty = PACKET_REWARD_DIFFICULTY.get(quest_id)
+    if difficulty is not None and level == 60 and not observed and table and xp == table[difficulty]:
+        return int(table[difficulty] * 2)
+    return xp
+
+
+# These repeatable rewards use a unique book and three other physical
+# materials. Preserve the ordinary first run and add a stocked library visit
+# only after a recorded prior hand-in.
+LIBRARY_BOOKS = {7483: 18332, 7484: 18333, 7485: 18334}
+LIBRARY_DIRECTIONS = ("Meet Lorekeeper Lydros in the Athenaeum. The library is accessible from Dire Maul North or West. "
+                      "Bring the Crescent Key or a party member who can unlock the doors.")
+
+
 def apply(quest):
+    if quest["id"] in LIBRARY_BOOKS:
+        for contact in (quest.get("start"), quest.get("end")):
+            if contact and contact["id"] == 14368:
+                contact["instruction"] = LIBRARY_DIRECTIONS
     # Independent, unconditional object 176089 is beside the quest giver on map
     # 229. Quest 5103 can still be turned in without it; 5124 consumes it.
     if quest["id"] == 5103 and (quest.get("start") or {}).get("id") == 176090:

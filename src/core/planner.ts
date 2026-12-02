@@ -2050,6 +2050,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
   addStep(state, {
     kind: "travel",
     title: estimate.zoneChanged ? `Travel to ${destination}` : title ?? `Travel to ${destination}`,
+    ...(estimate.usesGroundMount && { rideApproach: true }),
     detail: estimate.zoneChanged
       ? `From ${zoneName(state.dataset, currentZone)} · about ${Math.max(1, Math.round(estimate.minutes))} min`
       : `${Math.max(1, Math.round(estimate.minutes))} min on foot`,
@@ -2473,6 +2474,12 @@ function farmXp(state: PlannerState, mobLevel: number, kills: number): number {
 
 function objectiveDestination(state: PlannerState, objective: QuestObjective, from: Point, quest: Quest): ObjectiveDestination {
   const questLevel = quest.level;
+  if (objective.leadFollower && state.inLog.has(quest.id) &&
+      (!located(state.character) || from.zone !== state.character.zone || !objective.locations.some(p => p.zone === from.zone))) {
+    // A live companion cannot be resumed from another map. The hand-in after
+    // the follower reaches its destination can still be in a different zone.
+    return { location: null };
+  }
   if (objective.followNpc) {
     // The escort sets the player's movement. This position only prices the onward trip.
     const start = deliveryLocation(state, quest.start, from);
@@ -2699,6 +2706,16 @@ function deliveryLimit(source: RepeatableQuest): number {
 }
 
 function deliveryDungeon(state: PlannerState, record: RepeatableQuest): Dungeon | undefined {
+  if (record.libraryBook) {
+    // The Gordok Commons are north; the Capital Gardens / Athenaeum share the
+    // west approach. A selection of the entire dungeon covers either door.
+    const all = state.index.dungeons.some(d => d.id === 2557);
+    const allowed = all ? state.dataset.dungeons : state.index.dungeons;
+    const entrances = allowed.flatMap(d => [10022, 10023, 10025].includes(d.id) && state.level >= d.levelMin - 1 &&
+      located(d.entrance) && !state.prefs.excludedZones.includes(d.entrance.zone)
+      ? [{ dungeon: d, minutes: journeyMinutes(state, state.position, d.entrance) }] : []);
+    return entrances.sort((a, b) => a.minutes - b.minutes)[0]?.dungeon;
+  }
   const id = record.farm?.dungeonId;
   if (!id) return;
   const wing = state.dataset.dungeonById.get(id);
@@ -2790,6 +2807,16 @@ function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInpu
   if (conflictsWithLog(state, quest)) return false;
   if (state.prefs.excludedZones.includes(quest.zone) || (isClassQuest(quest) && !state.prefs.includeClassQuests)) return false;
   if (isProfessionQuest(quest) && !state.prefs.professions.includes(quest.requiredSkill!)) return false;
+  if (record.libraryBook) {
+    // One book is unique. A previous turn-in remains completed in the profile,
+    // and supplies in mail or the bank cannot fund a return to the library.
+    const last = state.steps.at(-1);
+    const atLibrarian = last?.npcId === record.end?.id && (last?.kind === "turnin" || last?.kind === "reputation");
+    if (!state.character.questsDone.includes(quest.id) || state.bagItems.get(record.libraryBook) !== 1 ||
+        !(atLibrarian || state.bagItems.has(18249) || canPickChestLock(300, state.bagItems, state.character)) ||
+        !deliveryDungeon(state, record)) return false;
+    return record.requiredItems.every(item => (state.bagItems.get(item.id) ?? 0) >= item.amount);
+  }
   if (record.farm) {
     const dungeon = deliveryDungeon(state, record);
     if (!farmEnd(state, record, dungeon)) return false;
@@ -3317,7 +3344,8 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
     const onHand = record.requiredItems.map(item => trial.bagItems.get(item.id) ?? 0);
     if (!trial.ready.has(quest.id) && !supplyReputationDelivery(trial, quest, record, count)) continue;
     if (!reputationQuestAllowed(trial, quest, true, record)) continue;
-    const end = deliveryLocation(trial, record.end)!;
+    const library = record.libraryBook ? deliveryDungeon(trial, record) : undefined;
+    const end = library && located(library.entrance) ? library.entrance : deliveryLocation(trial, record.end)!;
     const before = trial.reputation.get(faction) ?? 0;
     if (!trial.inLog.has(quest.id) && !trial.ready.has(quest.id) && (quest.sourceItem || carriedStarter(trial, quest))) {
       const start = plannedQuestStart(trial, quest);
@@ -3331,7 +3359,9 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
     if (!times) continue;
     Object.assign(state, trial);
 
-    moveTo(state, end, `Travel to ${zoneName(state.dataset, end.zone)}`);
+    const alreadyThere = library && state.steps.at(-1)?.dungeonId === library.id && state.steps.at(-1)?.npcId === record.end?.id;
+    moveTo(state, end, library ? "Travel to the Dire Maul library" : `Travel to ${zoneName(state.dataset, end.zone)}`);
+    if (library && !alreadyThere) state.minutes += DUNGEON_VISIT_MINUTES;
     const materials = record.requiredItems.map((item, index) => {
       const needed = item.amount * times;
       const held = Math.min(needed, onHand[index]);
@@ -3340,7 +3370,8 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
     const earned = (state.reputation.get(faction) ?? 0) - before;
     const notes = [`${name} +${earned.toLocaleString()} rep`, ...materials];
     if (record.schedule === "daily") notes.push("one daily delivery");
-    if (record.schedule === "repeatable") {
+    if (library) notes.unshift(`Inside the Athenaeum, accept and turn in ${record.name} with ${record.end!.name}. Use the Crescent Key or pick the locks.`);
+    if (record.schedule === "repeatable" && !library) {
       notes.push("Estimated repeats. The live reward ceiling is unverified.");
       if (record.maxTurnInsPerReset == null && state.repTurnIns.get(record.id) === deliveryLimit(record)) {
         notes.push(`This guide models up to ${ESTIMATED_DELIVERY_LIMIT} deliveries from this source.`);
@@ -3351,6 +3382,7 @@ function addReputationDelivery(state: PlannerState, faction: number, name: strin
       kind: "reputation", deliveryCount: times, title: `Turn in ${record.name}${times > 1 ? ` ×${times}` : ""}`,
       questId: quest.id, questName: quest.name,
       detail: notes.join(" · "), zone: end.zone, x: end.x, y: end.y,
+      ...(library ? { dungeonId: library.id, reputationTarget: { faction, name, points: before + earned } } : {}),
       ...npcFields(record.end),
     });
     return true;

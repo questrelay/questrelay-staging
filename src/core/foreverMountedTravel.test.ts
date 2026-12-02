@@ -125,3 +125,38 @@ it("disables baked station keys for a different walking graph", async () => {
   expect(terrain.groundMountBonus([18990], 71139)).toBe(0);
   expect(terrain.rideableYards({ zone: 17, x: 42, y: 70 }, { zone: 17, x: 42.2, y: 70.3 })).toBe(0);
 });
+
+it("prices real quest legs across zones, preserving their separate directional paths", () => {
+  const mount = applyPlanningOverrides(data, imported([18990]));
+  const from = { zone: 85, x: 59.45, y: 52.4 };
+  const to = { zone: 130, x: 42.8, y: 40.86 };
+  // The full floor traces for Delivery to Silverpine Forest contain 7 and 9
+  // swim edges respectively. Only each direction's longest dry run qualifies.
+  expect(mount.terrain?.rideableYards?.(from, to)).toBe(345);
+  expect(mount.terrain?.rideableYards?.(to, from)).toBe(396);
+  expect(travelEstimate(mount, from, to).terrainYards).toBe(travelEstimate(data, from, to).terrainYards);
+});
+
+it("uses the overland Blackrock route when returning The Good Stuff with a mount", async () => {
+  const quest = data.questById.get(4286)!;
+  const point = quest.objectives[0].locations.find(p => p.zone === 51 && p.x === 29.36)!;
+  const scope = { ...data, quests: [quest], questById: new Map([[quest.id, quest]]),
+    dungeons: [], repeatables: [], mobReputation: [] };
+  const route = (spells: number[]) => planRoute(scope, {
+    character: { ...imported(spells), race: 1, level: quest.level, zone: point.zone, x: point.x, y: point.y,
+      bagItems: { [quest.objectives[0].target!]: quest.objectives[0].amount },
+      questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }] },
+    preferences: defaultPreferences(quest.level + 1),
+  }, { background: true });
+  const walking = await route([]), riding = await route([458]);
+  expect(walking.steps[0]).toMatchObject({ kind: "fly", title: "Fly to Morgan's Vigil" });
+  expect(riding.steps[0]).toMatchObject({ kind: "travel", zone: 46, rideApproach: true });
+  expect(decodeGuide(encodeGuide(riding)).steps[0].detail).toContain("Ride the outdoor stretch");
+  expect(riding.steps[1]).toMatchObject({ kind: "turnin", questId: 4286, npcId: 9177 });
+  const end = { zone: 46, x: 84.56, y: 68.68 };
+  expect(data.terrain?.rideableYards?.(point, end)).toBe(1138);
+  expect(data.terrain?.rideableYards?.(end, point)).toBe(483);
+  // A nearby unindexed floor has the same longest dry run when traced. Its
+  // winding approach gets no credit without a stored proof for this pair.
+  expect(data.terrain?.rideableYards?.({ zone: 51, x: 29.7, y: 84.1 }, end)).toBe(0);
+});

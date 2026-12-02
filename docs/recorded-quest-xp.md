@@ -1,0 +1,13 @@
+# Recorded Forever quest XP
+
+Twenty-seven base XP amounts used by the route planner agree with two different types of Forever evidence. The server supplied the quest level, reward tier and multiplier in at least two client builds. Players also recorded the payout for the same quest, with at least one receipt on a build that supplied the quest record. The route applies the character's level penalty separately. [Efficient Games dataset definitions](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/DATASETS.md)
+
+The audit found 457 differences between the catalogue and packet calculations after the direct material exchanges had been corrected. Nine belong to separate Libram and breastplate investigations. Of the remaining 448, six have a confirmed zero reward. Three positive rewards have an exact unbonused receipt. For the other 18, every eligible receipt matches the packet base with a 3% increase rounded down. For example, Corruption of Earth and Seed paid 11,900 to a level-48 player and 12,257 to a level-51 player. Across the catalogue, 97 quests have receipts for both payout rates, including Sharptalon's Claw at 2,450 and 2,523 XP. The guide uses the base amount. [Build 70938 receipts](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.70938/turn_ins.json) ﾂｷ [Build 71139 receipts](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71139/turn_ins.json)
+
+The other 421 differences remain open. There were no published receipts for 412. Eight had receipts only outside the usable range, and More Sparklematic Action had no qualifying receipt on a build with its quest record. The comparison excludes characters below the quest minimum, at the level cap, five or more levels above the quest, or recorded with XP disabled. A conflicting eligible payout also prevents a correction. Existing observations flagged by the source database keep priority.
+
+The [review manifest](../scripts/forever-quest-xp.csv) lists the reward tier, table entry, multiplier, previous value, packet builds, and receipts written as `build@playerLevel=paidXP`. To reproduce it, run the following command with the Forever build directories from revision `58ca87ef508e58bdf2b548f69d5609b75dd4bab7` and the extraction database. [Efficient Games](https://efficient.games) supplies the captured data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+```sh
+python scripts/forever_quest_xp.py path/to/eg-link-output-wowf/data/wowf path/to/forever.sqlite
+```

@@ -184,6 +184,8 @@ export interface QuestObjective {
   eventMinutes?: number;
   /** Stay with the escort NPC until the quest log grants credit; there is no fixed map stop. */
   followNpc?: boolean;
+  /** The NPC follows the player to this mapped finish while the quest is active. */
+  leadFollower?: boolean;
   /** Highest verified level of a normal enemy in a required scripted encounter. */
   eventCombatLevel?: number;
   /** Players report group-level difficulty for the scripted encounter. */
@@ -240,8 +242,10 @@ export interface RepeatableQuest {
   preAny?: number[];
   /** Acquisition of at least one input is unverified; a ready log entry proves one delivery. */
   readyOnly?: boolean;
-  /** Extra outdoor deliveries funded by inventory, alongside the normal first quest. */
+  /** Extra deliveries funded by inventory, alongside the normal first quest. */
   carriedAlternative?: boolean;
+  /** Previously handed-in Shen'dralar arcanum, repeatable with one newly carried unique book and its full kit. */
+  libraryBook?: number;
   /** A Classic repeatable with a mapped acquisition loop. Other materials must be on hand. */
   farm?: { item: number; ceiling: number; instruction: string; dungeonId?: number; cooldownSeconds?: number;
     pulls?: (Location & { sourceId: number; respawnSeconds?: number })[] };

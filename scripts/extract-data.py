@@ -66,6 +66,7 @@ import reviewed_paladin
 import reviewed_pickpockets
 import reviewed_escorts
 import forever_direct_exchanges
+import forever_quest_xp
 import forever_chain_gates
 import forever_couriers
 import forever_client_starters
@@ -1434,6 +1435,7 @@ def main() -> None:
     with (HERE / "forever-loot-quest-levels.csv").open(encoding="utf-8", newline="") as source:
         packet_levels = {(int(row["quest"]), int(row["minimum"])): int(row["level"]) for row in csv.DictReader(source)}
     direct_exchanges = forever_direct_exchanges.load()
+    recorded_xp = forever_quest_xp.load()
     zone_levels: dict[int, list[int]] = defaultdict(list)
     zone_quest_count: Counter[int] = Counter()
 
@@ -1509,6 +1511,8 @@ def main() -> None:
         source_item = start["id"] if start and start["type"] == "item" else (
             starter_items[0] if item_only else r["source_item_id"] if not start_refs else None)
         provided = reviewed.QUESTS.get(qid, {}).get("providedItem")
+        if qid in reviewed_escorts.FOLLOWER_TOOLS and r["source_item_id"] == reviewed_escorts.FOLLOWER_TOOLS[qid]:
+            provided = r["source_item_id"]
         if qid in TITAN_RELIC_STARTERS:
             provided = TITAN_RELIC_STARTERS[qid]
         elif qid in TITAN_RELIC_DELIVERIES:
@@ -1557,6 +1561,7 @@ def main() -> None:
             if table:
                 xp = int(table[5] or table[6] or 0)
 
+        xp = reviewed_instance_objectives.packet_reward(qid, qlevel, xp, r["xp_observed"], questxp.get(qlevel))
         race_mask = int(r["races_mask"] or 0)
         if qid == observed_quest_rewards.SKYBORNE_MOUNT_QUEST:
             race_mask = observed_quest_rewards.SKYBORNE_RACES
@@ -1826,6 +1831,7 @@ def main() -> None:
         reviewed_focus_items.apply(q, r)
         reviewed_vendor_offers.apply_quest(q)
         forever_direct_exchanges.apply(q, direct_exchanges)
+        forever_quest_xp.apply(q, r["xp_observed"], questxp, recorded_xp)
         for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
             quests.append(variant)
             zone = variant["zone"]
@@ -2224,7 +2230,7 @@ def main() -> None:
     }
     # These outdoor recipients also accept additional complete sets. Keep the
     # ordinary quest route for acquiring the first set, including ZG's raid.
-    carried_turnins = {8195, 8238, 8239, 8466, 8467, 8469, 7736, 7737, 8241, 8242}
+    carried_turnins = {*reviewed_instance_objectives.LIBRARY_BOOKS, 8195, 8238, 8239, 8466, 8467, 8469, 7736, 7737, 8241, 8242}
     by_id = {record["id"]: record for record in repeatables}
     repeatable_flags = {r["id"] for r in quest_rows if int(r["special_flags"] or 0) & 1}
     for qid in sorted(set(other_givers) | carried_turnins):
@@ -2240,6 +2246,7 @@ def main() -> None:
             "id": qid, "name": quest["name"], "minLevel": quest["minLevel"],
             "schedule": "repeatable", "maxTurnInsPerReset": None, "readyOnly": reference["readyOnly"] if reference else True,
             **({"carriedAlternative": True} if qid in carried_turnins else {}),
+            **({"libraryBook": reviewed_instance_objectives.LIBRARY_BOOKS[qid]} if qid in reviewed_instance_objectives.LIBRARY_BOOKS else {}),
             "preAll": quest["preAll"], "preAny": quest["preAny"],
             "requiredItems": inputs, "rewards": quest["reputationRewards"], "start": quest["start"],
             "end": choose_entity(relations.get(qid, {}).get("end", []), quest["zone"]),

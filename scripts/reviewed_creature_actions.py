@@ -62,7 +62,7 @@ def apply(quest, row, spawns):
                      "Examine the Beaten Corpse in the ruined tauren camp south of the Crossroads.")
         elif (qid, target) == (1560, 6015):
             quest["orderedObjectives"] = True
-            obj.update(type="trigger", actionTitle="Lead Tooga to Torta", name="Lead Tooga to Torta",
+            obj.update(type="trigger", leadFollower=True, actionTitle="Lead Tooga to Torta", name="Lead Tooga to Torta",
                        locations=[dict(p, walkOnly=True) for p in obj["locations"]],
                        instruction="Keep Tooga close as you travel to his wife on the beach south of Steamwheedle Port. "
                                    "Lead him up to Torta and stay for their conversation.")

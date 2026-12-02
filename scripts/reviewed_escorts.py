@@ -1,7 +1,7 @@
 """Forever quest events checked against the full quest pages, actor pages and player recordings."""
 
 # Escorts begin on acceptance. Their route cannot be batched with errands in another camp.
-ORDERED = {93125, 93585, 94861, 94927, 94963, 94992, 96067, 97331}
+ORDERED = {938, 2845, 4491, 5321, 93125, 93585, 94861, 94927, 94963, 94992, 96067, 97331}
 PREREQUISITES = {94861: 94857, 94927: 96126, 94963: 94961, 94992: 94618, 96067: 96063}
 # https://www.wowhead.com/forever/quest=93125/going-home#comments
 ACTIVE_PICKUPS = {93125: 93122}
@@ -72,7 +72,45 @@ EVENTS = {
 }
 
 
+# Player-led followers stay close to their owner. The three Classic endpoints
+# are live Forever quest contacts. Forever moved Kerlonian's escort credit to
+# his bag; the actual turn-in remains at Maestra's Post in Ashenvale.
+# https://www.wowhead.com/forever/quest=5321/the-sleeper-has-awakened#comments
+# https://www.wowhead.com/forever/quest=4491/a-little-help-from-my-friends#comments
+FOLLOWERS = {
+    938: (3568, 3519, "Lead Mist to Sentinel Arynia Cloudsbreak",
+          "Stay close to Mist and take her to the moonwell near the Oracle Tree."),
+    2845: (7774, 7765, "Lead Shay Leafrunner to Rockbiter",
+           "Take Shay's Bell from the chest beside her, then lead her to Rockbiter. Ring the bell whenever she wanders away."),
+    4491: (9999, 9997, "Lead Ringo to Marshal's Refuge",
+           "Keep Ringo close as you walk to Spraggle Frock. Use Spraggle's Canteen on him whenever he faints."),
+    5321: (11218, 11219, "Lead Kerlonian to his bag in southern Darkshore",
+           "Stay close to Kerlonian and sound the Horn of Awakening when he sleeps. Cross the road junction by his bag, near the Ashenvale border. Wait for escort credit before leaving Darkshore. Bring the horn to Liladris at Maestra's Post before it expires."),
+}
+FOLLOWER_TOOLS = {4491: 11804, 5321: 13536}
+
+
 def apply(qid, objectives, unresolved, start, end, spawns):
+    if qid in FOLLOWERS:
+        source, recipient, label, instruction = FOLLOWERS[qid]
+        if not start or start["id"] != source or not end or end["id"] != recipient:
+            return
+        event = next((o for o in objectives if o["type"] == "trigger"), None)
+        if not event:
+            return
+        points = ([{"zone": 148, "area": 148, "x": 41.7, "y": 89.8, "source": "quest-report"}]
+                  if qid == 5321 else end["locations"])
+        event.update(name=label, actionTitle=label, instruction=instruction, leadFollower=True,
+                     locations=[{**p, "walkOnly": True} for p in points])
+        if qid == 5321:
+            event["text"] = "Escort Kerlonian Evershade on the road south to his bag"
+            event["eventCombatLevel"] = 20
+        if qid == 4491:
+            event["requiredTool"] = 11804
+        for obj in objectives:
+            if obj["type"] == "item":
+                obj["locations"] = [{**p, "walkOnly": True} for p in obj["locations"]]
+        return
     if qid not in EVENTS:
         return
     label, destination, duration, level, instruction = EVENTS[qid]

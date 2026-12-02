@@ -15,6 +15,16 @@ HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "forever-direct-exchanges.csv"
 
 
+# Mathredis's arcanums are paid request-items exchanges. Their bound materials
+# have independent sources (other quest rewards, herbs or the BRD Dark Coffer).
+MATHREDIS_LIBRAMS = {4463, 4481, 4482, 4483, 4484}
+
+
+def paid_libram(quest):
+    return (quest["id"] in MATHREDIS_LIBRAMS and direct_contact(quest) == 9836
+            and quest.get("rewardMoney") == -300000)
+
+
 def materials(quest):
     objectives = quest.get("objectives") or []
     if not objectives or any(o["type"] != "item" or not o.get("target") or o["amount"] <= 0 for o in objectives):
@@ -41,6 +51,8 @@ def apply(quest, records):
     row = records.get(quest["id"])
     if not row or quest["name"] != row["name"] or direct_contact(quest) != int(row["npc"]):
         return
+    if quest["id"] in MATHREDIS_LIBRAMS and not paid_libram(quest):
+        return
     if materials(quest) != [tuple(pair) for pair in json.loads(row["materials"])]:
         return
     quest["instantTurnIn"] = True
@@ -51,6 +63,12 @@ def apply(quest, records):
 
 def packet_matches(packet, quest, costs):
     objs = packet.get("objectives") or []
+    if paid_libram(quest):
+        fees = [o for o in objs if o.get("typeId") == 8]
+        if (len(fees) != 1 or fees[0].get("amount") != -quest["rewardMoney"] or fees[0].get("objectId") != 0
+                or packet.get("rewards", {}).get("money") != quest["rewardMoney"]):
+            return False
+        objs = [o for o in objs if o.get("typeId") != 8]
     return (packet.get("questType") == 0 and packet.get("title") == quest["name"]
             and not packet.get("startItemId") and not packet.get("timeLimitSeconds")
             and not packet.get("rewards", {}).get("spellId")
@@ -94,9 +112,12 @@ def build(packets, catalog, database):
     for i, obs in sorted(observations.items()):
         quest, samples = quests[i], list(obs.values())
         costs = materials(quest)
-        if any(item not in ordinary for item, _ in costs) or not all(packet_matches(p, quest, costs) for p in samples):
+        if not paid_libram(quest) and any(item not in ordinary for item, _ in costs):
             continue
-        if not all(p.get("rewards", {}).get("items") or p.get("rewards", {}).get("reputation") for p in samples):
+        if not all(packet_matches(p, quest, costs) for p in samples):
+            continue
+        if not all(p.get("rewards", {}).get("items") or p.get("rewards", {}).get("reputation")
+                   or (paid_libram(quest) and p.get("rewards", {}).get("choices")) for p in samples):
             continue
         reward = base_xp(samples, tables)
         recorded, observed = xp[i]

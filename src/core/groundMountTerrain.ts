@@ -6,7 +6,7 @@ export class GroundMountTerrain {
   private tiles = new Map<number, Uint8Array>();
   private bonuses = new Map<number, number>();
 
-  private stations = new Map<number, { start: number; count: number }>();
+  private groups = new Map<number, { start: number; count: number }>();
   private index?: DataView;
   private expectedTerrain?: Uint8Array;
   private verified = false;
@@ -25,12 +25,12 @@ export class GroundMountTerrain {
     if (magic === 0x51524d34) {
       this.expectedTerrain = raw.slice(at, at + 32);
       at += 32;
-      const countStations = view.getUint16(at, true);
+      const countGroups = view.getUint16(at, true);
       at += 2;
-      for (let i = 0; i < countStations; i++) {
-        const station = view.getUint32(at, true), count = view.getUint16(at + 4, true);
+      for (let i = 0; i < countGroups; i++) {
+        const floor = view.getUint32(at, true), count = view.getUint16(at + 4, true);
         at += 6;
-        this.stations.set(station, { start: at, count });
+        this.groups.set(floor, { start: at, count });
         at += count * 8;
       }
       this.index = view;
@@ -48,13 +48,13 @@ export class GroundMountTerrain {
 
   get matchesWalkGraph() { return this.verified; }
 
-  stationApproach(from: number, to: number) {
+  indexedRun(from: number, to: number) {
     if (!this.verified) return 0;
     return this.lookup(from, to, 4) ?? this.lookup(to, from, 6) ?? 0;
   }
 
-  private lookup(station: number, point: number, column: 4 | 6) {
-    const group = this.stations.get(station), view = this.index;
+  private lookup(floor: number, point: number, column: 4 | 6) {
+    const group = this.groups.get(floor), view = this.index;
     if (!group || !view) return;
     let low = 0, high = group.count - 1;
     while (low <= high) {

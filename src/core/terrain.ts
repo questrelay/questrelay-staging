@@ -284,14 +284,14 @@ export class TerrainRouter {
   }
 
   rideableYards(from: Location, to: Location): number {
-    if (!this.mounts?.matchesWalkGraph || from.zone !== to.zone) return 0;
+    if (!this.mounts?.matchesWalkGraph) return 0;
     const ends = this.ends(from, to);
     if (!ends) return 0;
     const { a, b, p, q } = ends, key = this.distanceKey(a, b);
     if (!this.distances.has(key)) this.distance(from, to);
     const distance = this.distances.get(key);
     if (distance === undefined || distance === null || !Number.isFinite(distance)) return 0;
-    if (distance !== direct) return this.mounts.stationApproach(floorKey(a), floorKey(b));
+    if (distance !== direct) return this.mounts.indexedRun(floorKey(a), floorKey(b));
     let allowed = this.straightRides.get(key);
     if (allowed === undefined) {
       allowed = this.straight(a, b, true);

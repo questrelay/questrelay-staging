@@ -86,3 +86,26 @@ it("still donates Wool for standing at level 60 and records zero earned XP", asy
 it("preserves ordinary log quests, item starters and scripted encounters", () => {
   for (const id of [606, 4451, 5122]) expect(data.questById.get(id)?.instantTurnIn).not.toBe(true);
 });
+
+it.each([1, 2])("does not spend 30g for leveling XP on Mathredis's arcanums for race %i", async race => {
+  const quests = [4463, 4481, 4482, 4483, 4484].map(id => data.questById.get(id)!);
+  const world = { ...data, quests, questById: new Map(quests.map(q => [q.id, q])), children: new Map(),
+    dungeons: [], dungeonById: new Map(), mobReputation: [], repeatables: [] };
+  const bagItems: Record<number, number> = {};
+  for (const q of quests) {
+    expect(q).toMatchObject({ instantTurnIn: true, requestItemsNpc: 9836, xp: 0, rewardMoney: -300000 });
+    for (const objective of q.objectives) bagItems[objective.target!] = (bagItems[objective.target!] ?? 0) + objective.amount;
+  }
+  const character = { ...emptyCharacter(race, 1, 54), zone: 46, x: 64.99, y: 23.58, bagItems, moneyCopper: 1500000 };
+  const guide = await planRoute(world, { character, preferences: defaultPreferences(55) }, { background: true });
+  expect(guide.steps.filter(step => step.questId && world.questById.has(step.questId))).toEqual([]);
+  expect(guide.summary.totalXp).toBe(0);
+});
+
+it("retains the Dire Maul librarian's own logged quests and initial XP reward", () => {
+  for (const id of [7483, 7484, 7485]) {
+    const quest = data.questById.get(id)!;
+    expect(quest.instantTurnIn).not.toBe(true);
+    expect(quest).toMatchObject({ xp: 3300, preAny: [7481, 7482], reputationRewards: [{ faction: 809, amount: 200 }] });
+  }
+});

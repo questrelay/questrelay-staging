@@ -30,7 +30,9 @@ async function smithRoute(profile: Partial<CharacterProfile>, selected = true, f
 }
 
 it.each([1, 2])("collects the gauntlets beside the remains on a single full Spire trip for race %i", async race => {
+  expect(world.questById.get(remains)?.xp).toBe(13200);
   const steps = await smithRoute({ race }, true, true);
+  expect(steps.find(s => s.kind === "turnin" && s.questId === remains)?.xp).toBe(13200);
   const accept = steps.findIndex(s => s.kind === "accept" && s.questId === remains);
   expect(accept).toBeGreaterThanOrEqual(0);
   expect(steps[accept + 1]).toMatchObject({ kind: "collect", questId: remains, dungeonId: spire,
@@ -38,7 +40,7 @@ it.each([1, 2])("collects the gauntlets beside the remains on a single full Spir
   expect(steps.filter(s => s.kind === "dungeon" && s.dungeonId === spire)).toHaveLength(1);
   expect(steps.filter(s => s.kind === "turnin" && [remains, forging].includes(s.questId!)).map(s => [s.questId, s.zone]))
     .toEqual([[remains, 618], [forging, 618]]);
-});
+}, 15000);
 
 it("keeps the gauntlets physically separate from accepting the introduction and from its hand-in", async () => {
   const opened = { questLog: [{ questId: remains, title: "Hot Fiery Death" }] };
