@@ -490,6 +490,8 @@ export interface ClassRequirement {
 }
 
 export interface DatasetMeta {
+  /** One-time quests whose turn-ins permanently close an introductory offer. */
+  permanentBreadcrumbTargets?: number[];
   reputationBases?: Record<string, { races: number; classes: number; points: number }[]>;
   edition: Edition;
   editionName: string;
@@ -627,6 +629,8 @@ export interface CharacterProfile {
   /** Known stack limits by carried item ID. */
   bagStackSizes?: Record<number, number>;
   realm?: string;
+  /** Client player GUID, if available on the export. */
+  playerGuid?: string;
   race: number;
   class: number;
   level: number;
@@ -828,6 +832,8 @@ export interface GuideProgress {
   xp: number;
   source: "manual" | "addon";
   updatedAt: string;
+  /** Capture time of the last applied addon export. Older exports can omit it. */
+  profileCapturedAt?: string | null;
 }
 
 export interface AppSettings {

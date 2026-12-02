@@ -15,7 +15,12 @@ export function characterLocationKey(name: string, realm?: string): string | und
 
 export function sameCharacterIdentity(a: CharacterProfile, b: CharacterProfile): boolean {
   const key = characterLocationKey(a?.name, a?.realm);
-  return key !== undefined && key === characterLocationKey(b?.name, b?.realm);
+  return key !== undefined && key === characterLocationKey(b?.name, b?.realm) && compatibleCharacters(a, b);
+}
+
+export function compatibleCharacters(a: CharacterProfile, b: CharacterProfile): boolean {
+  return a.source !== "addon" || b.source !== "addon" || (a.race === b.race && a.class === b.class &&
+    (!a.playerGuid || !b.playerGuid || a.playerGuid === b.playerGuid));
 }
 
 function observedZone(character: CharacterProfile, dataset: Dataset): string | undefined {

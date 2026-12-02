@@ -2,7 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { parseProfile } from "./addon";
 import { loadDataset } from "./data";
-import { applyProfile, createProgress, defaultPreferences, emptyCharacter } from "./guide";
+import { applyProfile, createProgress, defaultPreferences, emptyCharacter, latestSnapshot, retainBreadcrumbHistory } from "./guide";
 import { planRoute } from "./planner";
 import { questLogReady } from "./questInventory";
 import type { CharacterProfile, Dataset } from "./types";
@@ -30,6 +30,60 @@ async function route(ids: number[], character: CharacterProfile) {
     dungeons: [], repeatables: [], mobReputation: [] };
   return planRoute(data, { character, preferences: defaultPreferences(character.level + 1) });
 }
+
+it("does not send a returning Horde character to Tallow after a later addon export omitted the completed Witherbark hunt", async () => {
+  const tallow = world.questById.get(676)!.start!;
+  const previous = { ...emptyCharacter(6, 1, 32), source: "addon" as const, name: "Warrior", realm: "Forever",
+    zone: tallow.zone!, x: tallow.x!, y: tallow.y!, bagItems: { 4458: 1 }, questsDone: [677, 822], updatedAt: "2026-11-01T09:00:00Z" };
+  const report = { ...previous, bagItems: {}, questsDone: [655], updatedAt: "2026-12-01T09:00:00Z" };
+  const offersHammer = async (character: CharacterProfile) => (await route([676, 677], character))
+    .steps.some(s => s.questId === 676 && s.kind === "accept");
+  expect(await offersHammer(report)).toBe(true);
+  const restored = latestSnapshot(previous, report, world);
+  expect(await offersHammer(restored)).toBe(false);
+  expect(restored).toEqual({ ...report, questsDone: [655, 677] });
+  expect(report.questsDone).toEqual([655]);
+});
+
+it("uses only confirmed one-time breadcrumb targets from a compatible character's earlier addon capture", () => {
+  const old = { ...emptyCharacter(6, 1, 32), source: "addon" as const, name: "Warrior", realm: "Forever",
+    questsDone: [677, 870, 822, 95998], playerGuid: "Player-1-ACDC", updatedAt: "2026-11-01T09:00:00Z" };
+  const recent = { ...old, questsDone: [655], bagItems: {}, updatedAt: "2026-12-01T09:00:00Z" };
+  expect(world.meta.permanentBreadcrumbTargets).toContain(677);
+  for (const id of [822, 95998]) expect(world.meta.permanentBreadcrumbTargets).not.toContain(id);
+  for (const change of [{ realm: "Other" }, { realm: undefined }, { name: "Other" }, { race: 2 }, { class: 3 },
+    { playerGuid: "Player-1-BEEF" }, { level: 25 }, { source: "manual" as const },
+    { questLog: [{ questId: 677, title: "Call to Arms" }] }, { questLog: [{ questId: 676, title: "The Hammer May Fall" }] },
+    { questLog: [{ title: "Call to Arms" }] }]) {
+    const other = { ...recent, ...change };
+    expect(retainBreadcrumbHistory(world, other, old)).toBe(other);
+  }
+  const parsed = parseProfile(JSON.stringify(recent), world);
+  expect(parsed.playerGuid).toBe(recent.playerGuid);
+  expect(retainBreadcrumbHistory(world, parsed, old)).toEqual({ ...parsed, questsDone: [655, 677, 870] });
+  expect(retainBreadcrumbHistory(world, recent, { ...old, realm: undefined })).toBe(recent);
+  const uncertain = { ...old, questsDone: [], ambiguousCompletedQuestIds: [677] };
+  expect(retainBreadcrumbHistory(world, recent, uncertain)).toBe(recent);
+});
+
+it("recovers a mandatory Witherbark turn-in in either import order without assuming an active hunt was rewarded", async () => {
+  const tallow = world.questById.get(676)!.start!;
+  const earlier = { ...emptyCharacter(6, 1, 32), name: "Warrior", realm: "Forever", source: "addon" as const,
+    zone: tallow.zone!, x: tallow.x!, y: tallow.y!, updatedAt: "2026-11-01T09:00:00Z" };
+  const latest = { ...earlier, updatedAt: "2026-12-01T09:00:00Z", questsDone: [655], bagItems: { 4458: 2 } };
+  for (const evidence of [{ questsDone: [677] }, { questsDone: [678] }, { questLog: [{ questId: 678, title: "Call to Arms" }] },
+    { questLog: [{ questId: 679, title: "Call to Arms" }] }]) {
+    const old = { ...earlier, ...evidence };
+    for (const [first, second] of [[old, latest], [latest, old]]) {
+      const selected = latestSnapshot(first, second, world);
+      expect(selected).toEqual({ ...latest, questsDone: [655, 677] });
+      expect((await route([676, 677], selected)).steps.some(s => s.questId === 676 && s.kind === "accept")).toBe(false);
+    }
+  }
+  for (const entry of [{ questId: 677, title: "Call to Arms" }, { title: "Call to Arms" }]) {
+    expect(latestSnapshot(latest, { ...earlier, questLog: [entry] }, world)).toBe(latest);
+  }
+});
 
 it("resolves legacy completion titles only for the matching character and stage", () => {
   for (const [race, reagent] of [[1, 17], [6, 2202]]) {

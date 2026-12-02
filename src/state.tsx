@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { addonStatus as fetchAddonStatus, installAddon as writeAddon, isDesktop, readProfile, saveTextFile, pickTextFile } from "./core/desktop";
 import { loadDataset } from "./core/data";
-import { applyProfile, createProgress, defaultSettings, progressAfterRegeneration, progressFraction } from "./core/guide";
+import { applyProfile, createProgress, defaultSettings, latestSnapshot, olderThanGuideProgress, progressAfterRegeneration, progressFraction, retainBreadcrumbHistory } from "./core/guide";
 import { changeLibrary, readLibrary, withLibraryLock, type GuideLibrary } from "./core/libraryTransactions";
 import { questItemRequirements } from "./core/questItems";
 import { GUIDE_ADDON_VERSION, parseProfile } from "./core/addon";
-import { characterLocationKey, lastCharacterLocation, recordCharacterLocation, sameCharacterIdentity, type CharacterLocations } from "./core/characterLocations";
+import { characterLocationKey, compatibleCharacters, lastCharacterLocation, recordCharacterLocation, sameCharacterIdentity, type CharacterLocations } from "./core/characterLocations";
 
 import {
   loadActiveGuideId,
@@ -57,7 +57,7 @@ interface AppContextValue {
   activeProgress: GuideProgress | null;
   updateProgress: (guideId: string, updater: (progress: GuideProgress) => GuideProgress) => void;
   profile: CharacterProfile | null;
-  setProfile: (profile: CharacterProfile | null, options?: { apply?: boolean }) => void;
+  setProfile: (profile: CharacterProfile, options?: { silent?: boolean }) => Promise<{ character: CharacterProfile; saved: boolean } | null>;
   characterLocation: (character: CharacterProfile) => string | undefined;
   savedCharacterLocations: CharacterLocations;
   addon: AddonStatus | null;
@@ -351,17 +351,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const setProfile = useCallback(
-    (next: CharacterProfile | null, options?: { apply?: boolean }) => {
-      setProfileState(next);
-      saveField(() => saveProfile(next), () => setProfileState(loadProfile()), "the character profile");
-      if (next && options?.apply !== false && dataset) {
-        const guide = guideForProfile(guides, next, activeId);
-        if (guide) {
-          updateProgress(guide.id, (p) => applyProfile(dataset, guide, p, next));
-        }
+    async (report: CharacterProfile, options?: { silent?: boolean }, diskRead?: number) => {
+      if (diskRead === undefined) {
+        // A player explicitly chose a character while a background disk read could still be in flight.
+        profileRequest.current++;
+        explicitProfileRead.current = false;
+      }
+      try {
+        return await withLibraryLock(() => {
+          if (diskRead !== undefined && diskRead !== profileRequest.current) return null;
+          const epoch = loadLibraryEpoch();
+          const library = readLibrary();
+          if (epoch !== libraryEpoch) {
+            applyStoredBackupFields();
+            applyLibrary(library);
+            setLibraryEpoch(epoch);
+            if (!options?.silent) notify("The library changed in another tab. Import the profile again to use it.");
+            return null;
+          }
+          const stored = loadProfile();
+          const guide = guideForProfile(library.guides, report, library.active);
+          const previous = guide && library.progress[guide.id];
+          let character = report;
+          if (guide) character = latestSnapshot(guide.character, character);
+          if (stored && (sameCharacterIdentity(stored, report) ||
+              (guide && sameCharacter(stored, report) && guideForProfile(library.guides, stored, library.active)?.id === guide.id))) {
+            character = latestSnapshot(stored, character);
+          }
+          const usedReport = character === report;
+          const selectedStored = character === stored;
+          if (dataset) {
+            for (const evidence of [guide?.character, stored, report]) {
+              if (evidence) character = retainBreadcrumbHistory(dataset, character, evidence);
+            }
+          }
+          const duplicate = JSON.stringify(stored) === JSON.stringify(character);
+          const alreadyApplied = (duplicate || selectedStored) && previous?.profileCapturedAt !== undefined;
+          if (!alreadyApplied && guide && previous && olderThanGuideProgress(guide, previous, character)) {
+            if (!options?.silent) notify(`The saved guide has newer progress for ${report.name}. Import a fresh addon profile.`);
+            return null;
+          }
+          let progress: GuideLibrary["progress"] | undefined;
+          // A repeated export must also respect steps the player reopened manually after syncing.
+          if (guide && dataset && usedReport && !alreadyApplied) {
+            const start = previous ?? createProgress(guide);
+            const next = applyProfile(dataset, guide, start, character);
+            if (next !== start) progress = { ...library.progress, [guide.id]: next };
+          }
+          if (!duplicate || progress) saveProfile(duplicate ? undefined : character, progress);
+          setProfileState(character);
+          applyLibrary({ ...library, progress: progress ?? library.progress });
+          if (!options?.silent) {
+            if (!usedReport) notify(`Kept the newer profile for ${character.name} · level ${character.level}.`);
+            else if (duplicate) notify(`Profile is already up to date: ${character.name} · level ${character.level}.`);
+          }
+          return { character, saved: !duplicate && usedReport };
+        });
+      } catch {
+        if (!options?.silent) notify("Could not save the character profile. Local storage may be full or unavailable.", "error");
+        return null;
       }
     },
-    [activeId, dataset, guides, saveField, updateProgress],
+    [applyLibrary, applyStoredBackupFields, dataset, libraryEpoch, notify],
   );
 
   const activeGuide = useMemo(() => guides.find((g) => g.id === activeId) ?? null, [guides, activeId]);
@@ -451,22 +502,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       const cached = lastProfile.current;
       const unchanged = cached?.dir === settings.wowDir && cached.raw === raw;
-      if (unchanged && (options?.silent || profile === cached.parsed)) {
-        if (!options?.silent) notify(`Profile is already up to date: ${cached.parsed.name} · level ${cached.parsed.level}.`, "info");
-        return cached.parsed;
-      }
+      if (unchanged && options?.silent) return null;
       const parsed = unchanged ? cached.parsed : parseProfile(raw, dataset);
+      const result = await setProfile(parsed, options, request);
+      if (!result || request !== profileRequest.current) return null;
       lastProfile.current = { dir: settings.wowDir, raw, parsed };
-      setProfile(parsed, { apply: true });
-      notify(`Synced ${parsed.name} · level ${parsed.level}.`, "success");
-      return parsed;
+      if (result.saved) notify(`Synced ${result.character.name} · level ${result.character.level}.`, "success");
+      return result.character;
     } catch (error) {
       if (request === profileRequest.current && !options?.silent) notify(String(error), "error");
       return null;
     } finally {
       if (request === profileRequest.current) explicitProfileRead.current = false;
     }
-  }, [dataset, notify, profile, setProfile, settings.wowDir]);
+  }, [dataset, notify, setProfile, settings.wowDir]);
 
   useEffect(() => {
     if (!isDesktop()) {
@@ -671,7 +720,7 @@ function safeName(name: string): string {
 }
 
 export function sameCharacter(a: CharacterProfile, b: CharacterProfile): boolean {
-  if (a.name.trim().toLowerCase() !== b.name.trim().toLowerCase()) return false;
+  if (a.name.trim().toLowerCase() !== b.name.trim().toLowerCase() || !compatibleCharacters(a, b)) return false;
   const realmA = (a.realm ?? "").trim().toLowerCase();
   const realmB = (b.realm ?? "").trim().toLowerCase();
   return !realmA || !realmB || realmA === realmB;
@@ -691,6 +740,7 @@ export function guideForProfile(guides: Guide[], profile: CharacterProfile, acti
   // A missing realm can identify a guide only when its character name is unique in the library.
   if (namesakes.length !== 1) return undefined;
   const guide = namesakes[0];
+  if (!compatibleCharacters(guide.character, profile)) return undefined;
   const guideKey = characterLocationKey(guide.character.name, guide.character.realm);
   return guideKey && (guideKey === nameKey || profileKey === nameKey) ? guide : undefined;
 }

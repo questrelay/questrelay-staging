@@ -3,7 +3,8 @@ import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
-import type { Dataset } from "./types";
+import { decodeGuide, encodeGuide } from "./addon";
+import type { CharacterProfile, Dataset } from "./types";
 
 let world: Dataset;
 
@@ -11,6 +12,37 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try { world = await loadDataset(); }
   finally { vi.unstubAllGlobals(); }
+});
+
+it("protects Tallow's optional introduction on the first Hammerfall visit in a newly generated guide", async () => {
+  const quests = [638, 655, 676, 677, 678, 679, 680].map(id => world.questById.get(id)!);
+  const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const visit = scope.questById.get(638)!;
+  const camp = visit.end!;
+  const character: CharacterProfile = { ...emptyCharacter(6, 1, 49), zone: camp.zone!, x: camp.x!, y: camp.y!,
+    questsDone: visit.preAny, questLog: [{ questId: visit.id, title: visit.name, readyForTurnIn: true }],
+    reputations: [{ id: 530, name: "Darkspear Trolls", value: 2900, standing: 4, min: 0, max: 3000 }] };
+  const preferences = { ...defaultPreferences(50), reputationGoals: [{ factionId: 530, target: "honored" as const }] };
+  const route = (patch: Partial<CharacterProfile>) => planRoute(scope, { character: { ...character, ...patch }, preferences });
+  const fresh = await route({});
+  const handIn = fresh.steps.findIndex(s => s.kind === "turnin" && s.questId === 676);
+  expect(handIn).toBeGreaterThan(fresh.steps.findIndex(s => s.kind === "accept" && s.questId === 676));
+  expect(fresh.steps.findIndex(s => s.kind === "accept" && s.questId === 677)).toBeGreaterThan(handIn);
+  const cue = "Turn in The Hammer May Fall before accepting Drum Fel's Call to Arms.";
+  expect(fresh.steps.filter(s => s.detail?.includes(cue)).map(s => s.questId)).toEqual([638]);
+  expect(decodeGuide(encodeGuide(fresh)).steps.find(s => s.questId === 638)?.detail).toContain(cue);
+
+  for (const patch of [
+    { questsDone: [677] },
+    { questLog: [{ questId: 677, title: "Call to Arms" }] },
+    { questLog: [{ questId: 679, title: "Call to Arms" }] },
+  ]) {
+    const closed = await route(patch);
+    expect(closed.steps.some(s => s.questId === 676 || s.detail?.includes(cue))).toBe(false);
+  }
+  const carried = await route({ questLog: [{ questId: 676, title: "The Hammer May Fall", readyForTurnIn: true }] });
+  expect(carried.steps.filter(s => s.questId === 676).map(s => s.kind)).toEqual(["turnin"]);
+  expect(carried.steps.some(s => s.detail?.includes(cue))).toBe(false);
 });
 
 it("ties manuscript chapters and the warrior cauldron to the quest requesting their items", () => {

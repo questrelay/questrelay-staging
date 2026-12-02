@@ -75,12 +75,13 @@ export function AddonPage() {
     notify("Downloaded the addon zip. Extract both folders into Interface/AddOns.", "success");
   };
 
-  const importPaste = () => {
+  const importPaste = async () => {
     try {
       const parsed = parseProfile(paste, dataset);
-      setProfile(parsed);
+      const result = await setProfile(parsed);
+      if (!result) return;
       setPaste("");
-      notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
+      if (result.saved) notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
     } catch (error) {
       notify(`Could not read that profile: ${String(error)}`, "error");
     }

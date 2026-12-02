@@ -64,6 +64,9 @@ function QuestRelay:RaceID() return 6 end
 function QuestRelay:ClassID() return 1 end
 UnitLevel = function() return 60 end
 date = os.date
+assert(not QuestRelay:ProfileJSON():find('"playerGuid"', 1, true))
+UnitGUID = function(unit) assert(unit == "player"); return "Player-1-ACDC" end
+assert(QuestRelay:ProfileJSON():find('"playerGuid":"Player-1-ACDC"', 1, true))
 assert(QuestRelay:ProfileJSON():find('"flightPoints":{"known":["Booty Bay, Stranglethorn"],"unavailable":["Crossroads, Barrens"]}', 1, true))
 player = "Hunter"
 assert(QuestRelay:ProfileJSON():find('"known":[22,25]', 1, true))

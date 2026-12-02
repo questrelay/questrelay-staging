@@ -547,6 +547,7 @@ function QuestRelay:BuildProfile()
   local profile = {
     name = UnitName("player") or "Character",
     realm = GetRealmName and GetRealmName() or nil,
+    playerGuid = UnitGUID and UnitGUID("player") or nil,
     race = self:RaceID(),
     class = self:ClassID(),
     level = level,
@@ -586,6 +587,7 @@ function QuestRelay:ProfileJSON()
   parts[#parts + 1] = "{"
   parts[#parts + 1] = '"name":' .. jsonString(profile.name) .. ","
   parts[#parts + 1] = '"realm":' .. jsonString(profile.realm) .. ","
+  if profile.playerGuid then parts[#parts + 1] = '"playerGuid":' .. jsonString(profile.playerGuid) .. "," end
   parts[#parts + 1] = '"race":' .. tostring(profile.race or 0) .. ","
   parts[#parts + 1] = '"class":' .. tostring(profile.class or 0) .. ","
   parts[#parts + 1] = '"level":' .. tostring(profile.level or 1) .. ","

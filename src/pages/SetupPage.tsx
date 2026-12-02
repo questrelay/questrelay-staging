@@ -37,10 +37,10 @@ export function SetupPage() {
 
   const update = (patch: Partial<AppSettings>) => setSettings({ ...settings, ...patch });
 
-  const finish = (goNew: boolean) => {
+  const finish = async (goNew: boolean) => {
     const next = { ...settings, onboardingDone: true };
     setSettings(next);
-    if (character.name.trim()) setProfile(character);
+    if (character.name.trim() && !await setProfile(character)) return;
     navigate(goNew ? "new" : "dashboard");
   };
 

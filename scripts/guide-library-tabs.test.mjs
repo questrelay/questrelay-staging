@@ -268,12 +268,150 @@ async function previewReplacement(page) {
 }
 
 async function importGameProfile(page, character) {
-  await page.goto(server.resolvedUrls.local[0] + "#/addon");
+  await page.bringToFront();
+  const url = server.resolvedUrls.local[0] + "#/addon";
+  if (page.url() !== url) await page.goto(url);
   await page.getByRole("tab", { name: "Character profile" }).click();
-  await page.getByPlaceholder("QRPROFILE:{...}").fill("QRPROFILE:" + JSON.stringify(character));
+  const field = page.getByPlaceholder("QRPROFILE:{...}");
+  const exportText = "QRPROFILE:" + JSON.stringify(character);
+  await field.click();
+  await field.fill(exportText);
+  assert.equal(await field.inputValue(), exportText);
   await page.getByRole("button", { name: "Import profile" }).click();
-  await page.getByText(`Imported ${character.name} · level ${character.level}.`, { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector("#addon-profile-paste")?.value === "");
+  await page.evaluate(() => navigator.locks.request("questrelay.v1.library", () => {}));
 }
+
+for (const supersededBy of ["a later read", "a WoW folder change"]) {
+  test(`a desktop profile read waiting for storage is discarded after ${supersededBy}`, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.addInitScript(guide => {
+      localStorage.setItem("questrelay.v1.settings", JSON.stringify({ onboardingDone: true }));
+      localStorage.setItem("questrelay.v1.profile", JSON.stringify({ ...guide.character, name: "Current character" }));
+      window.readCount = 0;
+      window.__TAURI_INTERNALS__ = { invoke: async command => {
+        if (command !== "read_profile") return null;
+        return ++window.readCount === 1 ? JSON.stringify({ ...guide.character, name: "Old install" }) : null;
+      } };
+    }, guide);
+    await page.goto(server.resolvedUrls.local[0] + "#/addon");
+    await page.getByRole("tab", { name: "Character profile" }).click();
+    const key = "questrelay.v1.library";
+    await page.evaluate(key => new Promise(ready => {
+      void navigator.locks.request(key, () => new Promise(release => { window.releaseProfileLock = release; ready(); }));
+    }), key);
+    const sync = page.getByRole("button", { name: "Sync now" });
+    await sync.click();
+    await page.waitForFunction(async key => window.readCount === 1 && (await navigator.locks.query()).pending.some(lock => lock.name === key), key);
+    if (supersededBy === "a later read") {
+      await sync.click();
+      await page.getByText(/No addon profile found yet/).waitFor();
+    } else {
+      await page.goto(server.resolvedUrls.local[0] + "#/settings");
+      await page.getByLabel("World of Warcraft folder").fill("F:\\Another WoW");
+    }
+    await page.evaluate(async key => { window.releaseProfileLock(); await navigator.locks.request(key, () => {}); }, key);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.profile")).name), "Current character");
+  });
+}
+
+test("old game exports cannot replace newer XP, bags or quest logs when imported in a stale tab", async t => {
+  const steps = [{ ...guide.steps[0], questId: 643 }, guide.steps[1]];
+  const [first, stale] = await twoTabs(t, { guides: [{ ...guide, steps }] });
+  await stale.evaluate(() => window.delayStorageEvents = true);
+  const latest = { ...guide.character, realm: "Forever", level: 49, xp: 1000, bagItems: { 4458: 1 },
+    questLog: [{ questId: 643, title: "Sigil of Arathor" }], updatedAt: "2026-12-01T12:00:00Z" };
+  const read = page => page.evaluate(() => ({
+    profile: JSON.parse(localStorage.getItem("questrelay.v1.profile")),
+    progress: JSON.parse(localStorage.getItem("questrelay.v1.progress")).shared,
+  }));
+  await importGameProfile(first, latest);
+  assert.deepEqual((await read(first)).progress.completed, ["0"]);
+  await first.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  await first.getByRole("tab", { name: /^Steps/ }).click();
+  await first.getByRole("button", { name: "Mark Visit Kargath not done" }).click();
+  await first.getByRole("button", { name: "Mark Visit Kargath done" }).waitFor();
+  const saved = await read(first);
+  assert.equal(saved.progress.xp, 1000);
+  assert.deepEqual(saved.progress.completed, []);
+  for (const difference of [
+    { level: 48, xp: 60000, updatedAt: "2026-11-30T10:00:00Z" },
+    { level: 49, xp: 100, updatedAt: "2026-12-01T11:00:00Z" },
+    { level: 49, xp: 3000, updatedAt: "2026-12-01T11:00:00Z" },
+    { level: 49, xp: 100, updatedAt: undefined },
+    { level: 49, xp: 1000, updatedAt: undefined },
+  ]) {
+    await importGameProfile(stale, { ...latest, ...difference, bagItems: {}, questLog: [] });
+    assert.deepEqual(await read(stale), saved);
+  }
+  await importGameProfile(first, latest);
+  assert.deepEqual(await read(first), saved);
+  await importGameProfile(first, { ...latest, level: 50, xp: 20, bagItems: {}, questLog: [], updatedAt: "2026-12-01T14:00:00Z" });
+  const advanced = await read(first);
+  assert.deepEqual([advanced.progress.level, advanced.progress.xp], [50, 20]);
+  assert.deepEqual(advanced.profile.bagItems, {});
+  assert.deepEqual(advanced.profile.questLog, []);
+});
+
+test("older timestamps on another realm still switch the active character and guide", async t => {
+  const home = { ...guide, character: { ...guide.character, realm: "Home" } };
+  const away = { ...guide, id: "away", character: { ...guide.character, realm: "Away" } };
+  const [page] = await twoTabs(t, { guides: [home, away] });
+  await importGameProfile(page, { ...home.character, level: 49, xp: 1000, updatedAt: "2026-12-01T12:00:00Z" });
+  await importGameProfile(page, { ...away.character, level: 48, xp: 800, updatedAt: "2026-11-01T12:00:00Z" });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("questrelay.v1.active")) === "away");
+  const progress = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.progress")));
+  assert.deepEqual([progress.shared.level, progress.shared.xp], [49, 1000]);
+  assert.deepEqual([progress.away.level, progress.away.xp], [48, 800]);
+});
+
+test("an older import can establish a permanent turn-in without replaying its old progress or quest log", async t => {
+  const steps = [{ ...guide.steps[0], questId: 672 }, guide.steps[1]];
+  const [page, oldTab] = await twoTabs(t, { guides: [{ ...guide, steps }] });
+  await oldTab.evaluate(() => window.delayStorageEvents = true);
+  const latest = { ...guide.character, realm: "Forever", level: 49, xp: 1000, questsDone: [655], bagItems: { 4458: 2 },
+    questLog: [{ questId: 672, title: "Raising Spirits" }], updatedAt: "2026-12-01T12:00:00Z" };
+  await importGameProfile(page, latest);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  await page.getByRole("button", { name: "Mark Visit Kargath not done" }).click();
+  await page.getByRole("button", { name: "Mark Visit Kargath done" }).waitFor();
+  const state = p => p.evaluate(() => ({
+    profile: JSON.parse(localStorage.getItem("questrelay.v1.profile")), progress: JSON.parse(localStorage.getItem("questrelay.v1.progress")),
+  }));
+  const before = await state(page);
+  const older = { ...latest, level: 48, xp: 60000, questsDone: [822], bagItems: {},
+    questLog: [{ questId: 678, title: "Call to Arms" }], updatedAt: "2026-11-01T12:00:00Z" };
+  await importGameProfile(oldTab, older);
+  const enriched = { ...before, profile: { ...before.profile, questsDone: [655, 677] } };
+  assert.deepEqual(await state(oldTab), enriched);
+  await oldTab.getByText(/Kept the newer profile/).waitFor();
+  await importGameProfile(page, latest);
+  assert.deepEqual(await state(page), enriched);
+  await importGameProfile(page, { ...latest, questLog: [{ questId: 676, title: "The Hammer May Fall" }], updatedAt: "2026-12-02T12:00:00Z" });
+  const contradicted = await state(page);
+  assert.deepEqual(contradicted.profile.questsDone, [655]);
+  await importGameProfile(oldTab, older);
+  assert.deepEqual(await state(oldTab), contradicted);
+});
+
+test("the guide wizard uses the retained imported snapshot and still permits manual level edits", async t => {
+  const [page] = await twoTabs(t);
+  const latest = { ...guide.character, realm: "Forever", level: 49, xp: 1000,
+    questLog: [{ questId: 643, title: "Sigil of Arathor" }], updatedAt: "2026-12-01T12:00:00Z" };
+  await importGameProfile(page, latest);
+  await page.goto(server.resolvedUrls.local[0] + "#/new");
+  await page.getByText(/Horde · level 49 to/).waitFor();
+  await page.getByRole("button", { name: "Decrease", exact: true }).first().click();
+  await page.getByText(/Horde · level 48 to/).waitFor();
+  await page.getByRole("button", { name: "Paste profile" }).click();
+  const older = { ...latest, level: 47, xp: 55000, questLog: [], updatedAt: undefined };
+  await page.getByPlaceholder("QRPROFILE:{...}").fill("QRPROFILE:" + JSON.stringify(older));
+  await page.getByRole("button", { name: "Import profile" }).click();
+  await page.getByText(/Horde · level 49 to/).waitFor();
+  await page.getByText(/1 in log/).waitFor();
+});
 
 test("saving a regenerated route follows a newer profile from the other tab using the replacement quest IDs", async t => {
   const [wizard, other] = await twoTabs(t);

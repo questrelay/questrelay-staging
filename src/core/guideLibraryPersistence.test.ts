@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { advanceStep, createProgress, currentStep, defaultPreferences, defaultSettings, emptyCharacter, nextSteps, progressFraction } from "./guide";
+import { advanceStep, createProgress, currentStep, defaultPreferences, defaultSettings, emptyCharacter, latestSnapshot, nextSteps, olderThanGuideProgress, progressFraction } from "./guide";
 import * as storage from "./storage";
 import { changeLibrary } from "./libraryTransactions";
 import type { Guide } from "./types";
@@ -41,6 +41,28 @@ it("resumes at the same unfinished step on the dashboard, in the preview and whe
   expect(advanceStep(complete, saved, -1).currentStepId).toBe("step-4");
 });
 
+it("dates a sync by its game capture even after a manual step edit, with level and XP as the fallback", () => {
+  const saved = guide("mine", 2);
+  const capture = "2026-12-01T12:00:00Z";
+  const current = { ...saved.character, source: "addon" as const, level: 49, xp: 1000, updatedAt: capture };
+  const progress = { ...createProgress(saved), level: 49, xp: 1000, profileCapturedAt: capture, updatedAt: "2026-12-10T12:00:00Z" };
+  saved.character = { ...current, name: "Newby" };
+  for (const patch of [{ level: 48, xp: 60000 }, { level: 49, xp: 100 }]) {
+    const old = { ...current, ...patch, updatedAt: undefined };
+    expect(latestSnapshot(current, old)).toBe(current);
+    expect(olderThanGuideProgress(saved, progress, old)).toBe(true);
+    expect(createProgress(saved, { ...old, name: "Newby" })).toMatchObject({ level: 49, xp: 1000 });
+  }
+  for (const updatedAt of ["2026-12-01T13:00:00Z", undefined]) {
+    const levelUp = { ...current, level: 50, xp: 20, updatedAt };
+    expect(latestSnapshot(current, levelUp)).toBe(levelUp);
+    expect(olderThanGuideProgress(saved, progress, levelUp)).toBe(false);
+  }
+  const manual = { ...current, source: "manual" as const, level: 47, xp: 0 };
+  expect(latestSnapshot(current, manual)).toBe(manual);
+  expect(olderThanGuideProgress(saved, progress, manual)).toBe(false);
+});
+
 function browserStorage(limit = 60_000) {
   const entries = new Map<string, string>();
   let blocked = "";
@@ -60,6 +82,17 @@ function browserStorage(limit = 60_000) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps the prior addon character and its guide progress together if a sync exceeds storage quota", () => {
+  const browser = browserStorage();
+  const saved = guide("mine", 2);
+  const previous = createProgress(saved);
+  storage.saveProfile(saved.character, { mine: previous });
+  browser.block(storage.storageKeys().progress);
+  expect(() => storage.saveProfile({ ...saved.character, level: 49 }, { mine: { ...previous, level: 49 } })).toThrow();
+  expect(storage.loadProfile()).toEqual(saved.character);
+  expect(storage.loadProgressMap()).toEqual({ mine: previous });
+});
 
 it("retains long routes and Unicode names across a reload when their JSON exceeds the available space", () => {
   const browser = browserStorage();

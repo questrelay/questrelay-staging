@@ -4,7 +4,7 @@ import { CharacterEditor } from "../components/CharacterEditor";
 import { PreferencesEditor } from "../components/PreferencesEditor";
 import { GenerationView } from "../components/GenerationView";
 import { Badge, Button, Card, PageHeader, SectionTitle, Select } from "../components/ui";
-import { defaultPreferences, emptyCharacter } from "../core/guide";
+import { defaultPreferences, emptyCharacter, latestSnapshot } from "../core/guide";
 import { sameCharacterIdentity } from "../core/characterLocations";
 import { classInfo, defaultDungeons, raceInfo, professionName } from "../core/data";
 import { suggestedWorkers } from "../core/parallel";
@@ -37,14 +37,6 @@ function searchTimeLabel(ms: number): string {
   return `${minutes}m ${seconds}s`;
 }
 
-function latestSnapshot(previous: CharacterProfile, report: CharacterProfile): CharacterProfile {
-  // A persisted report omits unknown fields. Keep the whole chosen snapshot,
-  // including its own bags, bind, professions and map coordinate system.
-  const previousTime = previous.source === "addon" ? Date.parse(previous.updatedAt ?? "") : NaN;
-  const reportTime = Date.parse(report.updatedAt ?? "");
-  return previousTime > reportTime ? previous : report;
-}
-
 function matchesWizardCharacter(current: CharacterProfile, report: CharacterProfile, source: Guide | null | undefined,
   reportMatchesGuide: boolean): boolean {
   if (!source) return sameCharacter(current, report);
@@ -70,7 +62,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     // Keep the guide's snapshot, but take the live profile when it is the same
     // character so the rebuilt route starts from the current level and log.
     if (profile && profileMatchesSource) {
-      return latestSnapshot(source.character, profile);
+      return latestSnapshot(source.character, profile, dataset);
     }
     return source.character;
   });
@@ -115,9 +107,9 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     if (!profile) return;
     setCharacter((current) => {
       if (current === blankCharacter || !current.name.trim()) return profile;
-      return matchesWizardCharacter(current, profile, source, profileMatchesSource) ? latestSnapshot(current, profile) : current;
+      return matchesWizardCharacter(current, profile, source, profileMatchesSource) ? latestSnapshot(current, profile, dataset) : current;
     });
-  }, [profile, source, profileMatchesSource, blankCharacter]);
+  }, [dataset, profile, source, profileMatchesSource, blankCharacter]);
 
   const onDone = useCallback(
     async (guide: Guide): Promise<string | null> => {
@@ -229,7 +221,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
               const next = await syncProfile();
               if (next) setCharacter(current => {
                 const matchesGuide = Boolean(source && guideForProfile(guides, next, source.id)?.id === source.id);
-                if (matchesWizardCharacter(current, next, source, matchesGuide)) return latestSnapshot(current, next);
+                if (matchesWizardCharacter(current, next, source, matchesGuide)) return latestSnapshot(current, next, dataset);
                 return regenerating ? current : next;
               });
             }}
@@ -243,9 +235,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
         <div className="wizard-layout">
           <Card className="wizard-main">
             <SectionTitle title="Who is leveling?" hint="Pick a fresh character or start from the one you already play." />
-            <CharacterEditor character={character} onChange={next => setCharacter(current =>
-              next.source === "addon" && sameCharacterIdentity(current, next) ? latestSnapshot(current, next) : next
-            )} targetLevel={targetLevel} onTargetChange={setTargetLevel} />
+            <CharacterEditor character={character} onChange={setCharacter} targetLevel={targetLevel} onTargetChange={setTargetLevel} />
             <div className="wizard-footer">
               <span className="muted small">Your race and class decide which quests are available.</span>
               <Button variant="primary" onClick={() => setStep("journey")}>Continue <ArrowRight size={16} /></Button>

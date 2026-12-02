@@ -20,7 +20,7 @@ import { profileMapPosition, questXpFactor, xpForLevel } from "./data";
 import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
 import { normalizeProfessions } from "./professions";
-import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady, questObjectiveCount, questObjectiveProgress } from "./questInventory";
+import { carriedQuestId, completedQuestHistory, matchedLogObjective, questLogReady, questObjectiveCount, questObjectiveProgress, questsNamed } from "./questInventory";
 
 export const STANDINGS: { key: Standing; label: string; points: number }[] = [
   { key: "friendly", label: "Friendly", points: 3000 },
@@ -158,7 +158,8 @@ export function cloneGuide(guide: Guide): Guide {
 }
 
 export function createProgress(guide: Guide, profile?: CharacterProfile | null): GuideProgress {
-  const character = profile && sameCharacterIdentity(guide.character, profile) ? profile : guide.character;
+  const matched = profile && sameCharacterIdentity(guide.character, profile) ? latestSnapshot(guide.character, profile) : guide.character;
+  const character = behindInLevelOrXp(matched, guide.character) ? guide.character : matched;
   return {
     guideId: guide.id,
     completed: [],
@@ -168,6 +169,63 @@ export function createProgress(guide: Guide, profile?: CharacterProfile | null):
     source: "manual",
     updatedAt: new Date().toISOString(),
   };
+}
+
+function behindInLevelOrXp(sample: { level: number; xp: number }, reference: { level: number; xp: number }): boolean {
+  return sample.level < reference.level || (sample.level === reference.level && sample.xp < reference.xp);
+}
+
+/** Choose a snapshot, retaining verifiable one-time breadcrumb closures when the catalog is available. */
+export function latestSnapshot(previous: CharacterProfile, report: CharacterProfile, dataset?: Dataset | null): CharacterProfile {
+  if (previous.source !== "addon" || report.source !== "addon") return report;
+  const previousTime = Date.parse(previous.updatedAt ?? "");
+  const reportTime = Date.parse(report.updatedAt ?? "");
+  if (Number.isFinite(previousTime) && Number.isFinite(reportTime) && previousTime !== reportTime) {
+    return previousTime > reportTime ? retainBreadcrumbHistory(dataset, previous, report) : retainBreadcrumbHistory(dataset, report, previous);
+  }
+  if (previous.level === report.level && previous.xp === report.xp && Number.isFinite(previousTime) && !Number.isFinite(reportTime)) {
+    return retainBreadcrumbHistory(dataset, previous, report);
+  }
+  return behindInLevelOrXp(report, previous) ? retainBreadcrumbHistory(dataset, previous, report) : retainBreadcrumbHistory(dataset, report, previous);
+}
+
+/** A partial completion export may omit earlier one-time turn-ins. Everything else belongs to this capture. */
+export function retainBreadcrumbHistory(dataset: Dataset | null | undefined, newer: CharacterProfile, earlier: CharacterProfile): CharacterProfile {
+  if (newer === earlier || !dataset?.meta.permanentBreadcrumbTargets?.length || !newer.realm?.trim() || !sameCharacterIdentity(earlier, newer) ||
+      earlier.source !== "addon" || newer.source !== "addon" || newer.level < earlier.level) return newer;
+  const previousDone = completedQuestHistory(dataset, earlier);
+  const reportIds = new Set(newer.questsDone);
+  const candidates = dataset.meta.permanentBreadcrumbTargets.filter(id => previousDone.has(id) && !reportIds.has(id));
+  if (!candidates.length) return newer;
+  // Re-importing an unchanged log already proves its own mandatory prerequisites.
+  const reportedBefore = new Set(earlier.questsDone);
+  const currentProof = completedQuestHistory(dataset, newer);
+  const missing = candidates.filter(id => reportedBefore.has(id) || !currentProof.has(id));
+  if (!missing.length) return newer;
+  const carried = new Set<number>();
+  for (const entry of newer.questLog) {
+    const id = carriedQuestId(dataset, entry, newer);
+    if (id) carried.add(id);
+    else for (const match of questsNamed(dataset, entry.title, newer)) {
+      if (!match.instantTurnIn && match.minLevel <= newer.level) carried.add(match.id);
+    }
+  }
+  // An earlier one-time turn-in now active is positive evidence these histories do not belong together.
+  if (missing.some(id => carried.has(id) || dataset.questById.get(id)?.breadcrumb.some(intro => carried.has(intro)))) return newer;
+  return { ...newer, questsDone: [...newer.questsDone, ...missing] };
+}
+
+export function olderThanGuideProgress(guide: Guide, progress: GuideProgress, profile: CharacterProfile): boolean {
+  if (profile.source !== "addon") return false;
+  const observed = progress.profileCapturedAt !== undefined || progress.source === "addon" || guide.character.source === "addon";
+  if (!observed) return false;
+  const guideCapture = guide.character.source === "addon" ? guide.character.updatedAt : undefined;
+  const previousTime = Date.parse(progress.profileCapturedAt ?? guideCapture ?? "");
+  const reportTime = Date.parse(profile.updatedAt ?? "");
+  if (Number.isFinite(reportTime) && Number.isFinite(previousTime) && reportTime !== previousTime) {
+    return reportTime < previousTime;
+  }
+  return behindInLevelOrXp(profile, progress);
 }
 
 /** Both optional snapshots have been matched to this character in the saved library. */
@@ -267,8 +325,11 @@ export function applyProfile(
   progress: GuideProgress,
   profile: CharacterProfile,
 ): GuideProgress {
+  const captured = Date.parse(profile.updatedAt ?? "");
+  const behind = behindInLevelOrXp(profile, progress);
+  if (olderThanGuideProgress(guide, progress, profile)) return progress;
   const completed = new Set(progress.completed);
-  const doneIds = completedQuestHistory(dataset, profile);
+  const doneIds = completedQuestHistory(dataset, retainBreadcrumbHistory(dataset, profile, guide.character));
 
   // Quests the player is carrying. An accept step is done, and when every objective is
   // ticked the objective steps are done too, which leaves the turn-in as the next step.
@@ -375,8 +436,9 @@ export function applyProfile(
     ...progress,
     completed: [...completed],
     currentStepId: current?.id ?? null,
-    level: Math.max(progress.level, profile.level),
-    xp: profile.xp,
+    level: behind ? progress.level : profile.level,
+    xp: behind ? progress.xp : profile.xp,
+    ...(profile.source === "addon" ? { profileCapturedAt: Number.isFinite(captured) ? profile.updatedAt : progress.profileCapturedAt ?? null } : {}),
     source: "addon",
     updatedAt: new Date().toISOString(),
   };
@@ -462,6 +524,7 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
   return {
     name: profile.name?.trim() || "Imported character",
     realm: profile.realm,
+    playerGuid: typeof profile.playerGuid === "string" && /^Player-\d+-[0-9a-f]+$/i.test(profile.playerGuid) ? profile.playerGuid : undefined,
     race,
     class: cls,
     level,

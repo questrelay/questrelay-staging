@@ -71,8 +71,9 @@ export function loadProfile(): CharacterProfile | null {
   return read<CharacterProfile | null>(KEYS.profile, null);
 }
 
-export function saveProfile(profile: CharacterProfile | null): void {
-  writePlannerValue(localStorage, KEYS.profile, profile);
+/** Keep the observed character and progress derived from it in one storage transaction. */
+export function saveProfile(profile: CharacterProfile | null | undefined, progress?: Record<string, GuideProgress>): void {
+  writePlannerValues(localStorage, { ...(profile !== undefined && { profile }), ...(progress && { progress }) });
 }
 
 function isCharacterLocationKey(key: string): boolean {

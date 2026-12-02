@@ -45,14 +45,15 @@ export function CharacterEditor({
     onChange({ ...character, race: id, class: nextClass, zone: dataset.meta.startZones[String(id)] ?? character.zone, source: "manual" });
   };
 
-  const importPaste = () => {
+  const importPaste = async () => {
     try {
       const parsed = parseProfile(paste, dataset);
-      setProfile(parsed);
-      onChange({ ...parsed });
+      const result = await setProfile(parsed);
+      if (!result) return;
+      onChange({ ...result.character });
       setPasting(false);
       setPaste("");
-      notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
+      if (result.saved) notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
     } catch (error) {
       notify(`Could not read that profile: ${String(error)}`, "error");
     }

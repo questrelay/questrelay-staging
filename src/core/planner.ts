@@ -915,6 +915,7 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
     failure = finishTravel(state);
   }
   if (failure) throw new InvalidRouteError(`Quest Relay rejected an invalid route. ${failure}`);
+  addHammerfallReminder(state.dataset, state.steps);
   const summary = summarize(state);
   throwIfAborted(state);
   state.onProgress?.({
@@ -1346,6 +1347,24 @@ interface LocalQuestBlock {
   start: Location;
   end: Location;
   quest: Quest;
+}
+
+/** Drum Fel can offer Call to Arms on a visit that precedes Tallow's optional introduction. */
+function addHammerfallReminder(dataset: Dataset, steps: GuideStep[]): void {
+  const pickup = steps.findIndex(step => step.questId === 676 && step.kind === "accept");
+  if (pickup <= 0) return;
+  const drumFel = dataset.questById.get(677)?.start;
+  if (!located(drumFel)) return;
+  for (let i = 0; i < pickup; i++) {
+    const step = steps[i];
+    if (!step.npcId || (step.kind !== "turnin" && step.kind !== "accept") ||
+        !located(step) || !sameQuestCamp(dataset, step, drumFel)) continue;
+    const hint = "Turn in The Hammer May Fall before accepting Drum Fel's Call to Arms.";
+    // Keep the reminder with the contact line that the in-game compass displays.
+    const [contact, ...details] = (step.detail ?? "").split(" · ");
+    steps[i] = { ...step, detail: [contact ? `${contact}. ${hint}` : hint, ...details].join(" · ") };
+    return;
+  }
 }
 
 function finishTravel(state: PlannerState): string | undefined {
