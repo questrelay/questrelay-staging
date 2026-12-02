@@ -70,6 +70,7 @@ import forever_couriers
 import forever_client_starters
 import reviewed_prerequisites
 import reviewed_class_actions
+import reviewed_combat_camps
 import negolash
 from forever_item_actions import apply_item_action
 
@@ -870,6 +871,7 @@ def main() -> None:
     if (guard := npcs.get(12474)) and guard["zone_id"] == 1637:
         if {p["zone"] for p in spawns.get(("npc", 12474), [])} == {331}:
             guard["zone_id"] = 331
+    reviewed_combat_camps.apply_levels(npcs)
     npc_names = {r["id"]: r["name"] for r in npc_rows}
 
     object_rows = rows(con, "SELECT id, name, zone_id FROM m_object")

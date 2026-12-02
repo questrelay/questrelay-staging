@@ -4,20 +4,26 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 ## December 2 route replay
 
-The per-quest run exercised 61,209 scenarios and replayed 83,633 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,209 scenarios and replayed 83,565 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,783 |
+| Starting at pickup with the required character eligibility | 3,779 |
 | Starting with the needed materials | 588 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 181 |
+| Starting with an explicit client-ready hand-in | 185 |
 | No hand-in in the tested scenarios | 209 |
 
 The 209 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,761 steps covering 1,576 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,044 steps covering 1,504 distinct quests. It found zero violations of the checked rules.
+
+## Outdoor combat levels in Forever
+
+For 17 outdoor enemies, the imported level range was missing or disagreed with both a Forever NPC record and kills recorded in the same region. At level 38, a solo Alliance or Horde character on *A Taste of the Sea* can collect eyes from Murloc Oracles. The stronger Murloc Warriors first qualify at level 39 under the planner’s solo combat setting. [Oracle](https://nether.wowhead.com/forever/tooltip/npc/255898) · [Warrior](https://nether.wowhead.com/forever/tooltip/npc/256801) · [Reviewed levels](../scripts/reviewed_combat_camps.py)
+
+Both fights for *Unfriendly Competition* become eligible at level 41. Both fights for *Unchecked Expansion* become eligible at 43. The Eastsea Bombardier objective now has a waypoint at 78.23, 34.71 in Riverglades. A player recorded that kill while working on the quest, and the location is within two yards of the Forever map point. The waypoint applies only to the kill objective. The location of a separate Silk Cloth drop remains unverified. [Bombardier](https://nether.wowhead.com/forever/tooltip/npc/257916) · [Recorded build](https://github.com/JIVESCORP/eg-link-output-wowf/tree/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71037)
 
 ## December 2 contact and fishing checks
 

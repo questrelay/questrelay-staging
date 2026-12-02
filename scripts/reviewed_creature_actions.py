@@ -42,7 +42,12 @@ def apply(quest, row, spawns):
         target = obj["target"]
         if obj["type"] not in ("creature", "killcredit"):
             continue
-        if (qid, target) in DIALOGUE:
+        if (qid, target) == (95122, 257916) and not obj["locations"]:
+            # 71037: Bombardier corpse in a window scoped solely to this kill
+            # quest. The Forever map corroborates the camp at 78.2, 34.7.
+            # A kill waypoint supplies no evidence for a particular item drop.
+            obj["locations"] = [{"zone": 16591, "area": 16591, "x": 78.23, "y": 34.71}]
+        elif (qid, target) in DIALOGUE:
             interact(obj, "talk", *DIALOGUE[qid, target])
             if qid == 95647:
                 obj["instanceArea"] = 16732
