@@ -37,37 +37,38 @@ function searchTimeLabel(ms: number): string {
   return `${minutes}m ${seconds}s`;
 }
 
-function withSyncedProfile(previous: CharacterProfile, profile: CharacterProfile): CharacterProfile {
-  return {
-    ...previous,
-    ...profile,
-    // Stored JSON omits unknown fields. Take identity and position from the same report.
-    realm: profile.realm,
-    zone: profile.zone,
-    zoneName: profile.zoneName,
-    x: profile.x,
-    y: profile.y,
-    updatedAt: profile.updatedAt,
-    // Older addons could not read professions.
-    professions: profile.professions?.length ? profile.professions : previous.professions,
-  };
+function latestSnapshot(previous: CharacterProfile, report: CharacterProfile): CharacterProfile {
+  // A persisted report omits unknown fields. Keep the whole chosen snapshot,
+  // including its own bags, bind, professions and map coordinate system.
+  const previousTime = previous.source === "addon" ? Date.parse(previous.updatedAt ?? "") : NaN;
+  const reportTime = Date.parse(report.updatedAt ?? "");
+  return previousTime > reportTime ? previous : report;
+}
+
+function matchesWizardCharacter(current: CharacterProfile, report: CharacterProfile, source: Guide | null | undefined,
+  reportMatchesGuide: boolean): boolean {
+  if (!source) return sameCharacter(current, report);
+  return sameCharacterIdentity(current, report) || (reportMatchesGuide && sameCharacterIdentity(current, source.character));
 }
 
 export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const { dataset, profile, characterLocation, activeGuide, guides, addGuide, replaceGuide, syncProfile, navigate } = useApp();
   // Keep the route this wizard started with. A regenerated route in another tab
   // must be reviewed before this candidate can replace it.
-  const [original] = useState(() => regenerateId ? guides.find(guide => guide.id === regenerateId) : null);
-  const source = regenerateId ? original : activeGuide;
+  const [source] = useState(() => {
+    if (regenerateId) return guides.find(guide => guide.id === regenerateId);
+    return profile ? guideForProfile(guides, profile, activeGuide?.id ?? null) : activeGuide;
+  });
   const profileMatchesSource = Boolean(source && profile && guideForProfile(guides, profile, source.id)?.id === source.id);
+  const [blankCharacter] = useState(() => emptyCharacter());
   const regenerating = Boolean(regenerateId);
   const [step, setStep] = useState<Step>(() => (regenerateId ? "journey" : "character"));
   const [character, setCharacter] = useState<CharacterProfile>(() => {
-    if (!source) return profile ?? emptyCharacter(1, 1, 1);
+    if (!source) return profile ?? blankCharacter;
     // Keep the guide's snapshot, but take the live profile when it is the same
     // character so the rebuilt route starts from the current level and log.
     if (profile && profileMatchesSource) {
-      return withSyncedProfile(source.character, profile);
+      return latestSnapshot(source.character, profile);
     }
     return source.character;
   });
@@ -111,24 +112,19 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   useEffect(() => {
     if (!profile) return;
     setCharacter((current) => {
-      const matches = source
-        ? sameCharacterIdentity(current, profile) || (profileMatchesSource && sameCharacterIdentity(current, source.character))
-        : sameCharacter(current, profile);
-      if (!current.name.trim() || matches) {
-        return withSyncedProfile(current, profile);
-      }
-      return current;
+      if (current === blankCharacter || !current.name.trim()) return profile;
+      return matchesWizardCharacter(current, profile, source, profileMatchesSource) ? latestSnapshot(current, profile) : current;
     });
-  }, [profile, source, profileMatchesSource]);
+  }, [profile, source, profileMatchesSource, blankCharacter]);
 
   const onDone = useCallback(
     async (guide: Guide): Promise<string | null> => {
       if (regenerating) {
-        return original ? (await replaceGuide(original, guide, character))?.id ?? null : null;
+        return source ? (await replaceGuide(source, guide, character))?.id ?? null : null;
       }
       return await addGuide(guide) ? guide.id : null;
     },
-    [addGuide, character, original, regenerating, replaceGuide],
+    [addGuide, character, source, regenerating, replaceGuide],
   );
 
   const requestPreview = useMemo<PlanRequest>(
@@ -161,7 +157,8 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const syncAgeMinutes = profile?.source === "addon" && profile.updatedAt
     ? Math.max(0, (Date.now() - Date.parse(profile.updatedAt)) / 60_000)
     : null;
-  const staleProfile = syncAgeMinutes != null && syncAgeMinutes >= 10;
+  const staleProfile = syncAgeMinutes != null && syncAgeMinutes >= 10 && profile &&
+    matchesWizardCharacter(character, profile, source, profileMatchesSource);
 
   const generate = () => {
     setRequest({ ...requestPreview, preferences: { ...preferences, targetLevel } });
@@ -227,7 +224,11 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
             icon={<RefreshCw size={14} />}
             onClick={async () => {
               const next = await syncProfile();
-              if (next) setCharacter(next);
+              if (next) setCharacter(current => {
+                const matchesGuide = Boolean(source && guideForProfile(guides, next, source.id)?.id === source.id);
+                if (matchesWizardCharacter(current, next, source, matchesGuide)) return latestSnapshot(current, next);
+                return regenerating ? current : next;
+              });
             }}
           >
             Sync and use this character
@@ -239,7 +240,9 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
         <div className="wizard-layout">
           <Card className="wizard-main">
             <SectionTitle title="Who is leveling?" hint="Pick a fresh character or start from the one you already play." />
-            <CharacterEditor character={character} onChange={setCharacter} targetLevel={targetLevel} onTargetChange={setTargetLevel} />
+            <CharacterEditor character={character} onChange={next => setCharacter(current =>
+              next.source === "addon" && sameCharacterIdentity(current, next) ? latestSnapshot(current, next) : next
+            )} targetLevel={targetLevel} onTargetChange={setTargetLevel} />
             <div className="wizard-footer">
               <span className="muted small">Your race and class decide which quests are available.</span>
               <Button variant="primary" onClick={() => setStep("journey")}>Continue <ArrowRight size={16} /></Button>
