@@ -76,6 +76,8 @@ test("an exact quest search explains a closed Hammerfall pickup from the guide's
     assert.match(await result.innerText(), /Call to Arms \(#677\) was already in the quest log/i);
     assert.equal(await page.getByRole("button", { name: "Collect 676 supplies", exact: true }).count(), 0);
   }
+  await search.fill("#339");
+  await page.getByText(/The Green Hills of Stranglethorn \(#338\) must be in your quest log/).waitFor();
   await page.getByRole("button", { name: "Travel", exact: true }).click();
   assert.equal(await page.getByRole("region", { name: "Quest catalog matches" }).count(), 0);
 });

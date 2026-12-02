@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useApp } from "../state";
+import { profileForGuide, useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { GuideStepList } from "../components/GuideStepList";
 import { auctionStandingOutlook } from "../core/auctionStandings";
@@ -24,7 +24,6 @@ import {
 } from "../core/guide";
 import { classInfo, raceInfo, remainingXpToCap } from "../core/data";
 import { confirmAction, copyAddonGuide } from "../core/desktop";
-import { sameCharacterIdentity } from "../core/characterLocations";
 import { startingReputation } from "../core/reputationSources";
 import { hasMapPosition } from "../core/mapWalks";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Stat, Tabs } from "../components/ui";
@@ -57,7 +56,7 @@ export function GuidePage({ id }: { id: string }) {
   const guide = guides.find((g) => g.id === id);
   const outlook = useMemo(() => auctionStandingOutlook(guide), [guide]);
   const auctionItems = useMemo(() => auctionShoppingList(guide?.steps ?? []), [guide]);
-  const profile = guide && syncedProfile && sameCharacterIdentity(syncedProfile, guide.character) ? syncedProfile : null;
+  const profile = guide ? profileForGuide(guides, syncedProfile, guide) : null;
   const progress = guide ? progressMap[guide.id] ?? createProgress(guide, profile) : undefined;
   const cls = guide && dataset ? classInfo(dataset, guide.character.class) : undefined;
   const race = guide && dataset ? raceInfo(dataset, guide.character.race) : undefined;

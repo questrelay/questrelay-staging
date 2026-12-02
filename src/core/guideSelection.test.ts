@@ -45,6 +45,17 @@ describe("matching a synced profile to a guide", () => {
     expect(guideForProfile([other, forever], player("Classic"), other.id)).toBeUndefined();
   });
 
+  it("prioritizes a confirmed player ID and leaves an unidentified export unassigned after a name is reused", () => {
+    const saved = { ...classic, character: { ...classic.character, source: "addon" as const } };
+    const first = { ...saved, id: "old", character: { ...saved.character, playerGuid: "Player-1-AA" } };
+    const second = { ...saved, id: "new", character: { ...saved.character, playerGuid: "Player-1-BB" } };
+    const namesakes = [saved, first, second];
+    expect(guideForProfile(namesakes, second.character, saved.id)).toBe(second);
+    expect(guideForProfile(namesakes, saved.character, first.id)).toBeUndefined();
+    expect(guideForProfile([saved, first], second.character, saved.id)).toBeUndefined();
+    expect(guideForProfile([saved, first], saved.character, first.id)).toBe(first);
+  });
+
   it("requires a valid normalized name and matching realm for exact identity", () => {
     expect(sameCharacterIdentity(player(" Classic ", "MARA"), player("classic", " Mara "))).toBe(true);
     expect(sameCharacterIdentity(player(), player("Classic"))).toBe(false);

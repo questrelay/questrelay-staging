@@ -40,7 +40,8 @@ function searchTimeLabel(ms: number): string {
 function matchesWizardCharacter(current: CharacterProfile, report: CharacterProfile, source: Guide | null | undefined,
   reportMatchesGuide: boolean): boolean {
   if (!source) return sameCharacter(current, report);
-  return sameCharacterIdentity(current, report) || (reportMatchesGuide && sameCharacterIdentity(current, source.character));
+  if (sameCharacterIdentity(current, source.character)) return reportMatchesGuide;
+  return sameCharacterIdentity(current, report);
 }
 
 export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {

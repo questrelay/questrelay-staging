@@ -2929,19 +2929,22 @@ function objectiveMobXp(state: PlannerState, quest: Quest, objective: PlannedObj
   return Math.round(mobXp(state.level, mobLevel) * count);
 }
 
-/** Pay only explicitly required kills. Award reputation before each kill's XP
- * so a level-up or a standing cap can change what the next kill pays. */
-function addQuestKills(state: PlannerState, target: number | null, mobLevel: number, count: number): void {
+/** Pay required kills. A loot step already includes its estimated combat XP. */
+function addQuestKills(state: PlannerState, target: number | null, mobLevel: number, count: number, source: "slay" | "loot" = "slay"): void {
   const mob = target != null ? state.index.killAwards.get(target) : null;
   const side = mob ? raceInfo(state.dataset, state.character.race)?.faction : undefined;
   for (let i = 0; i < count; i++) {
     if (mob) {
       for (const [id, points] of killStandings(mob, state.reputation, state.level, side)) {
-        recordPayout(state, id, points - (state.reputation.get(id) ?? 0), `kill/${mob.creatureId}`, mob.name);
-        state.reputation.set(id, points);
+        const current = state.reputation.get(id) ?? 0;
+        // A +5 cartel kill yields +2 or +3 to siblings. A minimum count
+        // can only promise the smaller whole-number award for each corpse.
+        const gain = source === "loot" ? Math.floor(points - current) : points - current;
+        recordPayout(state, id, gain, `kill/${mob.creatureId}`, mob.name);
+        state.reputation.set(id, current + gain);
       }
     }
-    if (state.level < 60) addXp(state, mobXp(state.level, mobLevel), "mobs");
+    if (source === "slay" && state.level < 60) addXp(state, mobXp(state.level, mobLevel), "mobs");
   }
 }
 
@@ -5421,8 +5424,16 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
     }
     for (const item of others.values()) work += objectiveWorkMinutes(state, item.quest, item.objective);
 
-    const farms = [...claims].map(([id, { level, drops }]) =>
-      batchFarmWork(state, drops[0].source, level, killGroups.get(id)?.amount ?? 0, drops));
+    const farms = [...claims].map(([id, { level, drops }]) => {
+      const kill = killGroups.get(id);
+      const minimum = Math.max(...drops.map(d => state.index.minimumLootKills(d.itemId, d.source, d.amount)));
+      // Different items can come from the same corpse. Slays at another stop
+      // may already cover these kills; leave that credit at the slay step.
+      const separateSlays = minimum > 0 && objectives.some(o => isKillObjective(o.objective) &&
+        o.objective.target === id && !stop.objectives.includes(o));
+      const extraConfirmed = separateSlays ? 0 : Math.max(0, minimum - (kill?.confirmed ?? 0));
+      return { id, extraConfirmed, ...batchFarmWork(state, drops[0].source, level, kill?.amount ?? 0, drops) };
+    });
     for (const farm of farms) work += farm.minutes;
 
     const primary =
@@ -5489,8 +5500,9 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
       const estimated = kill.amount - kill.confirmed;
       if (estimated > 0) addXp(state, objectiveMobXp(state, kill.quest, { ...kill.objective, amount: estimated }), "mobs");
     }
-    for (const { extraKills, mobLevel } of farms) {
+    for (const { id, extraKills, mobLevel, extraConfirmed } of farms) {
       addXp(state, farmXp(state, mobLevel, extraKills), "mobs");
+      if (extraConfirmed) addQuestKills(state, id, mobLevel, extraConfirmed, "loot");
     }
     for (const item of others.values()) addXp(state, objectiveMobXp(state, item.quest, item.objective), "mobs");
     step.xp = state.xpTotal - startingXp || undefined;
@@ -5847,6 +5859,13 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       addQuestKills(state, objective.target, targetLevelFor(state, quest, objective, location), objective.amount || 1);
     } else {
       addXp(state, objectiveXp ?? objectiveMobXp(state, quest, objective, location), "mobs");
+      if (!purchase && objective.type === "item" && location.sourceId != null) {
+        const minimum = state.index.minimumLootKills(objective.target, location, objective.amount);
+        // The estimated fights may level the character past a gray cutoff
+        // before the final successful drops. Price these kills at the later level.
+        if (minimum && !objectives.some(o => isKillObjective(o) && o.target === location.sourceId))
+          addQuestKills(state, location.sourceId, targetLevelFor(state, quest, objective, location), minimum, "loot");
+      }
     }
     step.xp = state.xpTotal - startingXp || undefined;
     if (objective.returnEachTo) state.position = objective.returnEachTo;

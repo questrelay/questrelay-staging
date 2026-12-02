@@ -30,6 +30,17 @@ export function dropsOneAtATime(item: number | null | undefined, npc: number | u
   return item != null && npc != null && (knownSingles.get(item)?.has(npc) ?? false);
 }
 
+/** Minimum personal kills when following one identified outdoor crystal loot step.
+ * Geologist solo loot windows agree with the reference table's single drop per corpse.
+ * Strip Miner crystal stack sizes have no Forever measurements, so claim only the first kill. */
+export function minimumCrystalKills(item: number | null | undefined, point: Location, missing: number): number {
+  if (missing <= 0 || point.zone !== 33 || point.source !== "npc" || point.instanceEntrance || point.skinningSkill ||
+      point.sharedLootNpcs?.length || point.sharedCamp) return 0;
+  if (point.sourceId === 1096 && item === 4106 && dropsOneAtATime(item, point.sourceId)) return missing;
+  if (point.sourceId === 674 && item === 3917 && point.documentedLoot) return 1;
+  return 0;
+}
+
 /** Probabilities of 0..limit successes from independent pulls. Log space handles
  * rates near 0 or 1, even when a full camp missing the item is vanishingly rare. */
 function binomial(slots: number, chance: number, limit: number): number[] {

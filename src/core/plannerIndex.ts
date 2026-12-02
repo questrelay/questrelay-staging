@@ -1,3 +1,4 @@
+import { minimumCrystalKills, sharedCampAt } from "./lootTiming";
 import { questOfferRelations } from "./questOfferRelations";
 import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
 import { canDoUnmappedInstanceObjective, canPickChestLock, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
@@ -6,7 +7,7 @@ import { buildReputationCamps, type ReputationCamp } from "./reputationCamps";
 import { prepareFarmObjective } from "./questFarmTools";
 import { questRewardAmount } from "./reputationSources";
 import { carriedQuestId, completedQuestHistory, isNamedEvent, missingQuestItems, questMaterialCosts, questObjectiveProgress, questsNamed, summonReagentCosts } from "./questInventory";
-import type { Dataset, Dungeon, MobReputation, PlanRequest, Quest, QuestObjective } from "./types";
+import type { Dataset, Dungeon, Location, MobReputation, PlanRequest, Quest, QuestObjective } from "./types";
 
 export type PlannedObjective = QuestObjective & {
   unverifiedKills?: boolean; componentOf?: string; componentBagTarget?: number; containerContents?: QuestObjective[];
@@ -175,9 +176,17 @@ export class PlannerQuestIndex {
     return result;
   }
 
+  minimumLootKills(item: number | null, point: Location, missing: number): number {
+    if (this.request.character.bagItems == null || this.request.preferences.allowGroupQuests || point.sourceId == null) return 0;
+    const count = minimumCrystalKills(item, point, missing);
+    return count && this.killAwards.get(point.sourceId) && !sharedCampAt(this.dataset, point) ? count : 0;
+  }
+
   hasQuestKillAwards(quest: Quest): boolean {
     return this.objectivesFor(quest).some(objective =>
       (objective.type === "creature" && !objective.unverifiedKills && objective.target != null && this.killAwards.get(objective.target) != null) ||
+      (objective.type === "item" && (objective.target === 3917 || objective.target === 4106) &&
+        objective.locations.some(p => this.minimumLootKills(objective.target, p, objective.amount) > 0)) ||
       (objective.summonQuest && objective.locations.some(p => p.source === "fight" && p.sourceId != null && this.killAwards.get(p.sourceId) != null)));
   }
   private readonly byArea = new Map<number, Dungeon>();

@@ -516,6 +516,29 @@ async function importGameProfile(page, character) {
   await page.evaluate(() => navigator.locks.request("questrelay.v1.library", () => {}));
 }
 
+test("sync follows a recreated character's guide without transferring Hammerfall history to an ambiguous legacy export", async t => {
+  const p = { ...guide.character, realm: "Forever", source: "addon", playerGuid: "Player-1-A1",
+    questsDone: [677], updatedAt: "2026-11-01T00:00:00Z" };
+  const replacement = { ...p, playerGuid: "Player-1-B2", questsDone: [], updatedAt: "2026-11-03T00:00:00Z" };
+  const [page] = await twoTabs(t, { guides: [{ ...guide, character: p },
+    { ...guide, id: "new", name: "New journey", character: replacement }] });
+  await importGameProfile(page, p);
+  const active = id => page.waitForFunction(id => JSON.parse(localStorage.getItem("questrelay.v1.active")) === id, id, { timeout: 4000 });
+  await active("shared");
+  await importGameProfile(page, replacement);
+  await active("new");
+  await importGameProfile(page, { ...p, updatedAt: "2026-11-04T00:00:00Z" });
+  await active("shared");
+  const before = await page.evaluate(() => localStorage.getItem("questrelay.v1.progress"));
+  await importGameProfile(page, { ...replacement, playerGuid: undefined, updatedAt: "2026-11-05T00:00:00Z" });
+  const snapshot = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.profile")));
+  assert.deepEqual(snapshot.questsDone, []);
+  assert.equal(snapshot.playerGuid, undefined);
+  assert.equal(await page.evaluate(() => localStorage.getItem("questrelay.v1.progress")), before);
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+  await page.getByText("Adjust your route", { exact: true }).waitFor();
+});
+
 for (const supersededBy of ["a later read", "a WoW folder change"]) {
   test(`a desktop profile read waiting for storage is discarded after ${supersededBy}`, async t => {
     const page = await browser.newPage();

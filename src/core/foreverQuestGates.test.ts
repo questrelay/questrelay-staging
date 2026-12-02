@@ -27,6 +27,29 @@ it("explains Hammerfall against the starting snapshot, keeping active, permanent
   expect(lookup({}, "not a quest")).toEqual([]);
 });
 
+it("explains quest-log windows, one-time encounters and repeatable exchanges in a saved guide search", () => {
+  const lookup = (questId: number, patch: Partial<CharacterProfile> = {}) => catalogQuestMatches(world,
+    { character: { ...emptyCharacter(1, 1, 60), ...patch }, preferences: defaultPreferences(60) }, "#" + questId)[0].reason;
+  expect(lookup(339)).toContain("The Green Hills of Stranglethorn (#338) must be in your quest log");
+  expect(lookup(339, { questsDone: [338] })).toContain("already turned it in");
+  expect(lookup(339, { questLog: [{ questId: 338, title: "The Green Hills of Stranglethorn" }] })).not.toContain("must be in");
+  expect(lookup(3450, { questsDone: [3448] })).toContain("Start Arcane Runes (#3449)");
+  expect(lookup(1194, { questsDone: [1190] })).toContain("during the hand-in for Keeping Pace (#1190)");
+  expect(lookup(3801)).toContain("ghost form");
+  expect(lookup(5122, { questLog: [{ questId: 5122, title: "The Medallion of Faith" }] })).toContain("chapel");
+  expect(lookup(2749, { questsDone: [2741, 2749] })).toContain("repeatable");
+  expect(lookup(5525, { questsDone: [5525] })).toBe("The starting quest history records a previous turn-in.");
+});
+
+it("shows both sides of the Bloodsail standing requirement, using the guide's starting profile", () => {
+  const reason = (pirates: number, goblins: number) => catalogQuestMatches(world,
+    { character: { ...emptyCharacter(6, 1, 60), reputations: [[87, pirates], [21, goblins]].map(([id, value]) =>
+      ({ id, name: "", value, standing: 4, min: 0, max: 3000 })) }, preferences: defaultPreferences(60) }, "#1036")[0].reason;
+  expect(reason(0, -6001)).toMatch(/Bloodsail Buccaneers.*at least Friendly/);
+  expect(reason(3000, -6000)).toMatch(/Booty Bay.*below Hostile/);
+  expect(reason(3000, -6001)).not.toMatch(/at least|below/);
+});
+
 it("protects Tallow's introduction at Drum Fel or an earlier Hammerfall stop in a newly generated guide", async () => {
   const quests = [638, 655, 676, 677, 678, 679, 680, 92707].map(id => world.questById.get(id)!);
   const scope = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };

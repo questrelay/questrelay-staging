@@ -1,6 +1,8 @@
 import { hasClass, hasRace, isClassQuest, zoneName } from "./data";
+import { formatStandingPoints } from "./guide";
 import { carriedQuestId, completedQuestHistory, questsNamed } from "./questInventory";
 import { questOfferRelations } from "./questOfferRelations";
+import { passesRepGate, startingReputation } from "./reputationSources";
 import type { Dataset, Guide, Quest } from "./types";
 
 export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character" | "preferences">, query: string) {
@@ -15,10 +17,13 @@ export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character
   const done = completedQuestHistory(data, player);
   const held = new Set((player.questLog ?? []).map(entry => carriedQuestId(data, entry, player)));
   const relations = questOfferRelations(data);
+  const standings = startingReputation(data, player);
   const name = (key: number) => `${data.questById.get(key)?.name ?? "Quest"} (#${key})`;
   function status(q: Quest): string {
-    if (held.has(q.id)) return "Already in the quest log at the start of this guide.";
-    if (done.has(q.id)) return "The starting quest history records a previous turn-in.";
+    if (held.has(q.id)) return ["Already in the quest log at the start of this guide.", q.liveTurnIn].filter(Boolean).join(" ");
+    const repeat = data.repeatables.find(r => r.id === q.id);
+    const canRepeat = repeat ? repeat.schedule !== "once" : q.repeatableExchange;
+    if (done.has(q.id) && !canRepeat) return "The starting quest history records a previous turn-in.";
     if (!hasRace(q, player.race)) return "This quest is unavailable to the selected race.";
     if (!hasClass(q, player.class)) return "This quest is unavailable to the selected class.";
     const closes = [q.unavailableAfter, ...(relations.exclusiveWith.get(q.id) ?? [])];
@@ -33,6 +38,24 @@ export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character
     if (prefs.excludedZones?.includes(q.zone)) return `The guide excludes ${zoneName(data, q.zone)}.`;
     if (isClassQuest(q) && prefs.includeClassQuests === false) return "Class quests are turned off for this guide.";
     if (player.level < q.minLevel) return `Requires level ${q.minLevel}. This guide starts at level ${player.level}.`;
+    const parent = q.pickupWhileActive ?? q.activeParent;
+    if (parent && !held.has(parent)) return `${name(parent)} must be in your quest log for this pickup.` +
+      (done.has(parent) ? " Your starting history shows you already turned it in." : "");
+    if (q.offeredAtTurnIn) return `The quest is offered during the hand-in for ${name(q.offeredAtTurnIn)}.` +
+      (done.has(q.offeredAtTurnIn) ? " Your starting history records that hand-in." : "");
+    if (q.availableAfterStarting && !held.has(q.availableAfterStarting) && !done.has(q.availableAfterStarting))
+      return `Start ${name(q.availableAfterStarting)} to unlock this pickup.`;
+    const liveCondition = q.liveOffer || q.liveTurnIn;
+    if (liveCondition) return liveCondition;
+    for (const upper of [false, true]) {
+      const gate = upper ? (q.maxRepGate ?? repeat?.maxRepGate) : (q.minRepGate ?? repeat?.minRepGate);
+      if (!gate || passesRepGate(standings, gate, upper)) continue;
+      const faction = data.factionById.get(gate[0])?.name ?? `Faction ${gate[0]}`;
+      if (gate[1] == null) return `This pickup requires ${faction} reputation. The required standing is unverified.`;
+      const current = standings.get(gate[0]);
+      return `${faction} must be ${upper ? "below" : "at least"} ${formatStandingPoints(gate[1])}.` +
+        (current == null ? " The starting standing is unknown." : ` The guide starts at ${formatStandingPoints(current)}.`);
+    }
     const required = q.preAll.filter(key => !done.has(key));
     if (required.length) return `The starting quest history lacks ${required.map(name).join(", ")}.`;
     const alternatives = [...new Set(q.preAny)];
@@ -42,7 +65,11 @@ export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character
       return missing.length === 1 ? `The starting quest history has no turn-in for ${missing[0]}.` :
         `At guide start, ${remaining} more prerequisite ${remaining === 1 ? "turn-in was" : "turn-ins were"} needed from ${missing.join(", ")}.`;
     }
-    return q.routeRestriction || "This guide has no step for this quest.";
+    if (q.routeRestriction) return q.routeRestriction;
+    if (done.has(q.id)) return repeat?.schedule === "daily"
+      ? "This exchange resets daily. The starting quest history records an earlier turn-in."
+      : "This exchange is repeatable. The starting quest history records an earlier turn-in.";
+    return "This guide has no step for this quest.";
   }
   return matches.map(quest => ({ quest, reason: status(quest) }));
 }

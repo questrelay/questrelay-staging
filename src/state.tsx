@@ -108,7 +108,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lastProfile = useRef<{ dir: string; raw: string; parsed: CharacterProfile } | null>(null);
   const profileRequest = useRef(0);
   const explicitProfileRead = useRef(false);
-  const lastCharacterKey = useRef(activeId && profile ? characterLocationKey(profile.name, profile.realm) ?? "" : "");
+  const lastFollowedProfile = useRef(activeId ? profile : null);
 
   // Older guides can supply a location even if the character hasn't synced since the upgrade.
   const knownLocations = useMemo(() => dataset
@@ -250,7 +250,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const restored = loadProfile();
     // A backup stores the player's explicit active guide, which can belong to
     // a different character than the last synced profile.
-    lastCharacterKey.current = restored ? characterLocationKey(restored.name, restored.realm) ?? "" : "";
+    lastFollowedProfile.current = restored;
     setProfileState(restored);
     setSettingsState(loadSettings(defaultSettings()));
     setCharacterLocationsState(loadCharacterLocations());
@@ -350,7 +350,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void saveLibrary(current => {
         const guide = current.guides.find(g => g.id === guideId);
         if (!guide || guide.routeRevision !== shown.routeRevision) return null;
-        const existing = current.progress[guideId] ?? createProgress(guide, profile);
+        const existing = current.progress[guideId] ?? createProgress(guide, profileForGuide(current.guides, profile, guide));
         return { ...current, progress: { ...current.progress, [guideId]: updater(existing) } };
       }, "Could not save guide progress. Local storage may be full or unavailable.");
     },
@@ -381,14 +381,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const previous = guide && library.progress[guide.id];
           let character = report;
           if (guide) character = latestSnapshot(guide.character, character);
-          if (stored && (sameCharacterIdentity(stored, report) ||
-              (guide && sameCharacter(stored, report) && guideForProfile(library.guides, stored, library.active)?.id === guide.id))) {
+          const canShareStored = stored && (sameCharacterIdentity(stored, report) ||
+              (guide && sameCharacter(stored, report) && guideForProfile(library.guides, stored, library.active)?.id === guide.id)) &&
+            ((stored.playerGuid && report.playerGuid) || knownPlayerGuids(library.guides, report, stored).size <= 1);
+          if (stored && canShareStored) {
             character = latestSnapshot(stored, character);
           }
           const usedReport = character === report;
           const selectedStored = character === stored;
           if (dataset) {
-            for (const evidence of [guide?.character, stored, report]) {
+            for (const evidence of [guide?.character, canShareStored ? stored : null, report]) {
               if (evidence) character = retainBreadcrumbHistory(dataset, character, evidence);
             }
           }
@@ -425,16 +427,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const activeGuide = useMemo(() => guides.find((g) => g.id === activeId) ?? null, [guides, activeId]);
   const activeProgress = useMemo(() => {
     if (!activeGuide) return null;
-    return progressMap[activeGuide.id] ?? createProgress(activeGuide, profile);
-  }, [activeGuide, progressMap, profile]);
+    return progressMap[activeGuide.id] ?? createProgress(activeGuide, profileForGuide(guides, profile, activeGuide));
+  }, [activeGuide, guides, progressMap, profile]);
 
   // When the synced character changes, follow that character's guide. A manual guide
   // choice is left alone until the next profile sync.
   useEffect(() => {
     if (!profile) return;
-    const key = characterLocationKey(profile.name, profile.realm);
-    if (!key || key === lastCharacterKey.current) return;
-    lastCharacterKey.current = key;
+    const last = lastFollowedProfile.current;
+    lastFollowedProfile.current = profile;
+    if (last && sameCharacterIdentity(last, profile) && (last.playerGuid === profile.playerGuid ||
+        knownPlayerGuids(guides, profile, last).size <= 1)) return;
     const match = guideForProfile(guides, profile, activeId);
     if (match && match.id !== activeId) setActiveId(match.id);
   }, [activeId, guides, profile, setActiveId]);
@@ -572,8 +575,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base} (${i})`;
         guide = { ...guide, name };
       }
-      return { guides: [guide, ...current.guides], active: guide.id,
-        progress: { ...current.progress, [guide.id]: createProgress(guide, profile) } };
+      const guides = [guide, ...current.guides];
+      return { guides, active: guide.id,
+        progress: { ...current.progress, [guide.id]: createProgress(guide, profileForGuide(guides, profile, guide)) } };
     }, "Could not save the guide library. Local storage may be full or unavailable.", undefined,
       origin === "generated" ? candidate.timedStartBy : undefined);
     if (!library) return null;
@@ -735,6 +739,24 @@ export function sameCharacter(a: CharacterProfile, b: CharacterProfile): boolean
   return !realmA || !realmB || realmA === realmB;
 }
 
+/** A legacy export can identify a character only until two game IDs fit its name, realm and class. */
+function knownPlayerGuids(guides: Guide[], profile: CharacterProfile, other?: CharacterProfile) {
+  const key = characterLocationKey(profile.name, profile.realm);
+  const ids = new Set<string>();
+  function observe(c: CharacterProfile) {
+    if (c?.source === "addon" && c.playerGuid && c.race === profile.race && c.class === profile.class &&
+        characterLocationKey(c.name, c.realm) === key) ids.add(c.playerGuid);
+  }
+  observe(profile);
+  if (other) observe(other);
+  for (const guide of guides) observe(guide.character);
+  return ids;
+}
+
+export function profileForGuide(guides: Guide[], profile: CharacterProfile | null, guide: Guide): CharacterProfile | null {
+  return profile && guideForProfile(guides, profile, guide.id)?.id === guide.id ? profile : null;
+}
+
 export function guideForProfile(guides: Guide[], profile: CharacterProfile, activeId: string | null): Guide | undefined {
   const nameKey = characterLocationKey(profile.name);
   const profileKey = characterLocationKey(profile.name, profile.realm);
@@ -743,6 +765,9 @@ export function guideForProfile(guides: Guide[], profile: CharacterProfile, acti
   const namesakes = guides.filter(guide => characterLocationKey(guide.character?.name) === nameKey);
   if (profileKey !== nameKey) {
     const exact = namesakes.filter(guide => sameCharacterIdentity(guide.character, profile));
+    const confirmed = exact.filter(g => profile.playerGuid && g.character.playerGuid === profile.playerGuid);
+    if (confirmed.length) return confirmed.find(g => g.id === activeId) ?? confirmed[0];
+    if (knownPlayerGuids(namesakes, profile).size > 1) return undefined;
     if (exact.length) return exact.find(guide => guide.id === activeId) ?? exact[0];
   }
 
