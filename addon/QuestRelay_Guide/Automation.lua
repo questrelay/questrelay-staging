@@ -1277,7 +1277,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
   elseif event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" then
     QuestRelay.bagCountTime = nil
     local step = QuestRelay.Frame and QuestRelay:CurrentStep()
-    if step and ((step.shoppingItem and event == "BAG_UPDATE") or testedSample(step)) then
+    if step and ((step.shoppingItem and (event == "BAG_UPDATE" or QuestRelay:BundleItems(step))) or testedSample(step)) then
       QuestRelay:CheckCurrentObjectives(event == "BAG_UPDATE_DELAYED")
       if QuestRelay.Frame:IsVisible() then QuestRelay:RefreshUI() end
       if QuestRelay.Compass and QuestRelay.Compass:IsVisible() then QuestRelay:RefreshCompass() end

@@ -1,3 +1,4 @@
+import { bundleItem } from "./questBundleItems";
 import { BagSpace } from "./bagSpace";
 import {
   bestObjectiveLocation,
@@ -2580,7 +2581,8 @@ function openQuestBundle(state: PlannerState, quest: Quest, contents: { id: numb
     kind: "use", title: `Open ${state.dataset.items[bundle.id].name}`,
     detail: contents.map(({ id, count }) => `${state.dataset.items[id].name}${count > 1 ? ` ×${count}` : ""}`).join(", "),
     zone: safeZone(state.dataset, state.position.zone, quest.zone), x: state.position.x ?? undefined, y: state.position.y ?? undefined,
-    questId: quest.id, questName: quest.name, shoppingItem: { id: contents[0].id, bagTarget: stock.get(contents[0].id)! },
+    questId: quest.id, questName: quest.name, shoppingItem: { id: contents[0].id, bagTarget: stock.get(contents[0].id)!,
+      ...(bundleContents(bundle).length > 1 && { bundleItems: contents.map(({ id }) => bundleItem(quest, id, stock.get(id)!)) }) },
   });
   return true;
 }

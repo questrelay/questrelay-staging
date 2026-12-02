@@ -801,6 +801,8 @@ export interface JourneyOrigin {
   openingTaxi?: true;
 }
 
+export interface BundleItem { id: number; count: number; result?: number }
+
 export interface GuideStep {
   id: string;
   kind: StepKind;
@@ -880,7 +882,7 @@ export interface GuideStep {
   /** Lowest player level at which the planned fight or set of fights is feasible. */
   minCombatLevel?: number;
   /** A purchase or component collection completes at this carried quantity. */
-  shoppingItem?: { id: number; bagTarget: number; quantity?: number; perObjectiveCredit?: number };
+  shoppingItem?: { id: number; bagTarget: number; quantity?: number; perObjectiveCredit?: number; bundleItems?: BundleItem[] };
   /** Purchase depends on a live auction listing with an unknown price. */
   auctionPurchase?: true;
   /** Copper paid at the trainer for an Apprentice Riding objective. */

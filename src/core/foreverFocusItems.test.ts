@@ -1,8 +1,8 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
-import { decodeGuide, encodeGuide } from "./addon";
-import { emptyCharacter, defaultPreferences } from "./guide";
+import { decodeGuide, encodeGuide, guideToLua } from "./addon";
+import { applyProfile, createProgress, emptyCharacter, defaultPreferences } from "./guide";
 import { planRoute } from "./planner";
 import type { CharacterProfile, Dataset } from "./types";
 
@@ -77,7 +77,8 @@ it("opens Cuely's box once and fills each numbered vial at its own tide pool", a
   const steps = await replay(3568, 2, 52);
   const open = steps.filter(s => s.title === "Open Box of Empty Vials");
   expect(open).toHaveLength(1);
-  expect(open[0].shoppingItem).toEqual({ id: 10687, bagTarget: 1 });
+  expect(open[0].shoppingItem).toMatchObject({ id: 10687, bagTarget: 1,
+    bundleItems: [10687, 10688, 10689, 10690].map(id => ({ id, count: 1, result: id + 4 })) });
   const fills = steps.filter(s => s.title.startsWith("Fill Empty Vial"));
   expect(fills.map(s => [s.objectiveRefs?.[0].index, s.zone, s.x, s.y])).toEqual([
     [1, 16, 47.98, 61.03], [2, 16, 47.84, 51.39], [3, 16, 48.65, 48.5], [4, 16, 47.39, 46.2],
@@ -130,7 +131,8 @@ it("reuses carried and already filled vials before looting the rest of a box", a
   const profile = { questLog: [{ title: "Seeping Corruption", questId: 3568 }], bagFreeSlots: 2,
     bagItems: { 10695: 1, 10687: 1, 10692: 1 } };
   const steps = await replay(3568, 2, 52, profile);
-  expect(steps.find(s => s.title === "Open Box of Empty Vials")?.shoppingItem).toMatchObject({ id: 10689, bagTarget: 1 });
+  expect(steps.find(s => s.title === "Open Box of Empty Vials")?.shoppingItem).toMatchObject({ id: 10689, bagTarget: 1,
+    bundleItems: [{ id: 10689, count: 1, result: 10693 }, { id: 10690, count: 1, result: 10694 }] });
   expect(steps.at(-1)?.kind).toBe("turnin");
   expect(await replay(3568, 2, 52, { ...profile, bagFreeSlots: 1 })).toHaveLength(0);
 });
@@ -161,5 +163,25 @@ it("reserves the paladin's satchel, scryer and barding on a full-catalog Scholom
     const route = await planRoute(world, { character: { ...recent, ...bags }, preferences }, { background: true });
     expect(route.steps.some(s => s.questRewards?.some(r => r.id === quest.id))).toBe(feasible);
     expect(route.steps.some(s => s.kind === "turnin" && s.questId === quest.id)).toBe(feasible);
+  }
+});
+
+it("syncs every vial from a real clipboard, file or older box step, including filled vials", async () => {
+  const quest = world.questById.get(3568)!;
+  const character = { ...emptyCharacter(2, 1, 52), source: "addon" as const, zone: quest.start!.zone!,
+    x: quest.start!.x!, y: quest.start!.y!, questLog: [{ title: quest.name, questId: quest.id }], bagItems: { 10695: 1 } };
+  const catalog = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), repeatables: [], mobReputation: [], dungeons: [] };
+  const guide = await planRoute(catalog, { character, preferences: defaultPreferences(53) });
+  const step = guide.steps.find(s => s.title === "Open Box of Empty Vials")!;
+  expect(guideToLua([guide], guide.id)).toContain("bundleItems={{id=10687,count=1,result=10691},{id=10688,count=1,result=10692},{id=10689,count=1,result=10693},{id=10690,count=1,result=10694}}");
+  const legacy = { ...step, shoppingItem: { id: 10687, bagTarget: 1 } };
+  for (const open of [step, legacy]) {
+    const focused = { ...guide, steps: [open] };
+    const p = createProgress(focused);
+    const partial = applyProfile(catalog, focused, p, { ...character, bagItems: { 10687: 4, 10692: 1, 10689: 1 } });
+    expect(partial.currentStepId).toBe(open.id);
+    const done = applyProfile(catalog, focused, partial, { ...character, bagItems: { 10687: 1, 10692: 1, 10689: 1, 10694: 1 } });
+    expect(done.completed).toContain(open.id);
+    expect(applyProfile(catalog, focused, done, { ...character, bagItems: {} }).completed).toContain(open.id);
   }
 });

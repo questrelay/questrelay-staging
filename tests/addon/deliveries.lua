@@ -106,3 +106,46 @@ send("UPDATE_FACTION")
 assert(QuestRelay:IsDone("s1"))
 count(imported,1,2)
 print("Batched hand-ins follow actual quest receipts and preserve each visit across reloads and imports")
+
+-- A quest supply box may be looted across several bag updates (and reloads).
+local bags, unreadable = {}, false
+function QuestRelay:BagItemCount(id) if not unreadable then return bags[id] or 0 end end
+local function openBox(id, title, items, first)
+  local fields = {"open", "use", "85", "Tirisfal Glades", "", "", tostring(id), "Quest", title, table.concat(items,", "), "0", "0","0","0","","0","","","",first..":1"}
+  assert(QuestRelay:ImportGuideString("QR1~"..title.."~50~60~2\n"..table.concat(fields,"~").."\nafter~travel~85~Tirisfal Glades~~~~~Next~"))
+  return QuestRelay:CurrentStep()
+end
+local vials = {}
+for i=1,4 do vials[i] = "Empty Vial Labeled #"..i end
+local box = openBox(3568,"Open Box of Empty Vials",vials,10687)
+bags[10687] = 2
+send("BAG_UPDATE")
+assert(not QuestRelay:IsDone(box.id), "the first vial cannot complete the entire box")
+assert(QuestRelay:ShoppingProgressText(box) == "1/4 items ready")
+local normal = QuestRelay:EncodeGuideText(QuestRelay:GetGuide())
+assert(normal:match("10687:1:10691,10688:1:10692,10689:1:10693,10690:1:10694"))
+assert(QuestRelay:ImportGuideString(normal))
+assert(QuestRelay:GetGuide().steps[1] == box and #box.shoppingItem.bundleItems == 4)
+box.title, box.detail = "Ouvrir", "Fioles"
+assert(not QuestRelay:ImportGuideString(normal:gsub("10688:1:10692", "10687:1:10692")))
+QuestRelay:InitDB()
+bags = {[10691]=1,[10688]=1,[10689]=1}
+send("BAG_UPDATE_DELAYED")
+assert(QuestRelay:ShoppingProgressText(box) == "3/4 items ready" and not QuestRelay:IsDone(box.id))
+unreadable = true; bags[10690]=1; send("BAG_UPDATE")
+assert(not QuestRelay:IsDone(box.id))
+unreadable = false; send("BAG_UPDATE_DELAYED")
+assert(QuestRelay:IsDone(box.id) and QuestRelay:CurrentStep().id == "after")
+bags = {}
+box = openBox(4743,"Open Vaelan's Gift",{"Orb of Draconic Energy","Unforged Seal of Ascension"},12300)
+bags[12323]=1; send("BAG_UPDATE"); assert(not QuestRelay:IsDone(box.id))
+send("QUEST_TURNED_IN",3568); assert(not QuestRelay:IsDone(box.id))
+bags = {[12324]=1}; send("BAG_UPDATE"); assert(QuestRelay:IsDone(box.id))
+QuestRelay:Unmark(box.id); bags = {}; send("QUEST_TURNED_IN",4743); assert(QuestRelay:IsDone(box.id))
+box = openBox(3568,"Open Box of Empty Vials",{vials[3],vials[4]},10689)
+bags = {[10689]=1}; send("BAG_UPDATE"); assert(not QuestRelay:IsDone(box.id))
+bags[10694] = 1; send("BAG_UPDATE_DELAYED"); assert(QuestRelay:IsDone(box.id))
+box = openBox(3568,"Custom supply stop",{"Custom name"},10687)
+send("QUEST_TURNED_IN",3568); assert(not QuestRelay:IsDone(box.id))
+bags[10687]=1; send("BAG_UPDATE"); assert(QuestRelay:IsDone(box.id))
+print("Quest supply boxes wait for every distinct tool or its completed result")

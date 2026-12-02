@@ -1,4 +1,5 @@
 import { CLASS_TRAVEL_SPELLS, sanitizeClassTravel } from "./classTravel";
+import { savedBundleItems } from "./questBundleItems";
 import { verifiedTaxiMenu } from "./taxiMenu";
 import type {
   AppSettings,
@@ -18,7 +19,7 @@ import type {
   CurrentStanding,
   StepKind,
 } from "./types";
-import { characterDepartureSpell, characterMountBonus, profileMapPosition, profileZoneName, questXpFactor, xpForLevel } from "./data";
+import { availableDungeons, factionAvailable, characterDepartureSpell, characterMountBonus, profileMapPosition, profileZoneName, questXpFactor, xpForLevel } from "./data";
 import { CLASSIC_RANK_START } from "./reputationSources";
 import { importedQuestTimer } from "./questTimers";
 import { sameCharacterIdentity } from "./characterLocations";
@@ -50,6 +51,20 @@ export function filterExclusiveGoals(
     seen.add(goal.factionId);
     return true;
   });
+}
+
+/** Apply the wizard's permanent race/class constraints to the review and submitted request alike. */
+export function journeyPreferences(dataset: Dataset, character: CharacterProfile, choices: PlanPreferences): PlanPreferences {
+  const allowed = new Set(availableDungeons(dataset, character).map(dungeon => dungeon.id));
+  const dungeons = choices.dungeons.filter(id => allowed.has(id));
+  const mandatoryDungeons = (choices.mandatoryDungeons ?? []).filter(id => allowed.has(id));
+  const reputationGoals = filterExclusiveGoals(choices.reputationGoals.filter(goal => {
+    const faction = dataset.factionById.get(goal.factionId);
+    return faction && factionAvailable(faction, character.race);
+  }), dataset.factionById);
+  if (dungeons.length === choices.dungeons.length && mandatoryDungeons.length === (choices.mandatoryDungeons?.length ?? 0) &&
+      reputationGoals.length === choices.reputationGoals.length) return choices;
+  return { ...choices, dungeons, mandatoryDungeons, reputationGoals };
 }
 
 export function standingFor(points: number): CurrentStanding {
@@ -529,7 +544,9 @@ export function applyProfile(
           required = Math.min(required, remaining * perCredit);
         }
       }
-      if ((profile.bagItems?.[item.id] ?? 0) >= required) {
+      const contents = savedBundleItems(dataset, step);
+      if (contents ? contents.every(row => (profile.bagItems?.[row.id] ?? 0) >= row.count ||
+        (row.result && (profile.bagItems?.[row.result] ?? 0) > 0)) : (profile.bagItems?.[item.id] ?? 0) >= required) {
         completed.add(step.id);
         continue;
       }

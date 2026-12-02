@@ -41,6 +41,26 @@ it("explains quest-log windows, one-time encounters and repeatable exchanges in 
   expect(lookup(5525, { questsDone: [5525] })).toBe("The starting quest history records a previous turn-in.");
 });
 
+it("keeps Tallow open after unrelated Hammerfall work for every eligible Horde class and closes it for the first hunt", async () => {
+  const quests = [655, 676, 677].map(id => world.questById.get(id)!);
+  const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const tallow = data.questById.get(676)!.start!;
+  const preferences = { ...defaultPreferences(50), reputationGoals: [{ factionId: 530, target: "friendly" as const }] };
+  for (const race of world.meta.races) {
+    for (const cls of race.classes) {
+      const character = { ...emptyCharacter(race.id, cls, 49), zone: tallow.zone!, x: tallow.x!, y: tallow.y!,
+        questsDone: [655], reputations: [{ id: 530, name: "Darkspear Trolls", value: 2900, standing: 4, min: 0, max: 3000 }] };
+      for (const stage of ["unrelated", "active", "rewarded"]) {
+        const player = stage === "active" ? { ...character, questLog: [{ questId: 677, title: "Call to Arms" }] }
+          : stage === "rewarded" ? { ...character, questsDone: [655, 677] } : character;
+        const guide = await planRoute(data, { character: player, preferences });
+        const offers = guide.steps.filter(s => s.kind === "accept" && s.questId === 676);
+        expect(offers.length, `${race.name} class ${cls}, ${stage}`).toBe(race.faction === "Horde" && stage === "unrelated" ? 1 : 0);
+      }
+    }
+  }
+});
+
 it("shows both sides of the Bloodsail standing requirement, using the guide's starting profile", () => {
   const reason = (pirates: number, goblins: number) => catalogQuestMatches(world,
     { character: { ...emptyCharacter(6, 1, 60), reputations: [[87, pirates], [21, goblins]].map(([id, value]) =>

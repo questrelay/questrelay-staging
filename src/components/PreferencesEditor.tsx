@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { CharacterProfile, PlanPreferences, Standing, Zone } from "../core/types";
-import { hasClass, hasRace, factionAvailable } from "../core/data";
+import { availableDungeons, factionAvailable } from "../core/data";
 import { normalizeProfessions } from "../core/professions";
-import { STANDINGS, filterExclusiveGoals, reputationPointsLabel, reputationStanding } from "../core/guide";
+import { STANDINGS, reputationPointsLabel, reputationStanding } from "../core/guide";
 import { useApp } from "../state";
 import { Badge, Button, SearchInput, Tabs, Toggle } from "./ui";
 import { Ban, Check, Compass, MapPin, RefreshCw, Sparkles, Star } from "lucide-react";
@@ -25,31 +25,13 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
       .sort((a, b) => a.levelMin - b.levelMin || a.name.localeCompare(b.name));
   }, [dataset, zoneQuery]);
 
-  const availableDungeons = useMemo(() => {
-    return dataset.dungeons
-      .filter((d) => d.levelMin <= 60)
-      .filter((d) =>
-        d.quests.some((id) => {
-          const quest = dataset.questById.get(id);
-          return quest ? hasRace(quest, character.race) && hasClass(quest, character.class) : false;
-        }),
-      )
-      .sort((a, b) => a.levelMin - b.levelMin || a.name.localeCompare(b.name));
-  }, [character.class, character.race, dataset]);
+  const selectableDungeons = useMemo(() => availableDungeons(dataset, character)
+    .sort((a, b) => a.levelMin - b.levelMin || a.name.localeCompare(b.name)), [character, dataset]);
 
   const dungeons = useMemo(() => {
     const q = dungeonQuery.trim().toLowerCase();
-    return availableDungeons.filter((d) => !q || d.name.toLowerCase().includes(q));
-  }, [availableDungeons, dungeonQuery]);
-
-  const availableDungeonIds = useMemo(() => new Set(availableDungeons.map((d) => d.id)), [availableDungeons]);
-  useEffect(() => {
-    const next = value.dungeons.filter((id) => availableDungeonIds.has(id));
-    const nextMandatory = (value.mandatoryDungeons ?? []).filter((id) => availableDungeonIds.has(id));
-    if (next.length !== value.dungeons.length || nextMandatory.length !== (value.mandatoryDungeons ?? []).length) {
-      onChange({ ...value, dungeons: next, mandatoryDungeons: nextMandatory });
-    }
-  }, [availableDungeonIds, onChange, value]);
+    return selectableDungeons.filter((d) => !q || d.name.toLowerCase().includes(q));
+  }, [selectableDungeons, dungeonQuery]);
 
   const zoneState = (zone: Zone): "preferred" | "excluded" | "neutral" =>
     value.preferredZones.includes(zone.id) ? "preferred" : value.excludedZones.includes(zone.id) ? "excluded" : "neutral";
@@ -140,18 +122,6 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
       .filter((faction) => !q || faction.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [character.race, dataset.factions, reputationQuery]);
-
-  const availableFactionIds = useMemo(
-    () => new Set(dataset.factions.filter((faction) => factionAvailable(faction, character.race)).map((faction) => faction.id)),
-    [character.race, dataset.factions],
-  );
-  useEffect(() => {
-    const next = filterExclusiveGoals(
-      value.reputationGoals.filter((goal) => availableFactionIds.has(goal.factionId)),
-      dataset.factionById,
-    );
-    if (next.length !== value.reputationGoals.length) onChange({ ...value, reputationGoals: next });
-  }, [availableFactionIds, dataset.factionById, onChange, value]);
 
   const reputationById = useMemo(() => {
     return new Map((character.reputations ?? []).map((reputation) => [reputation.id, reputation]));
@@ -306,7 +276,7 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
         <div id="prefs-panel-dungeons" role="tabpanel" aria-labelledby="prefs-tab-dungeons" className="tab-panel preference-tab-panel">
           <div className="preference-tab-head">
             <SearchInput value={dungeonQuery} onChange={setDungeonQuery} placeholder="Find a dungeon..." />
-            <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, dungeons: availableDungeons.map((d) => d.id), mandatoryDungeons: [] })}>All</Button>
+            <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, dungeons: selectableDungeons.map((d) => d.id), mandatoryDungeons: [] })}>All</Button>
             <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, dungeons: [], mandatoryDungeons: [] })}>Clear</Button>
           </div>
           <div className="dungeon-grid preference-scroll">

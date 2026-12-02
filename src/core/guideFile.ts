@@ -1,5 +1,6 @@
 import type { CharacterProfile, Guide, GuideStep } from "./types";
 import { isCarriedQuestPickup } from "./questInventory";
+import { validBundleItems } from "./questBundleItems";
 import savedSites from "./savedLootWaypoints.json";
 import { repairSavedPassengerStops } from "./savedPassengerStops";
 
@@ -133,7 +134,9 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
     || !isRecord(summary.xpBreakdown) || !Number.isFinite(summary.xpBreakdown.quests)
     || !Array.isArray(value.steps) || !value.steps.every(step => isRecord(step)
       && typeof step.id === "string" && typeof step.kind === "string" && typeof step.title === "string"
-      && Number.isInteger(step.zone) && typeof step.zoneName === "string")) return null;
+      && Number.isInteger(step.zone) && typeof step.zoneName === "string"
+      && (!isRecord(step.shoppingItem) || step.shoppingItem.bundleItems === undefined ||
+        validBundleItems(step.shoppingItem.bundleItems, step.shoppingItem.id, step.shoppingItem.bagTarget)))) return null;
   const guide = { ...value, format: "questrelay" } as Guide;
   guide.steps = repairInitialBagPickups(repairLootWaypoints(guide.steps), guide.character);
   guide.steps = repairSavedPassengerStops(guide.steps);

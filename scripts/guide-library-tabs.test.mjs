@@ -24,6 +24,44 @@ const guide = {
     xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } },
 };
 
+
+for (const [chosenClass, dungeons] of [["Mage", [718]], ["Paladin", [209, 718]]]) {
+  test(`skipping the journey tab uses only the ${chosenClass}'s valid saved choices`, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    const settings = { ...guide.preferences, dungeons: [2437, 209, 718], mandatoryDungeons: [2437, 209],
+      reputationGoals: [{ factionId: 76, target: "exalted" }, { factionId: 21, target: "honored" }],
+      preferredZones: [33], excludedZones: [45], professions: [164], allowGroupQuests: true };
+    await page.addInitScript(({ guide, settings }) => {
+      localStorage.setItem("questrelay.v1.guides", JSON.stringify([{ ...guide, preferences: settings }]));
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(message, ...args) {
+        if (message.type === "start") window.startedPreferences = message.request.preferences;
+        return post.call(this, message, ...args);
+      };
+    }, { guide, settings });
+    await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+    await page.getByRole("button", { name: "Character", exact: true }).click();
+    await page.locator("#character-race").click();
+    await page.getByRole("option", { name: "Human", exact: true }).click();
+    await page.locator("#character-class").click();
+    await page.getByRole("option", { name: chosenClass, exact: true }).click();
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
+    const worldReview = await page.getByText("World", { exact: true }).locator("..").innerText();
+    const factionReview = await page.locator(".review-card").filter({ hasText: "Reputation" }).innerText();
+    await page.getByRole("button", { name: "Regenerate guide", exact: true }).click();
+    await page.waitForFunction(() => !!window.startedPreferences);
+    const request = await page.evaluate(() => window.startedPreferences);
+    assert.deepEqual(request.dungeons, dungeons);
+    assert.deepEqual(request.mandatoryDungeons, dungeons.filter(id => id === 209));
+    assert.deepEqual(request.reputationGoals, [{ factionId: 21, target: "honored" }]);
+    for (const option of ["preferredZones", "excludedZones", "professions", "allowGroupQuests"])
+      assert.deepEqual(request[option], settings[option]);
+    assert.match(worldReview, new RegExp(dungeons.length + " dungeons selected"));
+    assert.match(factionReview, /1 selected/);
+  });
+}
+
 async function selectJsonFile(page, button, name, contents) {
   // Headless Firefox cancels an intercepted native chooser before Playwright
   // can supply a file. Let setInputFiles dispatch the browser's change event.

@@ -94,6 +94,14 @@ const guide: Guide = {
     professions: [], levelCurve: [], dungeons: 0, classQuests: 0, reputations: [] },
 };
 
+it("rejects damaged quest-box item lists when importing a saved guide", () => {
+  const make = (bundleItems: unknown) => JSON.stringify({ ...guide, steps: [{ ...guide.steps[0],
+    kind: "use", shoppingItem: { id: 10, bagTarget: 1, bundleItems } }] });
+  expect(guideFromFile(make([{ id: 10, count: 1 }, { id: 11, count: 1, result: 14 }])).steps).toHaveLength(1);
+  for (const damaged of [[], "tools", [null], [{ id: 11, count: 1 }], [{ id: 10, count: 1, result: -1 }],
+    [{ id: 10, count: 1 }, { id: 10, count: 1 }]]) expect(() => guideFromFile(make(damaged))).toThrow();
+});
+
 describe("version-one library upgrades", () => {
   const source = "priorplanner";
   const prefix = source + ".v1.";

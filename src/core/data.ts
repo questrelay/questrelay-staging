@@ -580,6 +580,18 @@ export function isProfessionQuest(quest: Quest): boolean {
   return quest.requiredSkill != null;
 }
 
+/** A selectable run has at least one quest for this race and class, including class-specific dungeon visits. */
+export function availableDungeons(dataset: Dataset, character: CharacterProfile): Dungeon[] {
+  return dataset.dungeons
+    .filter((dungeon) => dungeon.levelMin <= 60)
+    .filter((dungeon) =>
+      dungeon.quests.some((id) => {
+        const quest = dataset.questById.get(id);
+        return quest ? hasRace(quest, character.race) && hasClass(quest, character.class) : false;
+      }),
+    );
+}
+
 /**
  * The dungeons a character should get by default: everything they have not outleveled
  * yet (their level is at or below the dungeon's top level) that also has a quest this
@@ -587,13 +599,7 @@ export function isProfessionQuest(quest: Quest): boolean {
  * but drops Wailing Caverns.
  */
 export function defaultDungeons(dataset: Dataset, character: CharacterProfile): number[] {
-  return dataset.dungeons
-    .filter((dungeon) => dungeon.levelMin <= 60 && character.level <= dungeon.levelMax)
-    .filter((dungeon) =>
-      dungeon.quests.some((id) => {
-        const quest = dataset.questById.get(id);
-        return quest ? hasRace(quest, character.race) && hasClass(quest, character.class) : false;
-      }),
-    )
+  return availableDungeons(dataset, character)
+    .filter(dungeon => character.level <= dungeon.levelMax)
     .map((dungeon) => dungeon.id);
 }

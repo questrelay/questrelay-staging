@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.65"
+QuestRelay.VERSION = "0.0.66"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -713,7 +713,44 @@ function QuestRelay:GuideName()
   return guide and guide.name or "No guide"
 end
 
+-- Older exports list exactly which tools to loot, but encode only the first ID.
+local legacyBoxes = {
+  [3568] = {"Open Box of Empty Vials", {"Empty Vial Labeled #1",10687,10691}, {"Empty Vial Labeled #2",10688,10692},
+    {"Empty Vial Labeled #3",10689,10693}, {"Empty Vial Labeled #4",10690,10694}},
+  [4743] = {"Open Vaelan's Gift", {"Orb of Draconic Energy",12300,12324}, {"Unforged Seal of Ascension",12323,12324}},
+}
+
+function QuestRelay:BundleItems(step)
+  local item = step.shoppingItem
+  if not item or step.kind ~= "use" then return end
+  if item.bundleItems then return item.bundleItems end
+  local box = legacyBoxes[step.quest]
+  if not box or step.title ~= box[1] or item.bagTarget ~= 1 or type(step.detail) ~= "string" then return end
+  local rows, names = {}, {}
+  for i = 2, #box do
+    local name, id, result = unpack(box[i])
+    if step.detail:find(name, 1, true) then
+      names[#names+1], rows[#rows+1] = name, {id=id, count=1, result=result}
+    end
+  end
+  if rows[1] and rows[1].id == item.id and table.concat(names,", ") == step.detail then return rows end
+end
+
 function QuestRelay:ShoppingProgress(step)
+  local contents = self:BundleItems(step)
+  if contents then
+    local ready, target, unknown = 0, 0, false
+    for _, row in ipairs(contents) do
+      local count = self:BagItemCount(row.id)
+      local result = row.result and self:BagItemCount(row.result)
+      target = target + row.count
+      if result and result > 0 then ready = ready + row.count
+      elseif count then ready = ready + math.min(row.count, count)
+      else unknown = true end
+    end
+    if unknown then return nil, target end
+    return ready, target, true
+  end
   local item = step.shoppingItem
   local target = item.bagTarget
   local perCredit = item.perObjectiveCredit
@@ -733,7 +770,8 @@ end
 
 function QuestRelay:ShoppingProgressText(step)
   if not step or not step.shoppingItem then return nil end
-  local have, target = self:ShoppingProgress(step)
+  local have, target, bundle = self:ShoppingProgress(step)
+  if bundle then return string.format("%d/%d items ready", have, target) end
   if target == 0 then return "Objective complete" end
   if have then return string.format("%d/%d in bags", have, target) end
   return "Check bags and press Done"
@@ -1003,6 +1041,7 @@ function QuestRelay:QuestCreditCoversStep(step, questId, state, current)
   -- Quest counters can credit multiple deliveries against the same stack.
   -- Shopping is checked separately against physical bags when it is current.
   -- One tracked fragment cannot complete a run shared by other quests.
+  if questId and step.quest == questId and legacyBoxes[questId] and self:BundleItems(step) then return true end
   if step.shoppingItem or step.kind == "reputation" or (step.kind == "dungeon" and step.rewards and #step.rewards > 0) then return false end
   local repeats = self.RepeatableQuests or {}
   if (repeats[step.quest] or repeats[questId]) and step ~= current then return false end

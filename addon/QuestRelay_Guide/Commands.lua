@@ -146,6 +146,27 @@ local function wrap(text, width)
   return table.concat(lines, "\n")
 end
 
+local function bundleField(rows)
+  if not rows then return "" end
+  local out = {}
+  for _, r in ipairs(rows) do out[#out+1] = r.id .. ":" .. r.count .. (r.result and ":" .. r.result or "") end
+  return table.concat(out,",")
+end
+
+local function parseBundle(field, item, target)
+  if not field or field == "" then return end
+  local rows, seen = {}, {}
+  for piece in field:gmatch("[^,]+") do
+    local id, count, result = piece:match("^(%d+):(%d+):(%d+)$")
+    if not id then id, count = piece:match("^(%d+):(%d+)$") end
+    id, count, result = tonumber(id), tonumber(count), tonumber(result)
+    if not id or id <= 0 or id > 9007199254740991 or count <= 0 or count > 9007199254740991 or
+        (result and (result <= 0 or result > 9007199254740991)) or seen[id] then return end
+    seen[id], rows[#rows+1] = true, {id=id,count=count,result=result}
+  end
+  if rows[1] and rows[1].id == item and rows[1].count == target and bundleField(rows) == field then return rows end
+end
+
 function QuestRelay:EncodeGuideText(guide, omitPayments)
   local lines = {
     table.concat({ "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60),
@@ -199,6 +220,7 @@ function QuestRelay:EncodeGuideText(guide, omitPayments)
       step.kind == "fly" and step.quotedFare or "",
       not omitPayments and not (step.kind == "fly" and step.quotedFare) and step.routePaymentCopper or "",
       self:DeliveryCount(step) or "",
+      bundleField(self:BundleItems(step)),
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -292,6 +314,11 @@ function QuestRelay:ImportGuideString(text)
       local payment = tonumber((fields[32] or ""):match("^(%d+)$") or "")
       local quote = fields[2] == "fly" and tonumber((fields[31] or ""):match("^%d+$") or "")
       item, target, quantity = tonumber(item), tonumber(target), tonumber(quantity)
+      local bundleItems = parseBundle(fields[34], item, target)
+      if fields[34] and fields[34] ~= "" and (not bundleItems or fields[2] ~= "use") then
+        self:Print("The guide contains invalid quest box contents.")
+        return false
+      end
       local killTarget = tonumber((fields[21] or ""):match("^%d+$") or "")
       local killTargets = {}
       for pair in (fields[22] or ""):gmatch("[^,]+") do
@@ -345,7 +372,7 @@ function QuestRelay:ImportGuideString(text)
         objectives = #refs > 0 and refs or nil,
         level = tonumber(fields[18]),
         minCombatLevel = tonumber(fields[19]),
-        shoppingItem = item and target and item > 0 and target > 0 and { id = item, bagTarget = target, quantity = quantity,
+        shoppingItem = item and target and item > 0 and target > 0 and { id = item, bagTarget = target, quantity = quantity, bundleItems = bundleItems,
           perObjectiveCredit = perCredit and perCredit > 0 and perCredit < math.huge and perCredit or nil } or nil,
       }
     end
@@ -371,6 +398,7 @@ function QuestRelay:ImportGuideString(text)
     -- Adding a price to an unchanged itinerary must keep its completion marks.
     for i, step in ipairs(guide.steps) do
       if step.routePaymentCopper ~= nil then previous.steps[i].routePaymentCopper = step.routePaymentCopper end
+      if step.shoppingItem and step.shoppingItem.bundleItems then previous.steps[i].shoppingItem.bundleItems = step.shoppingItem.bundleItems end
       if step.deliveryCount then previous.steps[i].deliveryCount = step.deliveryCount end
     end
     previous.importSignature = signature

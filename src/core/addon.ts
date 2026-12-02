@@ -2,6 +2,7 @@ import { version as appVersion } from "../../package.json";
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, QuestLogEntry } from "./types";
 import { makeId, sanitizeProfile, stepTravelDetail } from "./guide";
+import { decodeBundleItems } from "./questBundleItems";
 import { checkedWalkPath } from "./addonWalks";
 import { checkedFarmInfo } from "./addonFarms";
 import type { QuestItemRequirements } from "./questItems";
@@ -235,6 +236,7 @@ export function encodeGuideText(guide: Guide): string {
       step.kind === "fly" && step.observedFare ? step.fareCopper ?? "" : "",
       step.kind === "fly" && step.observedFare ? "" : routePayment(step) ?? "",
       deliveryCount(step.kind, step.questId, step.deliveryCount) ?? "",
+      step.shoppingItem?.bundleItems?.map(row => [row.id, row.count, row.result].filter(n => n != null).join(":")).join(",") ?? "",
     ];
     while (fields.length > 20 && fields.at(-1) === "") fields.pop();
     return fields.join("~");
@@ -281,6 +283,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
       const [, kind, zone, zoneName, x, y, questId, questName, title, detail, xp, optional, flightTo, npcId, npcName, sourceItem] = fields;
       const [item, bagTarget, quantity] = (fields[19] ?? "").split(":").map(Number);
       const perCredit = Number(fields[29]);
+      const bundleItems = decodeBundleItems(fields[33], item, bagTarget);
       const quote = kind === "fly" && /^\d+$/.test(fields[30] ?? "") ? Number(fields[30]) : undefined;
       const killTarget = Number(fields[20]);
       const killTargets = (fields[21] ?? "").split(",").flatMap(pair => {
@@ -326,7 +329,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
         level: guideLevel(fields[17]),
         minCombatLevel: guideLevel(fields[18]),
         shoppingItem: Number.isSafeInteger(item) && item > 0 && Number.isSafeInteger(bagTarget) && bagTarget > 0
-          ? { id: item, bagTarget, quantity: Number.isSafeInteger(quantity) && quantity > 0 ? quantity : undefined,
+          ? { id: item, bagTarget, ...(bundleItems && { bundleItems }), quantity: Number.isSafeInteger(quantity) && quantity > 0 ? quantity : undefined,
             perObjectiveCredit: Number.isFinite(perCredit) && perCredit > 0 ? perCredit : undefined } : undefined,
         objectiveRefs: refs.length ? refs : undefined,
       };
@@ -426,7 +429,8 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
       const deliveries = deliveryCount(step.kind, step.questId, step.deliveryCount);
       const deliveryField = deliveries ? `deliveryCount=${deliveries}, ` : "";
       const paymentField = payment != null ? `routePaymentCopper=${payment}, ` : "";
-      const shoppingField = shopping ? `shoppingItem={id=${luaNumber(shopping.id)},bagTarget=${luaNumber(shopping.bagTarget)}${shopping.quantity ? ",quantity=" + luaNumber(shopping.quantity) : ""}${shopping.perObjectiveCredit ? ",perObjectiveCredit=" + luaNumber(shopping.perObjectiveCredit) : ""}}, ` : "";
+      const bundle = shopping?.bundleItems?.map(r => `{id=${luaNumber(r.id)},count=${luaNumber(r.count)}${r.result ? ",result=" + luaNumber(r.result) : ""}}`).join(",");
+      const shoppingField = shopping ? `shoppingItem={id=${luaNumber(shopping.id)},bagTarget=${luaNumber(shopping.bagTarget)}${shopping.quantity ? ",quantity=" + luaNumber(shopping.quantity) : ""}${shopping.perObjectiveCredit ? ",perObjectiveCredit=" + luaNumber(shopping.perObjectiveCredit) : ""}${bundle ? ",bundleItems={" + bundle + "}" : ""}}, ` : "";
       const objectives = refs.length ? `objectives={${refs.map(ref =>
         `{quest=${ref.questId},index=${ref.index}${ref.name ? ",name=" + luaString(ref.name) : ""}}`).join(",")}}, ` : "";
       const dungeonRewards = step.kind === "dungeon" && checkedDungeonRewards(step.questRewards);
@@ -456,7 +460,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.65";
+export const GUIDE_ADDON_VERSION = "0.0.66";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide

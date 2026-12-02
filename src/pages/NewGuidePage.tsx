@@ -4,7 +4,7 @@ import { CharacterEditor } from "../components/CharacterEditor";
 import { PreferencesEditor } from "../components/PreferencesEditor";
 import { GenerationView } from "../components/GenerationView";
 import { Badge, Button, Card, PageHeader, SectionTitle, Select } from "../components/ui";
-import { defaultPreferences, emptyCharacter, latestSnapshot } from "../core/guide";
+import { defaultPreferences, emptyCharacter, journeyPreferences, latestSnapshot } from "../core/guide";
 import { sameCharacterIdentity } from "../core/characterLocations";
 import { classInfo, defaultDungeons, raceInfo, professionName, taxiLandingChoices } from "../core/data";
 import { suggestedWorkers } from "../core/parallel";
@@ -78,7 +78,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const [autoDungeons, setAutoDungeons] = useState<number[]>(() =>
     source || !dataset ? [] : defaultDungeons(dataset, character),
   );
-  const [preferences, setPreferences] = useState<PlanPreferences>(() =>
+  const [choices, setPreferences] = useState<PlanPreferences>(() =>
     source
       ? {
           ...source.preferences,
@@ -89,6 +89,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
         }
       : { ...defaultPreferences(60), dungeons: autoDungeons },
   );
+  const preferences = useMemo(() => dataset ? journeyPreferences(dataset, character, choices) : choices, [dataset, character, choices]);
   const [name, setName] = useState("");
   const [request, setRequest] = useState<PlanRequest | null>(null);
   const maxWorkers = Math.max(
@@ -161,7 +162,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
 
   const generate = () => {
     profileAtSearch.current = profile;
-    setRequest({ ...requestPreview, preferences: { ...preferences, targetLevel } });
+    setRequest(requestPreview);
     setStep("generate");
   };
 

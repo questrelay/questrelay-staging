@@ -45,6 +45,8 @@ During sync and regeneration, a partial addon export can omit earlier turn-ins. 
 
 If the guide omits the quest, search for *The Hammer May Fall* or `#676` in the Steps tab. When the saved starting profile contains *Call to Arms*, the search names the quest that blocked Tallow’s offer.
 
+The [Hammerfall regression](../src/core/foreverQuestGates.test.ts) generates routes for every playable race and class. Completing Gor’mul’s *Hammerfall* (#655) still leaves Tallow available to Horde characters. Separate runs cover carrying Drum Fel’s first hunt and having turned it in.
+
 All three stages share the title *Call to Arms*. If an older export lists that title as completed, every possible stage establishes that the character turned in the first Witherbark hunt. If both earlier turn-ins are known, an active *Call to Arms* belongs to the third stage. When the quest log returns a translated title, a fresh addon export checks the same entry for its numeric quest ID.
 
 The original addon sometimes copied a quest ID from a later guide step with the same title. If an original-format export pairs the last *Call to Arms* ID with all three Witherbark objectives from the first stage, the planner keeps the stage unresolved. Abandoning the first hunt then leaves Tallow's offer available.
