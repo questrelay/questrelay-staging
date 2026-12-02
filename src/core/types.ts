@@ -458,6 +458,8 @@ export interface ItemRecord {
   crafted?: boolean;
   /** The Forever tooltip marks this potential recipe output as pickup- or quest-bound. */
   auctionRestricted?: boolean;
+  /** Units received for one vendor purchase, independent of bag stack size. */
+  vendorPackSize?: number;
   vendorRequirements?: { faction: number; points: number; merchantsFavor?: number };
   /** This item is restricted to specific object templates or individual chest placements. */
   objectLootScope?: "source" | "spawn";
@@ -746,7 +748,7 @@ export interface GuideStep {
   /** Lowest player level at which the planned fight or set of fights is feasible. */
   minCombatLevel?: number;
   /** A purchase or component collection completes at this carried quantity. */
-  shoppingItem?: { id: number; bagTarget: number; quantity?: number };
+  shoppingItem?: { id: number; bagTarget: number; quantity?: number; perObjectiveCredit?: number };
   optional?: boolean;
   done?: boolean;
 }

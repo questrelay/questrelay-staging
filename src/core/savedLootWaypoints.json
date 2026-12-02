@@ -1,16 +1,19 @@
 [
   {
     "quests": [600], "zone": 33,
+    "oldNpcId": 14492, "npcId": 674,
     "oldNpc": "Verifonix", "oldX": 36.41, "oldY": 55.94,
     "npc": "Venture Co. Strip Miner", "x": 41.55, "y": 43.48, "z": 40
   },
   {
     "quests": [7721, 7726], "zone": 357, "minItems": 6,
+    "oldNpcId": 5461, "npcId": 5462,
     "oldNpc": "Sea Elemental", "oldX": 44.21, "oldY": 49.69,
     "npc": "Sea Spray", "x": 45.85, "y": 51.74, "z": 8
   },
   {
     "quests": [9126, 9127], "zone": 139, "minItems": 30,
+    "oldNpcId": 10826, "npcId": 8523,
     "oldNpc": "Lord Darkscythe", "oldX": 21.95, "oldY": 25.76,
     "npc": "Scourge Soldier", "x": 14.28, "y": 25.26, "z": 100
   },
@@ -21,11 +24,13 @@
   },
   {
     "quests": [2821, 2822], "zone": 357,
+    "oldNpcId": 7848, "npcId": 5292,
     "oldNpc": "Lurking Feral Scar", "oldX": 55.29, "oldY": 53.76,
     "npc": "Feral Scar Yeti", "x": 55.02, "y": 56.33, "z": 63
   },
   {
     "quests": [7733, 7734], "zone": 357, "minCombatLevel": 45,
+    "oldNpcId": 7848, "npcId": 5296,
     "oldNpc": "Lurking Feral Scar", "oldX": 55.29, "oldY": 53.76,
     "npc": "Rage Scar Yeti", "x": 53.28, "y": 31.85, "z": 143
   },

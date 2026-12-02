@@ -43,6 +43,10 @@ it("checks saved-guide pickups against starter sources and farming stops against
       return (expected ?? 0) > 1;
     }));
     expect(match, site.npc).toBeDefined();
+    if (site.oldNpcId) {
+      expect(world.npcs[site.oldNpcId]?.name).toBe(site.oldNpc);
+      expect(site.npcId).toBe(Number(match![0]));
+    }
     for (const id of site.quests) {
       const objectives = world.questById.get(id)!.objectives;
       expect(objectives.some(o => o.type === "item" && o.target != null &&

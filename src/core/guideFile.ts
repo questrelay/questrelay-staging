@@ -33,6 +33,15 @@ function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
     }
     const site = savedLootSites.get(step.questId);
     if (!site || step.kind !== (site.kind ?? "collect") || typeof step.detail !== "string") continue;
+    if (site.oldNpcId && ((step.npcId && step.npcId !== site.oldNpcId) || (step.npcName && step.npcName !== site.oldNpc))) continue;
+    // An earlier repair could persist the new camp with the old creature target.
+    if (site.oldNpcId && (step.npcId === site.oldNpcId || step.npcName === site.oldNpc) &&
+      step.zone === site.zone && step.x === site.x && step.y === site.y &&
+      step.detail.startsWith(`Loot from ${site.npc} · Quest: `)) {
+      repaired ??= steps.slice();
+      repaired[i] = { ...repaired[i], npcId: site.npcId, npcName: site.npc };
+      continue;
+    }
     if (site.kind === "accept") {
       const generated = `Kill ${site.oldNpc}, loot the quest starter, then use it to accept the quest`;
       if (step.title !== site.title || (step.detail !== generated && step.detail !== "For Blackrock Spire · " + generated) ||
@@ -45,6 +54,7 @@ function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
     const destination = { zone: site.zone, x: site.x, y: site.y, z: site.z };
     repaired ??= steps.slice();
     repaired[i] = { ...repaired[i], ...destination, ...(site.zoneName && { zoneName: site.zoneName }),
+      ...(site.oldNpcId && { npcId: site.npcId, npcName: site.npc }),
       detail: site.instruction ? step.detail + " · " + site.instruction : step.detail.replace(`Loot from ${site.oldNpc}`, `Loot from ${site.npc}`),
       ...(site.minCombatLevel && { minCombatLevel: Math.max(site.minCombatLevel, step.minCombatLevel ?? 0) }), walkPath: undefined };
     // A separate travel card can own the pin, or a flight can own just the walk after landing.

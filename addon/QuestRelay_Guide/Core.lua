@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.32"
+QuestRelay.VERSION = "0.0.33"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -210,12 +210,21 @@ local function repairLootWaypoints(guide)
       step.npc, step.npcName, step.xp, step.minCombatLevel = 7287, "Foreman Silixiz", nil, nil
     end
     local site = QuestRelayLootWaypoints[step.quest]
+    local matchingNpc = site and (not site.oldNpcId or ((not step.npc or step.npc == 0 or step.npc == site.oldNpcId)
+      and (not step.npcName or step.npcName == "" or step.npcName == site.oldNpc)))
+    if matchingNpc and site.oldNpcId and (step.npc == site.oldNpcId or step.npcName == site.oldNpc)
+        and step.kind == "collect" and (not step.objectives or #step.objectives <= 1)
+        and step.zone == site.zone and step.x == site.x and step.y == site.y
+        and type(step.detail) == "string" and step.detail:find("Loot from "..site.npc.." · Quest: ", 1, true) == 1 then
+      step.npc, step.npcName = site.npcId, site.npc
+    end
     local detail = site and step.kind == (site.kind or "collect") and atOldLootPin(step, site) and correctedLootDetail(step, site)
-    if detail
+    if detail and matchingNpc
         and (not site.minItems or (type(step.title) == "string" and (tonumber(step.title:match("×(%d+)$")) or 0) >= site.minItems))
         and (not step.objectives or #step.objectives <= 1) then
       step.zone, step.zoneName, step.x, step.y = site.zone, site.zoneName or step.zoneName, site.x, site.y
       step.detail = detail
+      if site.oldNpcId then step.npc, step.npcName = site.npcId, site.npc end
       if site.minCombatLevel then step.minCombatLevel = math.max(step.minCombatLevel or 0, site.minCombatLevel) end
       step.walkPath = nil
       -- The preceding transit may carry the walk to the old camp. The next
@@ -599,11 +608,29 @@ function QuestRelay:GuideName()
   return guide and guide.name or "No guide"
 end
 
+function QuestRelay:ShoppingProgress(step)
+  local item = step.shoppingItem
+  local target = item.bagTarget
+  local perCredit = item.perObjectiveCredit
+  -- Guides exported before the exchange metadata already identify this exact
+  -- Alliance rescue and its key. Other shopping steps keep their bag target.
+  if not perCredit and step.quest == 94888 and item.id == 265821 then perCredit = 1 end
+  if perCredit and perCredit > 0 and step.objectives and #step.objectives == 1 then
+    local focused = self:StepObjectives(step)
+    local row = #focused == 1 and focused[1].objective
+    if row and row.done then target = 0
+    elseif row and row.have and row.need and row.need > 0 then
+      target = math.min(target, math.ceil(perCredit * math.max(0, row.need - row.have)))
+    end
+  end
+  return self:BagItemCount(item.id), target
+end
+
 function QuestRelay:ShoppingProgressText(step)
-  local item = step and step.shoppingItem
-  if not item then return nil end
-  local have = self:BagItemCount(item.id)
-  if have then return string.format("%d/%d in bags", have, item.bagTarget) end
+  if not step or not step.shoppingItem then return nil end
+  local have, target = self:ShoppingProgress(step)
+  if target == 0 then return "Objective complete" end
+  if have then return string.format("%d/%d in bags", have, target) end
   return "Check bags and press Done"
 end
 

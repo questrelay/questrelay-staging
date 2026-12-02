@@ -6,6 +6,14 @@ license (270887/270888); m_vendor_stock records stock, not the purchase price.
 # https://www.wowhead.com/forever/item=279949/repair-bot
 CAMP_BOTS = {242498, 254695}
 
+# ItemSparse.VendorStackCount in both 1.60.1.70862 and 1.60.1.71091.
+# These are purchase lots, independent of inventory stack limits.
+VENDOR_PACKS = dict.fromkeys((
+    117, 159, 414, 422, 1179, 1205, 1708, 2070, 3371, 3372, 4536, 4540,
+    4541, 4542, 4604, 4605, 4606, 6887, 8529, 8932, 13724, 17119,
+), 5)
+VENDOR_PACKS.update({15997: 100, 18042: 100})
+
 OFFERS = {
     13724: {"faction": 529, "points": 3000},   # Enriched Manna Biscuit
     22014: {"faction": 529, "points": 9000},   # Hallowed Brazier
@@ -15,6 +23,8 @@ OFFERS = {
 
 
 def apply_item(item):
+    if item["id"] in VENDOR_PACKS:
+        item["vendorPackSize"] = VENDOR_PACKS[item["id"]]
     offer = OFFERS.get(item["id"])
     if offer:
         item["vendorRequirements"] = offer

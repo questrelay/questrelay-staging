@@ -195,6 +195,7 @@ function QuestRelay:EncodeGuideText(guide)
       step.kind == "dungeon" and encodeDungeonRewards(step.rewards) or "",
       step.kind == "transport" and self:IsValidTransportLanding(step.arrival)
         and table.concat({step.arrival.zone,step.arrival.mapID,step.arrival.x,step.arrival.y}, ":") or "",
+      shopping and shopping.perObjectiveCredit or "",
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -283,6 +284,7 @@ function QuestRelay:ImportGuideString(text)
       seen[fields[1]] = true
       local refs = {}
       local item, target, quantity = (fields[20] or ""):match("^(%d+):(%d+):?(%d*)$")
+      local perCredit = tonumber(fields[30])
       item, target, quantity = tonumber(item), tonumber(target), tonumber(quantity)
       local killTarget = tonumber((fields[21] or ""):match("^%d+$") or "")
       local killTargets = {}
@@ -334,7 +336,8 @@ function QuestRelay:ImportGuideString(text)
         objectives = #refs > 0 and refs or nil,
         level = tonumber(fields[18]),
         minCombatLevel = tonumber(fields[19]),
-        shoppingItem = item and target and item > 0 and target > 0 and { id = item, bagTarget = target, quantity = quantity } or nil,
+        shoppingItem = item and target and item > 0 and target > 0 and { id = item, bagTarget = target, quantity = quantity,
+          perObjectiveCredit = perCredit and perCredit > 0 and perCredit < math.huge and perCredit or nil } or nil,
       }
     end
   end

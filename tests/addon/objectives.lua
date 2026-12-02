@@ -172,6 +172,10 @@ imported = QuestRelayDB.imported["Objective test"]
 local shopping = imported.steps[1].shoppingItem
 assert(shopping and shopping.id == 4389 and shopping.bagTarget == 4 and shopping.quantity == 3)
 assert(QuestRelay:EncodeGuideText(imported):match("~~~~4389:4:3$"))
+shopping.perObjectiveCredit = 2
+local exchange = QuestRelay:EncodeGuideText(imported)
+assert(QuestRelay:ImportGuideString(exchange))
+assert(QuestRelayDB.imported["Objective test"].steps[1].shoppingItem.perObjectiveCredit == 2)
 local grind = "s2~reputation~33~Stranglethorn Vale~32~60~0~~Grind 660 Foreman Cozzle~~0~0~0~4723~Foreman Cozzle~0"
 assert(QuestRelay:ImportGuideString(header .. grind .. "~~~~~660"))
 imported = QuestRelayDB.imported["Objective test"]

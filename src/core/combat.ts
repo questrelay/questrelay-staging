@@ -6,6 +6,11 @@ import type { CharacterProfile, Dataset, Dungeon, ItemRecord, ItemSource, Locati
 
 type LootCharacter = Pick<CharacterProfile, "class" | "knownSpells" | "checkedSpells" | "merchantsFavor">;
 
+export function vendorPurchaseUnits(item: ItemRecord | undefined, needed: number): number {
+  const pack = item?.vendorPackSize ?? 1;
+  return Math.ceil(needed / pack) * pack;
+}
+
 export function canBuyQuestItem(item: ItemRecord | undefined, count: number, reputations?: readonly ReputationState[],
   standings?: ReadonlyMap<number, number>, merchantsFavor = 0): boolean {
   const offer = item?.vendorRequirements;
@@ -193,7 +198,7 @@ export function canAcquireItem(dataset: Dataset, itemId: number, amount: number,
   return dataset.items[itemId]?.sources.some(s => canSkin(s.skinningSkill, professions) && (s.type === "vendor" ? canBuyQuestItem(dataset.items[itemId], amount, reputations, standings, character?.merchantsFavor) : hasLootEvidence(s)) && s.locations?.some(point => {
     const at = encounterMode(dataset, point, mode, scope);
     return at != null && !excludedZones.includes(point.zone) && (at === "dungeon" || dataset.zoneById.has(point.zone)) &&
-      usableItemSource(dataset, s.type, s.id, s.maxCount, amount, playerLevel, at, questLevel, race, reputations, professions, false, point.fishingSkill, character);
+      usableItemSource(dataset, s.type, s.id, s.maxCount, s.type === "vendor" ? vendorPurchaseUnits(dataset.items[itemId], amount) : amount, playerLevel, at, questLevel, race, reputations, professions, false, point.fishingSkill, character);
   })) ?? false;
 }
 
@@ -246,7 +251,7 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
           camp.entries.some(id => !canLootNpc(dataset, id, playerLevel, at, questLevel, race, reputations))) return false;
       }
     }
-    return usableItemSource(dataset, point.source, point.sourceId, stock, objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill, character);
+    return usableItemSource(dataset, point.source, point.sourceId, stock, point.source === "vendor" ? vendorPurchaseUnits(item, objective.amount) : objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill, character);
   }
   // An older objective pin can omit a profession restriction carried by its
   // catalog source. Apply that restriction before admitting the pin.

@@ -206,7 +206,7 @@ assert(not QuestRelay:GetGuide().steps[1].rewards, "a different run with the sam
 local function oldCrystalGuide()
   return {name="Mining", steps={
     {id="s82",kind="fly",walkPath=path,arrivalPath=arrival},
-    {id="s83",kind="collect",zone=33,x=36.41,y=55.94,quest=600,
+    {id="s83",kind="collect",zone=33,x=36.41,y=55.94,quest=600,npc=14492,npcName="Verifonix",
       detail="Loot from Verifonix · Quest: Venture Company Mining",walkPath=path,
       objectives={{quest=600,index=1,name="Singing Blue Crystal"}}},
     {id="s84",kind="turnin",quest=600,x=27.12,y=77.21,walkPath=path},
@@ -219,6 +219,7 @@ local progress = {current=2,done={s82=true},browsing=true}
 QuestRelayDB.progress.Mining = progress
 local function checkCrystalGuide(guide)
   local steps = guide.steps
+  assert(steps[2].npc == 674 and steps[2].npcName == "Venture Co. Strip Miner", "old crystal guides must target the miner")
   assert(steps[2].id == "s83" and steps[2].x == 41.55 and steps[2].y == 43.48, "the crystal waypoint should point at Crystalvein's mining camp")
   assert(steps[2].detail:find("Venture Co. Strip Miner", 1, true) and not steps[2].detail:find("Verifonix", 1, true))
   assert(steps[2].objectives[1].quest == 600 and steps[2].objectives[1].index == 1)
@@ -234,6 +235,7 @@ local current = currentGuide.steps[2]
 current.x, current.y, current.detail = 41.55, 43.48, "Loot from Venture Co. Strip Miner · Quest: Venture Company Mining"
 QuestRelayGuides.Mining = currentGuide
 assert(QuestRelay:GetGuide().steps[2].walkPath == path and currentGuide.steps[3].walkPath == path, "a corrected route keeps its terrain walks")
+assert(current.npc == 674 and current.npcName == "Venture Co. Strip Miner", "an already moved waypoint still needs the matching NPC")
 local customGuide = oldCrystalGuide()
 customGuide.steps[2].y = 56.25
 QuestRelayGuides.Mining = customGuide

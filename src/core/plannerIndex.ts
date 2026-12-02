@@ -8,7 +8,7 @@ import type { Dataset, Dungeon, MobReputation, PlanRequest, Quest, QuestObjectiv
 
 export type PlannedObjective = QuestObjective & {
   unverifiedKills?: boolean; componentOf?: string; componentBagTarget?: number; containerContents?: QuestObjective[];
-  picksUpReusableTool?: boolean; marketOnly?: boolean;
+  picksUpReusableTool?: boolean; marketOnly?: boolean; perObjectiveCredit?: number;
 };
 
 /** Cities and their surrounding leveling zones form a single planning region. */
@@ -105,6 +105,7 @@ export class PlannerQuestIndex {
           amount: missing, text: null, itemAction: input.action, locations: input.locations ?? [],
           instruction: input.instruction, instanceArea: input.instanceArea,
           componentOf: objective.name ?? quest.name, componentBagTarget: needed,
+          perObjectiveCredit: objective.type === "use" ? input.perItem : undefined,
         }, objective];
       });
     }

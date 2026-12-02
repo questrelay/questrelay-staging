@@ -127,9 +127,13 @@ describe("version-one library upgrades", () => {
     const oldPath = "1415:44062,93409;45746,89553";
     const collect = { kind: "collect" as const, id: "s83", title: "Collect Singing Blue Crystal ×10", zoneName: "Stranglethorn Vale",
       questId: 600, detail: "Loot from Verifonix · Quest: Venture Company Mining", objectiveRefs: [{ questId: 600, index: 1 }],
-      ...rare, walkPath: oldPath };
+      ...rare, walkPath: oldPath, npcId: 14492, npcName: "Verifonix" };
     const turnin = { ...port, zoneName: collect.zoneName, kind: "turnin" as const, id: "s84", questId: 600, title: "Turn in", walkFrom: rare, walkPath: oldPath };
     const custom = { ...collect, id: "custom", y: 56.25 };
+    const moved = { ...collect, ...camp, detail: "Loot from Venture Co. Strip Miner · Quest: Venture Company Mining" };
+    const [retargeted, customized] = guideFromFile(JSON.stringify({ ...guide, steps: [moved, { ...moved, npcId: 675 }] })).steps;
+    expect(retargeted).toEqual({ ...moved, npcId: 674, npcName: "Venture Co. Strip Miner" });
+    expect(customized.npcId).toBe(675);
     for (const kind of ["travel", "fly"] as const) {
       const before = { ...(kind === "travel" ? rare : port), zoneName: collect.zoneName, kind, id: "s82", title: "Reach the camp",
         walkPath: oldPath, arrivalPath: oldPath, journeyDestination: rare };
@@ -142,6 +146,7 @@ describe("version-one library upgrades", () => {
         const [approach, crystal, back, other] = result.steps;
         expect(crystal).toMatchObject({ ...camp, id: "s83", objectiveRefs: collect.objectiveRefs, detail: expect.stringContaining("Strip Miner") });
         expect(crystal.walkPath).toBeUndefined();
+        expect(crystal).toMatchObject({ npcId: 674, npcName: "Venture Co. Strip Miner" });
         expect(approach.journeyDestination).toEqual(camp);
         expect(approach.arrivalPath).toBeUndefined();
         expect(approach).toMatchObject(kind === "travel" ? camp : { ...port, walkPath: oldPath });

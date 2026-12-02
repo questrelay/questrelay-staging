@@ -76,9 +76,11 @@ def apply_quest(quest, spawns):
                 obj["locations"] = quest["end"]["locations"]
 
     if quest["id"] == 94879:
-        quest["objectives"][0]["locations"] = [dict(p, source="object", sourceId=623246, chance=1.0)
-                                                for p in spawns["object", 623246]]
-        quest["objectives"][0]["instruction"] = "Pick up five loose Twilight Pages inside Sunnyglade's ruined houses. Look on crates and tables."
+        sites = spawns["object", 623246]
+        obj = quest["objectives"][0]
+        obj["locations"] = [dict(p, source="object", sourceId=623246, chance=1.0) for p in sites]
+        coordinates = ", ".join(f"({p['x']:.2f}, {p['y']:.2f})" for p in sites)
+        obj["instruction"] = f"Look on crates and tables in Sunnyglade's ruined houses. Pages were found at {coordinates}."
     if quest["id"] == 94888:
         quest["orderedObjectives"] = True
         obj = quest["objectives"][0]

@@ -571,6 +571,34 @@ C_Container = {
 }
 eventFrame:RunScript("OnEvent", "BAG_UPDATE")
 assert(state.done[collect.id], "buying enough for both deliveries completes the shopping step")
+do
+  local oldStep, oldQuest, oldBags = step, quests[1], C_Container
+  local quest, id, name = 94888, 265821, "Farholde Scouts rescued"
+  local keys = 1
+  C_Container = { GetContainerNumSlots = function() return 1 end,
+    GetContainerItemInfo = function() return { itemID = id, stackCount = keys } end }
+  quests[1] = { questID = quest, title = "No Soldier Left Behind" }
+  live[quest] = { { text = "Farholde Scouts rescued: 3/5", numFulfilled = 3, numRequired = 5 },
+    { text = "Unrelated objective: 5/5", finished = true } }
+  step = { id = "twilight-keys", kind = "collect", title = "Loot Twilight Keys", quest = quest,
+    questName = quests[1].title, shoppingItem = { id = id, bagTarget = 5 },
+    objectives = { { quest = quest, index = 1, name = name } } }
+  assert(QuestRelay:ShoppingProgressText(step) == "1/2 in bags", "existing guides deduct the three already rescued")
+  QuestRelay:CheckCurrentObjectives()
+  assert(not state.done[step.id], "one key is insufficient to rescue two more scouts")
+  keys = 0
+  live[quest][1] = { text = name .. ": 5/5", finished = true }
+  QuestRelay:CheckCurrentObjectives()
+  assert(state.done["twilight-keys"], "spending all five keys finishes the earlier collection step")
+  step.shoppingItem = { id = id + 1, bagTarget = 10, perObjectiveCredit = 2 }
+  live[quest][1] = { text = name .. ": 3/5", numFulfilled = 3, numRequired = 5 }
+  local _, target = QuestRelay:ShoppingProgress(step)
+  assert(target == 4, "an explicit two-material exchange needs four for the two outstanding credits")
+  step.objectives[1].name = "Another action"
+  _, target = QuestRelay:ShoppingProgress(step)
+  assert(target == 10, "unmatched live objectives preserve the saved supply target")
+  step, quests[1], C_Container, live[quest] = oldStep, oldQuest, oldBags, nil
+end
 state.done, state.turnedIn = {}, nil
 collect.shoppingItem, collect.kind, collect.quest, collect.questName = nil, "explore", 94963, "Biting the Hand"
 collect.objectives = { { quest = 94963, index = 2, name = "Help Fuzzle escape Sunnyglade." } }

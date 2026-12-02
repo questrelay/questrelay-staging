@@ -61,7 +61,7 @@ import { FlightRoutes } from "./flightRoutes";
 import { combineAuctionTrips } from "./shoppingTrips";
 import { ownedFarmTool } from "./questFarmTools";
 import { InvalidRouteError, QUEST_LOG_CAPACITY, validateRoute } from "./routeValidation";
-import { canAcquireItem, canBuyQuestItem, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
+import { canAcquireItem, canBuyQuestItem, vendorPurchaseUnits, canDoUnmappedInstanceObjective, canFightNpc, canLootNpc, canPickChestLock, canPickPocket, combatNpcLevel, dungeonContainsArea, eligibleItemLocations, hasLootEvidence, isKillObjective, minimumFightLevel, objectiveFightLevel, questStarterObjective, type CombatMode } from "./combat";
 import { prerequisiteOrders } from "./reputationPrerequisites";
 import { orderReputationQuests, type ReputationQuestStop } from "./reputationOrder";
 
@@ -3033,12 +3033,12 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
     state.inLog.add(quest.id);
   }
   for (const item of missingItems) {
-    const bagTarget = item.amount * count;
-    const quantity = bagTarget - (state.bagItems.get(item.id) ?? 0);
-    if (quantity <= 0) continue;
+    const held = state.bagItems.get(item.id) ?? 0;
+    const missing = item.amount * count - held;
+    if (missing <= 0) continue;
     const known = quest.objectives.find(o => o.type === "item" && o.target === item.id);
     const objective: QuestObjective = { i: 0, type: "item", target: item.id, name: item.name, text: null,
-      ...known, amount: quantity, locations: known?.locations ?? [] };
+      ...known, amount: missing, locations: known?.locations ?? [] };
     const tool = ownedFarmTool(objective, state.bagItems, state.character);
     objective.locations = objective.farmTool && !tool ? [] : eligibleItemLocations(state.dataset, objective, state.level, outdoorCombat(state), quest.level,
       state.character.race, state.prefs.excludedZones, undefined, state.character.reputations, state.character.professions, state.character, state.reputation).filter(point =>
@@ -3047,6 +3047,8 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
     if (!location || workMinutes == null) return false;
     moveTo(state, location);
     state.minutes += workMinutes;
+    const quantity = purchase?.kind === "vendor" ? vendorPurchaseUnits(state.dataset.items[item.id], missing) : missing;
+    const bagTarget = held + quantity;
     const quantityLabel = quantity > 1 ? ` ×${quantity}` : "";
     const action = purchase?.kind === "auction" ? `Buy ${item.name}${quantityLabel} at the auction house` :
       purchase ? `Buy ${item.name}${quantityLabel} from ${purchase.name}` :
@@ -5015,20 +5017,25 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
     state.minutes += workMinutes ?? objectiveWorkMinutes(state, quest, objective, location);
     const kind = objectiveStepKind(objective);
     const name = objective.name ?? quest.name;
-    const quantity = objective.amount > 1 ? ` ×${objective.amount}` : "";
+    const vendorItem = purchase?.kind === "vendor" && objective.target != null ? state.dataset.items[objective.target] : undefined;
+    const units = vendorPurchaseUnits(vendorItem, objective.amount);
+    const quantity = units > 1 ? ` ×${units}` : "";
     const profession = objective.target == null ? undefined : MARKET_CRAFTS.get(objective.target);
     const shop = purchase?.kind === "auction" ? `${purchase.name} auction house` : purchase?.name;
     let shoppingItem: GuideStep["shoppingItem"];
     if (quest.instantTurnIn && objective.type === "item" && objective.target != null) {
       shoppingItem = { id: objective.target, bagTarget: (state.bagItems.get(objective.target) ?? 0) + objective.amount };
     }
-    if (objective.componentOf && objective.target != null) shoppingItem = { id: objective.target, bagTarget: objective.componentBagTarget ?? 1 };
-    if (purchase && (purchase.kind === "auction" || quest.instantTurnIn) && objective.target != null) {
+    if (objective.componentOf && objective.target != null) shoppingItem = { id: objective.target,
+      bagTarget: objective.componentBagTarget ?? 1, perObjectiveCredit: objective.perObjectiveCredit };
+    if (purchase && (purchase.kind === "auction" || quest.instantTurnIn || vendorItem?.vendorPackSize) && objective.target != null) {
       const id = objective.target;
-      const quantity = Math.max(1, objective.amount);
+      const quantity = Math.max(1, units);
       const bagTarget = (bought.get(id) ?? state.bagItems.get(id) ?? 0) + quantity;
       bought.set(id, bagTarget);
       shoppingItem = { id, quantity, bagTarget };
+      // The vendor sells complete packs. Their surplus is available after the hand-in.
+      if (vendorItem?.vendorPackSize) state.bagItems.set(id, bagTarget);
     }
     const stock = purchase?.maxCount == null ? "" : ` · Limited stock (up to ${purchase.maxCount}). If sold out, check the auction house.`;
     const craftAlternative = profession ? ` · Can also be crafted with ${profession}` :

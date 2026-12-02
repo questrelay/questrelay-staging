@@ -1,6 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
+import { decodeGuide, encodeGuide, guideToLua } from "./addon";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { planRoute } from "./planner";
 import { applyPlanningOverrides } from "./planningOverrides";
@@ -20,7 +21,10 @@ async function steps(id: number, changes: Partial<CharacterProfile> = {}) {
     ...changes };
   const route = await planRoute(data, { character, preferences: {
     ...defaultPreferences(character.level + 1), allowGroupQuests: true } });
-  return route.steps.filter(step => step.questId === id);
+  if (id === 94888 && route.steps.some(step => step.shoppingItem?.id === 265821)) {
+    expect(guideToLua([route], route.id)).toContain("perObjectiveCredit=1");
+  }
+  return decodeGuide(encodeGuide(route)).steps.filter(step => step.questId === id);
 }
 
 it("reads and hands in the same field log with a level-eligible Alliance character", async () => {
@@ -73,6 +77,8 @@ it("collects the pages from Sunnyglade's ruined houses and skips copies in the b
   const collect = actions.find(s => s.kind === "collect");
   expect(collect?.title + " " + collect?.detail).toMatch(/Twilight Page/i);
   expect(collect?.title).toMatch(/×3/);
+  for (const site of quest.objectives[0].locations)
+    expect(collect?.detail).toContain(`(${site.x.toFixed(2)}, ${site.y.toFixed(2)})`);
   expect((await steps(id, { bagItems: { 266424: 5 } })).map(s => s.kind)).toEqual(["accept", "turnin"]);
 });
 
@@ -82,7 +88,7 @@ it("loots missing keys before opening Alliance cages and uses remaining scout pr
   const changes = { questsDone: [94886], zone: 16591, x: 30.65, y: 49.02 };
   const actions = await steps(id, changes);
   const key = actions.find(s => s.kind === "collect" && s.shoppingItem?.id === 265821);
-  expect(key).toMatchObject({ zone: 16591, npcId: 256799, shoppingItem: { bagTarget: 5 } });
+  expect(key).toMatchObject({ zone: 16591, npcId: 256799, shoppingItem: { bagTarget: 5, perObjectiveCredit: 1 } });
   const rescue = actions.find(s => /Free Farholde Scouts/.test(s.title))!;
   expect(actions.indexOf(key!)).toBeLessThan(actions.indexOf(rescue));
   expect(rescue.zone).toBe(16591);

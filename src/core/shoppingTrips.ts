@@ -41,7 +41,7 @@ function readErrand(dataset: Dataset, character: CharacterProfile, steps: GuideS
     } else if (!samePlace(accept, turnin)) return null;
   }
   if (purchases.some(p => p.kind !== "collect" || p.questId !== quest.id || p.level !== turnin.level ||
-    !p.shoppingItem?.quantity || !samePlace(p, purchases[0]))) return null;
+    !p.shoppingItem?.quantity || dataset.items[p.shoppingItem.id]?.vendorRequirements || !samePlace(p, purchases[0]))) return null;
   const requires = [...quest.preAll, ...quest.preAny, ...quest.inGroup, ...quest.exclusive, ...quest.breadcrumb,
     ...(record?.preAll ?? []), ...(record?.preAny ?? [])];
   if (quest.activeParent) requires.push(quest.activeParent);
@@ -129,7 +129,7 @@ export function combineAuctionTrips(dataset: Dataset, character: CharacterProfil
         // materials that were in the bags before the shopping trip.
         const bagTarget = item.bagTarget + (undelivered.get(item.id) ?? 0);
         const purchase = bagTarget === item.bagTarget ? step : { ...step, shoppingItem: { ...item, bagTarget },
-          detail: `${step.detail ?? step.title} · Leave the auction house with ${bagTarget} in your bags.` };
+          detail: `${step.detail ?? step.title} · Have ${bagTarget} in your bags before leaving.` };
         emit(purchase, n > 0);
       }
       for (const [id, count] of trip.costs) undelivered.set(id, (undelivered.get(id) ?? 0) + count);

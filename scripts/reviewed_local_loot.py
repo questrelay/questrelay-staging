@@ -3,6 +3,18 @@
 from object_loot import material_locations
 
 
+# Four separated reaches with quest-tagged Jumbo Crawfish corpse windows. The
+# recorder has twelve positions, four shell drops and eleven reported deaths;
+# it does not attach an individual roll to a position or count simultaneous mobs.
+# https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71139/loot.json
+JUMBO_CRAWFISH = 258588
+CRAWFISH_REACHES = [(53.76, 81.36), (42.13, 65.96), (43.75, 60.32), (43.29, 53.62)]
+
+
+def crawfish_locations():
+    return [{"zone": 16591, "area": 16591, "x": x, "y": y} for x, y in CRAWFISH_REACHES]
+
+
 # Regional gathering templates have distinct loot tables despite sharing names
 # with ordinary ore. The classic templates below do not roll the quest item.
 VEIN_ALIASES = {
@@ -34,6 +46,8 @@ def false_alias(row):
 
 
 def loot_locations(item, source, locations):
+    if item == 266157 and source["type"] == "npc" and source["id"] == JUMBO_CRAWFISH:
+        return [*locations, *crawfish_locations()]
     if source["type"] == "object" and source["id"] == 176344 and item in NOTE_SPAWNS:
         _, x, y, z = NOTE_SPAWNS[item]
         return [{"zone": 400, "area": 400, "x": x, "y": y, "z": z, "count": 1}]

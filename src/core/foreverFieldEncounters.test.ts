@@ -60,3 +60,17 @@ it("recovers Resaan's heirloom by interacting with his body", async () => {
   expect(collect.xp ?? 0).toBe(0);
   expect(world.items[266434].sources.some(s => s.type === "npc" && s.id === 259013)).toBe(false);
 });
+
+it.each([[53.76, 81.36], [42.13, 65.96]])("farms Jumbo Crawfish near the player's river reach at %f, %f", async (x, y) => {
+  const quest = world.questById.get(94842)!;
+  const farm = (await route(quest.id, 3, { zone: 16591, x, y, level: 41,
+    questLog: [{ questId: quest.id, title: quest.name }], bagItems: { 266156: 4, 267266: 8 } }))
+    .find(step => step.kind === "collect");
+  expect(farm).toMatchObject({ zone: 16591, x, y });
+  expect(farm?.title).toContain("Jumbo Crawfish Shell");
+  expect(farm?.detail).toContain("Jumbo Crawfish");
+  const location = world.npcs[258588].locations.find(p => p.x === x && p.y === y);
+  expect(location).toBeDefined();
+  expect(location?.lootSpawns).toBeUndefined();
+  expect(location?.count).toBeUndefined();
+});

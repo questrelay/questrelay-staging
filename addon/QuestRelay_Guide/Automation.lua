@@ -23,8 +23,8 @@ function QuestRelay:CheckCurrentObjectives()
   end
   if step.kind == "reputation" then return end
   if step.shoppingItem then
-    local have = self:BagItemCount(step.shoppingItem.id)
-    if have and have >= step.shoppingItem.bagTarget then self:MarkDone(step.id, true) end
+    local have, target = self:ShoppingProgress(step)
+    if target == 0 or (have and have >= target) then self:MarkDone(step.id, true) end
     return
   end
   if not step.quest or not step.questName then return end
