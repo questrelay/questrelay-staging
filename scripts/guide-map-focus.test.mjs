@@ -33,6 +33,32 @@ async function openGuide(context) {
   return page;
 }
 
+test("neutral goals and legacy negative starting standings use the actual route gain", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const saved = { ...guide, character: { ...guide.character, reputations: [
+    { id: 87, name: "Bloodsail Buccaneers", standing: 3, value: -3000, min: -3000, max: 0 },
+  ] }, summary: { ...guide.summary, reputations: [
+    { factionId: 87, name: "Bloodsail Buccaneers", earned: -750, standing: "unfriendly", target: "neutral", targetPoints: 0, reached: false },
+    { factionId: 21, name: "Booty Bay", startingPoints: -1000, earned: 0, standing: "neutral", target: "neutral", targetPoints: 0, reached: true },
+  ] } };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+  await page.goto(`${server.resolvedUrls.local[0]}#/guide/${saved.id}`);
+  await page.getByRole("tab", { name: "Insights" }).click();
+  const bloodsail = page.locator(".reputation-result").filter({ hasText: "Bloodsail Buccaneers" });
+  await bloodsail.waitFor();
+  assert.equal(await bloodsail.getByRole("progressbar").getAttribute("aria-valuenow"), "75");
+  assert.match(await bloodsail.innerText(), /750 rep short/);
+  const bootyBay = page.locator(".reputation-result").filter({ hasText: "Booty Bay" });
+  assert.equal(await bootyBay.getByRole("progressbar").getAttribute("aria-valuenow"), "100");
+  assert.match(await bootyBay.innerText(), /1,000 rep gained/);
+  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
+  await page.getByRole("tab", { name: /Reputation/ }).click();
+  const picker = page.getByRole("combobox", { name: "Booty Bay target", exact: true });
+  await picker.selectOption("neutral");
+  assert.equal(await picker.inputValue(), "neutral");
+});
+
 test("Show on map opens the selected replay waypoint with its guide step number", async () => {
   const page = await openGuide();
   try {

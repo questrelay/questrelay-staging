@@ -23,6 +23,7 @@ import { normalizeProfessions } from "./professions";
 import { carriedQuestId, completedQuestHistory, matchedLogObjective, missingTurnInMaterials, openingBagItems, questLogReady, questMaterialCosts, questObjectiveCount, questObjectiveProgress, questsNamed } from "./questInventory";
 
 export const STANDINGS: { key: Standing; label: string; points: number }[] = [
+  { key: "neutral", label: "Neutral", points: 0 },
   { key: "friendly", label: "Friendly", points: 3000 },
   { key: "honored", label: "Honored", points: 9000 },
   { key: "revered", label: "Revered", points: 21000 },

@@ -22,6 +22,7 @@ import {
 import { classInfo, raceInfo } from "../core/data";
 import { confirmAction, copyAddonGuide } from "../core/desktop";
 import { sameCharacterIdentity } from "../core/characterLocations";
+import { startingReputation } from "../core/reputationSources";
 import { hasMapPosition } from "../core/mapWalks";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Stat, Tabs } from "../components/ui";
 import type { GuideStep } from "../core/types";
@@ -81,6 +82,7 @@ export function GuidePage({ id }: { id: string }) {
 
   const reached = guide.summary.reachedLevel ?? guide.summary.targetLevel;
   const reputations = guide.summary.reputations ?? [];
+  const openings = reputations.some(result => result.startingPoints == null) ? startingReputation(dataset, guide.character) : undefined;
   const fraction = progressFraction(guide, progress);
   const current = currentStep(guide, progress);
   const upcoming = nextSteps(guide, progress, 3);
@@ -272,6 +274,10 @@ export function GuidePage({ id }: { id: string }) {
                 <div className="reputation-results">
                   {reputations.map((result) => {
                     const current = profile?.reputations?.find((reputation) => reputation.id === result.factionId);
+                    const opening = result.startingPoints ?? openings?.get(result.factionId) ?? 0;
+                    const gain = result.earned - opening;
+                    const shortfall = Math.max(0, result.targetPoints - result.earned);
+                    const change = `${Math.abs(gain).toLocaleString()} rep ${gain < 0 ? "lost" : "gained"} on route`;
                     return (
                       <div key={result.factionId} className="reputation-result">
                         <div className="reputation-result-head">
@@ -284,8 +290,8 @@ export function GuidePage({ id }: { id: string }) {
                           <Badge tone={result.reached ? "green" : "red"}>{result.reached ? "Reached" : "Not reached"}</Badge>
                         </div>
                         <ProgressBar
-                          value={Math.max(0, Math.min(1, result.earned / Math.max(1, result.targetPoints)))}
-                          label={`${Math.max(0, Math.round(result.earned)).toLocaleString()} / ${result.targetPoints.toLocaleString()} rep`}
+                          value={shortfall === 0 ? 1 : gain / Math.max(1, result.targetPoints - opening)}
+                          label={shortfall ? `${change} · ${shortfall.toLocaleString()} rep short` : change}
                           tone={result.reached ? "green" : "gold"}
                         />
                       </div>
