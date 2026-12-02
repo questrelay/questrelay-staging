@@ -3,6 +3,7 @@ import { eligibleItemLocations } from "./combat";
 import { carriedQuestId, questLogReady, questStarterProblem } from "./questInventory";
 import type { PlannerQuestIndex } from "./plannerIndex";
 import type { CharacterProfile, Dataset, GuideStep, Quest } from "./types";
+import { APPRENTICE_RIDING, openingSpells, ridingReward } from "./riding";
 
 export const QUEST_LOG_CAPACITY = 40;
 export class InvalidRouteError extends Error {}
@@ -48,7 +49,7 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
   const deadlines = new Map(importedDeadlines);
   const unmappedTravel = new Set<number>();
   const deliveries = new Map(world.repeatables.map(r => [r.id, r]));
-  const spells = new Set(player.knownSpells);
+  const spells = openingSpells(world, player, done);
   const checkedSpells = new Set(player.checkedSpells);
   const stepIds = new Set<string>();
   let copper = player.moneyCopper ?? 0;
@@ -106,6 +107,16 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       for (const ref of s.objectiveRefs?.length ? s.objectiveRefs : [{ questId: q.id, index: s.objectiveIndex }]) {
         const source = world.questById.get(ref.questId);
         if (!source) return problem(`unknown objective quest ${ref.questId}`);
+        if (source.ridingTrainerFactions) {
+          const fee = s.ridingFee;
+          if (spells.has(APPRENTICE_RIDING)) return problem("riding skill already learned");
+          const summon = player.class === 9 && done.has(4490);
+          if (fee == null || (summon ? fee !== 0 : fee !== 900000 && fee !== 1000000))
+            return problem("invalid Apprentice Riding training fee");
+          if (fee > copper) return problem("riding training exceeds available money");
+          copper -= fee;
+          spells.add(APPRENTICE_RIDING);
+        }
         // Physical materials with a bag target can be bought before the errand.
         // All other tracker counters must belong to a quest in the log.
         if (!held.has(ref.questId) && !source.instantTurnIn && !(s.kind === "collect" && s.shoppingItem && ref.questId === q.id))
@@ -134,6 +145,8 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       }
     }
     if (s.kind === "turnin" || inline) {
+      if (q.ridingTrainerFactions && !spells.has(APPRENTICE_RIDING) && !importedReady.has(q.id))
+        return problem("Apprentice Riding has not been learned");
       if (!inline && !q.instantTurnIn && !held.has(q.id)) return problem("hand-in of a quest missing from log");
       if (clock > (deadlines.get(q.id) ?? Infinity) + 1e-6) return problem("quest timer expired before hand-in");
       if (unmappedTravel.has(q.id)) return problem("timed hand-in requires travel of unknown duration");
@@ -146,6 +159,8 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       unmappedTravel.delete(q.id);
       importedReady.delete(q.id);
       if (q.rewardSpell) spells.add(q.rewardSpell);
+      const riding = ridingReward(q);
+      if (riding) spells.add(riding).add(APPRENTICE_RIDING);
       done.add(q.id);
     }
   }

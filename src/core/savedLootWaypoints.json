@@ -19,6 +19,7 @@
   },
   {
     "quests": [7795, 7800, 7805, 7811, 7818, 7823, 7824, 7836], "zone": 28, "minItems": 60,
+    "oldNpcId": 1831, "npcId": 1831,
     "oldNpc": "Scarlet Hunter", "oldX": 47.33, "oldY": 51.38,
     "npc": "Scarlet Hunter", "x": 51.63, "y": 44.53, "z": 57
   },

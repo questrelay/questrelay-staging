@@ -74,18 +74,62 @@ ENCOUNTERS = {
     (8315, 20465): (14862, None, "Draw the Glyphs of Calling at the Bones of Grakkarond and defeat the overlords and emissary"),
     (8729, 21137): (15571, 180669, "Use the Arcanite Buoy at the Swirling Maelstrom and loot Maws for the shard"),
     (96222, 6077): (5402, 138497, "Fit the War Horn Mouthpiece, blow the horn, then defeat the waves and Khan Hratha"),
+    (5381, 13542): (11876, 176581, "Use the Demon Pick on the Hand of Iruxos Crystal and loot the Demon Box from the spirit"),
+    (7840, 19034): (14748, 179910, "Open Lard's Picnic Basket, defeat the Vilebranch Kidnappers and loot Lard's Lunch"),
 }
+# VMaNGOS npc_the_scourge_cauldronAI checks the incomplete quest and the
+# cauldron's area before creating its lord. Each faction approaches the same site.
+for left, right, item, npc, name, cauldron in (
+    (5216, 5229, 13194, 11075, "Bilemaw", 176361),
+    (5219, 5231, 13195, 11077, "Malvinious", 177289),
+    (5222, 5233, 13197, 11076, "Razarch", 176393),
+    (5225, 5235, 13196, 11078, "Soulwrath", 176392),
+):
+    for quest_id in (left, right):
+        ENCOUNTERS[quest_id, item] = (npc, cauldron, f"Approach the cauldron, defeat Cauldron Lord {name} and loot the key")
 for qid in (735, 736):
     # The two quest notes (page_text 373 and 377) and Forever extra_objectives
     # agree on the Seaworn Altar and the Enchanted Sea Kelp.
     ENCOUNTERS[qid, 4641] = (2937, 2871, "Place Enchanted Sea Kelp on the Seaworn Altar and take Dagun's hand")
 
 ISSUED_TOOLS = {611: 4027, 656: 4472, 881: 10327, 2937: 9323, 3628: 10757,
-                4507: 11833, 5088: 12785, 6027: 15766, 6134: 15848, 8315: 20464, 8729: 21136}
+                4507: 11833, 5088: 12785, 5381: 14523, 6027: 15766, 6134: 15848, 8315: 20464, 8729: 21136}
+
+
+def ravasaur_nests(quest, area_triggers, bounds):
+    # These five at_scent_larkorwi triggers also match play-tested nests in
+    # Questie issue 1942. Point at the active trigger, not the looted corpse.
+    pins = []
+    for trigger in (1734, 1735, 1736, 1737, 1740):
+        north, west, map_id = area_triggers[trigger]
+        if map_id != bounds["map"]:
+            raise ValueError(f"Unexpected map for ravasaur nest {trigger}")
+        pins.append({"zone": 490, "area": 490,
+                     "x": round(100 * (bounds["maxY"] - west) / (bounds["maxY"] - bounds["minY"]), 2),
+                     "y": round(100 * (bounds["maxX"] - north) / (bounds["maxX"] - bounds["minX"]), 2),
+                     "source": "fight", "sourceId": 9683, "chance": 1})
+    glands = next(o for o in quest["objectives"] if o["target"] == 11509)
+    glands.update(itemAction="Approach ravasaur nests and loot the mates' glands",
+                  instruction="Step onto a clutch of eggs to draw out a Lar'korwi Mate. Kill it and loot its gland. Visit another nest for the second gland.",
+                  locations=pins)
 
 
 def apply(quest, row, spawns):
     qid = quest["id"]
+    if qid == 5721:
+        # VMaNGOS spell 18987 requires focus 944. The Forever focus is in
+        # the Eastern Plaguelands town square. Joseph gives credit by gossip.
+        if row["source_item_id"] != 15209:
+            raise ValueError("Recheck the Relic Bundle for the Battle of Darrowshire")
+        quest["itemOnAccept"] = 15209
+        spirit = next(o for o in quest["objectives"] if o["target"] == 10936)
+        spirit.update(type="use", requiredTool=15209, groupRecommended=True, eventCombatLevel=60,
+                      locations=[p for p in spawns["object", 177528] if p["zone"] == 139],
+                      actionTitle="Place the Relic Bundle at Darrowshire town square",
+                      instruction="Protect Davil Lightfire until Horgus falls, then protect Captain Redpath. "
+                                  "Defeat Redpath the Corrupted and speak with Joseph Redpath's spirit.")
+        if not spirit["locations"]:
+            raise ValueError("Missing Forever Darrowshire town square for quest 5721")
     # Both Riverglades hunters make the call from the beak the player
     # brings after identifying the Picked Carcass. ForeverDB recorded the
     # consecutive offers at Cornelius and Neza.

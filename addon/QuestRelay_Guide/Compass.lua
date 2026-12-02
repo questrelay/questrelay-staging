@@ -586,12 +586,12 @@ function QuestRelay:ClearNavigationWaypoint()
   end
   self.nativeWaypoint, self.tomtomUID = nil, nil
   self.lastWaypoint, self.lastTurn, self.waypointPlaced = nil, nil, false
+  self.waypointPlayerMap, self.waypointMap, self.waypointRetryAt = nil, nil, nil
 end
 
-local function turnOnPlayerMap(point)
-  if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetWorldPosFromMapPos
+local function turnOnPlayerMap(point, map)
+  if not (C_Map and C_Map.GetWorldPosFromMapPos
       and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return end
-  local map = C_Map.GetBestMapForUnit("player")
   if not map or map == point.mapID then return end
   local instance, world = C_Map.GetWorldPosFromMapPos(point.mapID, CreateVector2D(point.x, point.y))
   if not instance or not world then return end
@@ -611,19 +611,31 @@ function QuestRelay:SetWaypoint(step, point, status, resolved)
     self:ClearNavigationWaypoint()
     return false
   end
-  if self.lastWaypoint == step and self.lastTurn == point then return self.waypointPlaced end
-  self:ClearNavigationWaypoint()
+  local same = self.lastWaypoint == step and self.lastTurn == point
+  local playerMap = point and C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if same and self.waypointPlayerMap == playerMap then
+    if self.waypointPlaced then return true end
+    if resolved and self.waypointRetryAt and GetTime() < self.waypointRetryAt then return false end
+  end
   local map, x, y
   if point then
     map, x, y = point.mapID, point.x, point.y
-    local ok, zone, zx, zy = pcall(turnOnPlayerMap, point)
+    local ok, zone, zx, zy = pcall(turnOnPlayerMap, point, playerMap)
     if ok and zone then map, x, y = zone, zx, zy end
   else
     x, y = stepCoordinates(step)
     if x then map = self:MapForZone(step.zoneName, step.zone) end
   end
+  -- Crossing between two zones outside the turn can leave it on the same
+  -- continent map. Keep the existing pin until its actual map changes.
+  if same and self.waypointPlaced and self.waypointMap == map then
+    self.waypointPlayerMap = playerMap
+    return true
+  end
+  self:ClearNavigationWaypoint()
   if not map then return false end
   self.lastWaypoint, self.lastTurn = step, point
+  self.waypointPlayerMap, self.waypointMap = playerMap, map
   if TomTom and TomTom.AddWaypoint then
     local ok, uid = pcall(TomTom.AddWaypoint, TomTom, map, x, y, { title = self:DisplayStepTitle(step, "Quest Relay") })
     if ok and uid then
@@ -642,6 +654,7 @@ function QuestRelay:SetWaypoint(step, point, status, resolved)
       pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
     end
   end
+  if not self.waypointPlaced and GetTime then self.waypointRetryAt = GetTime() + 2 end
   return self.waypointPlaced
 end
 

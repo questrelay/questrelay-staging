@@ -4,20 +4,20 @@ The route audit covers every quest shipped with Quest Relay. It distinguishes a 
 
 ## December 2 route replay
 
-The per-quest run exercised 61,123 scenarios and replayed 83,172 emitted steps across 4,776 quest IDs and 6,286 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 61,209 scenarios and replayed 83,633 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,745 |
-| Starting with the needed materials | 617 |
-| Starting with the quest already active | 19 |
+| Starting at pickup with the required character eligibility | 3,783 |
+| Starting with the needed materials | 588 |
+| Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
-| Starting with an explicit client-ready hand-in | 183 |
+| Starting with an explicit client-ready hand-in | 181 |
 | No hand-in in the tested scenarios | 209 |
 
 The 209 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,730 steps covering 1,521 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 44,761 steps covering 1,576 distinct quests. It found zero violations of the checked rules.
 
 ## December 2 contact and fishing checks
 

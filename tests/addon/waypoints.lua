@@ -92,4 +92,59 @@ C_Map = {
 }
 QuestRelay:SetWaypoint(edge)
 assert(placed[3][1] == 1434 and placed[3][2] == .34 and placed[3][3] == .89, "use the player's zone map for a turn in that zone")
+
+-- A single long walking segment can cross a zone boundary. Its endpoint
+-- starts on the continent map, then belongs to the player's local zone.
+local playerMap = 1434
+C_Map.GetBestMapForUnit = function() return playerMap end
+C_Map.GetMapPosFromWorldPos = function(_, _, map)
+  if map == 1435 then return map, CreateVector2D(.27, .61) end
+  return map, CreateVector2D(1.2, .1)
+end
+QuestRelay:ClearNavigationWaypoint()
+local boundary = {mapID=1415,x=.51,y=.52}
+assert(QuestRelay:SetWaypoint(edge, boundary, nil, true) and placed[#placed][1] == 1415)
+local continentPin = placed[#placed]
+playerMap = 1435
+assert(QuestRelay:SetWaypoint(edge, boundary, nil, true) and placed[#placed][1] == 1435 and placed[#placed][2] == .27,
+  "the same turn must be projected again when the player enters its zone")
+assert(removed[#removed] == continentPin)
+local count = #placed
+assert(QuestRelay:SetWaypoint(edge, boundary, nil, true) and #placed == count, "a stationary player keeps one waypoint")
+
+-- A temporarily unavailable map API must not make the waypoint disappear
+-- until a later step. Retry automatically without calling on each UI tick.
+QuestRelay:ClearNavigationWaypoint()
+TomTom = nil
+local now, attempts, available = 10, 0, false
+GetTime = function() return now end
+UiMapPoint = {CreateFromCoordinates=function(map,x,y) return {uiMapID=map,position=CreateVector2D(x,y)} end}
+C_Map.SetUserWaypoint = function(point)
+  attempts = attempts + 1
+  assert(point.uiMapID == 1435)
+  return available
+end
+assert(not QuestRelay:SetWaypoint(edge, boundary, nil, true) and attempts == 1)
+now = now + .1
+assert(not QuestRelay:SetWaypoint(edge, boundary, nil, true) and attempts == 1)
+now, available = now + 5, true
+assert(QuestRelay:SetWaypoint(edge, boundary, nil, true) and attempts == 2, "retry a failed game waypoint after the map loads")
+assert(QuestRelay:SetWaypoint(edge, boundary, nil, true) and attempts == 2)
+
+-- Ordinary NPC cards can have an outdoor pin without a terrain polyline.
+-- Entering an instance must retire that external marker until the player exits.
+dofile("addon/QuestRelay_Guide/DungeonData.lua")
+dofile("addon/QuestRelay_Guide/Walking.lua")
+local inside, native = false, nil
+IsInInstance = function() return inside end
+C_Map.SetUserWaypoint = function(point) native = point end
+C_Map.GetUserWaypoint = function() return native end
+C_Map.ClearUserWaypoint = function() native = nil end
+local npc = {id="mining", kind="collect", zone=33, zoneName="Stranglethorn Vale", x=41.55, y=43.48}
+assert(QuestRelay:SetWaypoint(npc) and native)
+inside = true
+local _, _, _, reason = QuestRelay:WalkingTarget(npc)
+assert(reason == "Inside instance" and not QuestRelay:SetWaypoint(npc) and not native, "an outdoor NPC still has a waypoint inside the dungeon")
+inside = false
+assert(QuestRelay:SetWaypoint(npc) and native, "leaving the instance restores the current objective's waypoint")
 print("Waypoint validity and clipboard round trips passed")

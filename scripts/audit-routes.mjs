@@ -14,6 +14,7 @@ try {
   const { planRoute, inspectQuestCandidate } = await server.ssrLoadModule("/src/core/planner.ts");
   const { carriedQuestId, completedQuestHistory } = await server.ssrLoadModule("/src/core/questInventory.ts");
   const { startingReputation } = await server.ssrLoadModule("/src/core/reputationSources.ts");
+  const { APPRENTICE_RIDING, openingSpells, ridingReward } = await server.ssrLoadModule("/src/core/riding.ts");
   const { defaultPreferences, emptyCharacter } = await server.ssrLoadModule("/src/core/guide.ts");
   const { applyPlanningOverrides } = await server.ssrLoadModule("/src/core/planningOverrides.ts");
   const { PlannerQuestIndex } = await server.ssrLoadModule("/src/core/plannerIndex.ts");
@@ -116,7 +117,7 @@ try {
       }
     }
     const unknownSlots = character.questLog.length - held.size;
-    const spells = new Set(character.knownSpells);
+    const spells = openingSpells(world, character, completed);
     // The isolated catalog has no mob reputation sources. Its ordinary payouts
     // can be replayed exactly; a compressed batch can contain several hand-ins.
     const standing = quest ? startingReputation(world, character) : undefined;
@@ -125,6 +126,10 @@ try {
     let favor = character.merchantsFavor ?? 0;
     const ids = new Set();
     for (const [i, card] of guide.steps.entries()) {
+      if (card.ridingFee != null) {
+        copper -= card.ridingFee;
+        spells.add(APPRENTICE_RIDING);
+      }
       const q = world.questById.get(card.questId);
       const report = reason => issues.push({ race, class: cls, start, target, probe, trialQuest: quest?.id, step: i + 1, quest: q?.id, reason });
       if (ids.has(card.id)) report("duplicate step ID");
@@ -238,6 +243,8 @@ try {
         held.delete(q.id);
         deadlines.delete(q.id);
         if (q.rewardSpell) spells.add(q.rewardSpell);
+        const riding = ridingReward(q);
+        if (riding) spells.add(riding).add(APPRENTICE_RIDING);
         for (const r of record?.rewards ?? q.reputationRewards) {
           if (inline) uncertainAwards.add(r.faction);
           else if (standing) standing.set(r.faction, Math.max(-42000, Math.min(42999, (standing.get(r.faction) ?? 0) + r.amount)));

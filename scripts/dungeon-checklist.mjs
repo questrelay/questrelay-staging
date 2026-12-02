@@ -106,7 +106,7 @@ try {
   const horde = Object.fromEntries(Object.entries(bySide.Horde)
     .filter(([id, row]) => lua(row) !== lua(bySide.Alliance[id])));
   // Item farms can require Pick Pocket independently of the quest's own gates.
-  const gateSpells = new Set([921]);
+  const gateSpells = new Set([921, 33388, 33391]); // Pick Pocket, Apprentice and Journeyman Riding.
   const identities = {};
   for (const quest of base.quests) {
     if (quest.requiredSpell) gateSpells.add(Math.abs(quest.requiredSpell));

@@ -125,6 +125,7 @@ try {
     if (side === "none") flags.push("no-eligible-character");
     const lines = q.objectives.map(o => {
       const evidence = objectiveEvidence(world, q, o, race);
+      if (o.unmappedLootNpcs?.length) evidence.push("confirmed-drop-without-waypoint-" + o.unmappedLootNpcs.join("+"));
       if (o.requiredTool) evidence.push("requires-tool-" + o.requiredTool);
       if (o.actionItems?.length) evidence.push("action-items-" + o.actionItems.join("+"));
       if (o.exchangeInput) evidence.push("exchange-input-" + o.exchangeInput.id);

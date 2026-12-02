@@ -4,6 +4,7 @@ import { exportBackup, importBackup, loadActiveGuideId, loadCharacterLocations, 
   loadProgressMap, loadSettings, resetAll, saveCharacterLocations, saveGuides, storageKeys } from "./storage";
 import { guideFromFile, guideToFile } from "./addon";
 import type { Guide } from "./types";
+import savedLootSites from "./savedLootWaypoints.json";
 
 const locations = {
   '["mara","forever"]': { zoneName: "Durotar", updatedAt: "2026-06-04T19:32:00Z" },
@@ -154,6 +155,23 @@ describe("version-one library upgrades", () => {
         expect(back).toMatchObject({ ...port, id: "s84", walkFrom: camp });
         expect(back.walkPath).toBeUndefined();
         expect(other).toEqual(custom);
+      }
+    }
+  });
+
+  it("restores missing loot targets on previously corrected collection pins without changing their walking paths", () => {
+    for (const site of savedLootSites) {
+      if (!site.oldNpcId) continue;
+      for (const questId of site.quests) {
+        const farm = { kind: "collect", id: "farm", title: "Collect supplies", zoneName: "Saved zone", questId,
+          zone: site.zone, x: site.x, y: site.y, detail: `Loot from ${site.npc} · Quest: Farm`, walkPath: "existing terrain",
+          objectiveRefs: [{ questId, index: 1 }] };
+        const json = { ...guide, steps: [farm, { ...farm, id: "partial", npcId: site.npcId },
+          { ...farm, id: "custom", npcName: "A different creature" }] };
+        const [saved, partial, custom] = guideFromFile(JSON.stringify(json)).steps;
+        expect(saved).toEqual({ ...farm, npcId: site.npcId, npcName: site.npc });
+        expect(partial).toEqual({ ...saved, id: "partial" });
+        expect(custom).toEqual(json.steps[2]);
       }
     }
   });

@@ -1288,7 +1288,9 @@ function QuestRelay:NpcMarkerIndex()
     if kind == "accept" and step.title and step.title:match("^Loot:") then
       kind = "kill"
     end
-    local wanted = kind == "accept" or kind == "turnin" or kind == "talk" or kind == "kill"
+    local lootSource = kind == "collect" and (tonumber(step.npc) or 0) > 0 and step.npcName and step.npcName ~= ""
+      and type(step.detail) == "string" and (" · "..step.detail.." · "):find(" · Loot from "..step.npcName.." · ", 1, true)
+    local wanted = lootSource or kind == "accept" or kind == "turnin" or kind == "talk" or kind == "kill"
     local questId = tonumber(step.quest)
     if wanted and questId and questId > 0 then
       -- A finished quest must stop pointing at its NPC. Accept steps also stop

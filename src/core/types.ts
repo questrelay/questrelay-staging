@@ -137,6 +137,8 @@ export type ObjectiveType =
   | "reputation";
 
 export interface QuestObjective {
+  /** Confirmed quest drops without a supported waypoint. */
+  unmappedLootNpcs?: number[];
   i: number;
   type: ObjectiveType | string;
   target: number | null;
@@ -351,6 +353,8 @@ export interface Quest {
   requiredSkill: number | null;
   requiredSkillValue: number | null;
   requiredSpell: number | null;
+  /** Honored discount faction for racial riding trainers; Alliance then Horde for a shared trainer. */
+  ridingTrainerFactions?: number[];
   unavailableSpells?: number[];
   excludedArtisanSkills?: number[];
   unavailableWhileActive?: number;
@@ -749,6 +753,8 @@ export interface GuideStep {
   minCombatLevel?: number;
   /** A purchase or component collection completes at this carried quantity. */
   shoppingItem?: { id: number; bagTarget: number; quantity?: number; perObjectiveCredit?: number };
+  /** Copper paid at the trainer for an Apprentice Riding objective. */
+  ridingFee?: number;
   optional?: boolean;
   done?: boolean;
 }

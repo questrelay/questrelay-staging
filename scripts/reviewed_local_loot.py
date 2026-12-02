@@ -1,26 +1,54 @@
 """Quest loot tied to particular gathering templates or individual placed chests."""
 
+import csv
+from pathlib import Path
+
 from object_loot import material_locations
 
 
-# Each listed build records a solo drop for the specified quest, with all
-# corpse windows for that NPC's quest bucket attributed to that quest. Every
-# selected UI position matches its recorded world position within one yard.
+# Every solo corpse window for the specified NPC and build recorded the
+# quest item for the same quest. Each selected map position matches its
+# independently recorded world position within one yard.
 # Other loot from that NPC cannot inherit an item-specific condition here.
 # (item, NPC): (zone, representative witnessed corpse positions)
 CORPSE_WAYPOINTS = {
-    (266157, 258588): (16591, [(53.76, 81.36), (42.13, 65.96), (43.75, 60.32), (43.29, 53.62)]),  # 94842, 71139
     (280375, 1924): (130, [(58.83, 41.86)]),                 # 98298, 70862
     (274047, 4654): (405, [(36.54, 61.23)]),                # 79361, 70888
-    (263972, 256434): (16591, [(37.63, 66.69), (41.9, 64.93), (37.41, 60.37)]),  # 93788, 70938
     (252670, 251245): (16593, [(40.14, 45.81)]),             # 92515, 70959
-    (271432, 259267): (16591, [(54.56, 89.26)]),             # 95913, 71139
 }
 
 
 def corpse_locations(record):
     zone, points = record
     return [{"zone": zone, "area": zone, "x": x, "y": y} for x, y in points]
+
+
+def add_recorded_quest_camps(quests, npcs):
+    """Add corroborated alternative sites to the quest on which the item dropped."""
+    quest_by_id = {q["id"]: q for q in quests}
+    with Path(__file__).with_name("forever-quest-corpse-camps.csv").open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            qid, item, npc, zone = (int(row[k]) for k in ("quest", "item", "npc", "zone"))
+            record = npcs.get(str(npc))
+            if not record or record.get("requiresSummon") or record.get("eventControlledRespawn"):
+                continue
+            for objective in quest_by_id.get(qid, {}).get("objectives", []):
+                if objective["type"] != "item" or objective["target"] != item or any(objective.get(k) for k in
+                        ("itemAction", "manualAction", "instanceArea", "summonQuest", "bagContainer", "supplierQuest")):
+                    continue
+                source = next((p for p in objective["locations"] if p.get("source") == "npc" and p["sourceId"] == npc
+                               and p["zone"] == zone and p.get("area", zone) == zone and not p.get("skinningSkill")), None)
+                if source is None:
+                    continue
+                point = {"zone": zone, "area": zone, "x": float(row["x"]), "y": float(row["y"])}
+                if row["z"]:
+                    point["z"] = float(row["z"])
+                if not any(p["zone"] == zone and p["x"] == point["x"] and p["y"] == point["y"] for p in record["locations"]):
+                    record["locations"].append(point)
+                if not any(p.get("sourceId") == npc and p["zone"] == zone and p["x"] == point["x"] and p["y"] == point["y"]
+                           for p in objective["locations"]):
+                    objective["locations"].append({**point, "source": "npc", "sourceId": npc,
+                                                   "chance": source.get("chance", 0), "observedLoot": True})
 
 
 # Regional gathering templates have distinct loot tables despite sharing names

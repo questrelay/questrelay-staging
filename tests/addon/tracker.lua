@@ -71,6 +71,23 @@ do
   step = {id="legacy-hunter",kind="kill",npcName="Murloc Oracle"}
   guid = "Creature-0-1-2-3-517-ABC"
   assert(QuestRelay:NpcMarkerKind("target") == "kill", "old guides can still match a name-only target")
+  guid = "Creature-0-1-2-3-674-ABC"
+  step = {id="s83",kind="collect",npc=674,npcName="Venture Co. Strip Miner",
+    detail="Loot from Venture Co. Strip Miner · Quest: Venture Company Mining"}
+  assert(QuestRelay:NpcMarkerKind("target") == "collect", "show the mob that drops the tracked quest item")
+  guid = "Creature-0-1-2-3-14492-ABC"
+  assert(not QuestRelay:NpcMarkerKind("target"), "the superseded rare mob is not the marked loot target")
+  guid = "Creature-0-1-2-3-674-ABC"
+  for _, detail in ipairs({"For Quest A and Quest B · Loot from Venture Co. Strip Miner",
+                           "For Quest A and Quest B · Use the pick · Loot from Venture Co. Strip Miner · Drop rate estimated"}) do
+    step = {id=detail,kind="collect",npc=674,npcName="Venture Co. Strip Miner",detail=detail}
+    assert(QuestRelay:NpcMarkerKind("target") == "collect", "a batched loot step can share one marked mob")
+  end
+  for _, detail in ipairs({"Use the quest item", "Buy from a vendor", "Loot from another mob or Venture Co. Strip Miner · Quest: Farm",
+                           "For two quests · Loot from Venture Co. Strip Miner or another mob", "For two quests · Skin Venture Co. Strip Miner"}) do
+    step = {id=detail,kind="collect",npc=674,npcName="Venture Co. Strip Miner",detail=detail}
+    assert(not QuestRelay:NpcMarkerKind("target"), "only an explicit single-creature loot source gets this marker")
+  end
   UnitGUID, UnitName, strsplit = savedGuid, savedName, savedSplit
   step = fly
   QuestRelay:InvalidateNpcMarkers()

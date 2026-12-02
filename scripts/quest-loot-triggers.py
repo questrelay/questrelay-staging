@@ -12,6 +12,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# These quest encounters are created in C++ rather than SQL (VMaNGOS 78b4ad2).
+# Questie and player sightings locate the fight, but do not start the event.
+QUEST_ENCOUNTERS = (
+    ("loch_modan.cpp", "AreaTrigger_at_huldar_miran", "Resupplying the Excavation ambush", (1981,)),
+    ("loch_modan.cpp", "npc_miranAI", "Protecting the Shipment escort", (2149,)),
+    ("darkshore.cpp", "npc_prospector_remtravelAI", "The Absent Minded Prospector escort", (2158, 2159, 2160)),
+    ("ashenvale.cpp", "npc_feero_ironhandAI", "Supplies to Auberdine escort", (3898, 3899, 3900)),
+    ("stonetalon_mountains.cpp", "npc_piznikAI", "Gerenzo's Orders defense", (3998, 4001)),
+    ("desolace.cpp", "npc_melizza_brimbuzzleAI", "Get Me Out of Here! escort", (4660,)),
+    ("westfall.cpp", "npc_daphne_stilwellAI", "The Tome of Valor defense", (6180,)),
+    ("burning_steppes.cpp", "npc_grark_lorkrubAI", "Precarious Predicament escort", (9522, 9605)),
+    ("ashenvale.cpp", "npc_torekAI", "Torek's Assault escort", (12860,)),
+    ("western_plaguelands.cpp", "npc_the_scourge_cauldronAI", "Approach the cauldron on its Target quest", (11075, 11076, 11077, 11078)),
+    ("desolace.cpp", "GOHello_go_hand_of_iruxos_crystal", "Activate the Hand of Iruxos Crystal", (11876,)),
+    ("hinterlands.cpp", "GOHello_go_lards_picnic_basket", "Open Lard's Picnic Basket", (14748,)),
+)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -24,6 +41,10 @@ def main():
     with sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True) as db:
         spawned = {npc for row in db.execute("SELECT id, id2, id3, id4, id5 FROM creature") for npc in row}
         summons = defaultdict(list)
+        for filename, controller, note, enemies in QUEST_ENCOUNTERS:
+            for npc in enemies:
+                if npc in sources and npc not in spawned:
+                    summons[npc].append((filename, controller, note))
         # TEMP_SUMMON_CREATURE (10) and UPDATE_ENTRY (27) both name the
         # resulting creature in datalong. A transformed form is no more an
         # independently available farm than a summoned creature.

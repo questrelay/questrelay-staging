@@ -62,27 +62,33 @@ it("recovers Resaan's heirloom by interacting with his body", async () => {
   expect(world.items[266434].sources.some(s => s.type === "npc" && s.id === 259013)).toBe(false);
 });
 
-it.each([[53.76, 81.36], [42.13, 65.96]])("farms Jumbo Crawfish near the player's river reach at %f, %f", async (x, y) => {
-  const quest = world.questById.get(94842)!;
-  const farm = (await route(quest.id, 3, { zone: 16591, x, y, level: 41,
-    questLog: [{ questId: quest.id, title: quest.name }], bagItems: { 266156: 4, 267266: 8 } }))
+it.each([
+  { id: 94842, race: 3, item: 266157, npc: 258588, mapped: [56.38, 45.81],
+    unlocatedDrops: [[53.76, 81.36], [42.13, 65.96], [43.75, 60.32], [43.29, 53.62]] },
+  { id: 93788, race: 2, item: 263972, npc: 256434, mapped: [42.7, 57.91],
+    unlocatedDrops: [[37.63, 66.69], [41.9, 64.93], [37.41, 60.37]] },
+  { id: 95913, race: 3, item: 271432, npc: 259267, mapped: [52.4, 80.4],
+    unlocatedDrops: [[54.56, 89.26]] },
+])("routes quest $id to the mapped creature when only some corpse windows contained its item", async ({ id, race, item, npc, mapped, unlocatedDrops }) => {
+  const quest = world.questById.get(id)!;
+  const objective = quest.objectives.find(o => o.target === item)!;
+  for (const [x, y] of unlocatedDrops) {
+    expect(objective.locations).not.toContainEqual(expect.objectContaining({ sourceId: npc, x, y }));
+  }
+  const bagItems = Object.fromEntries(quest.objectives.filter(o => o.type === "item" && o.target !== item)
+    .map(o => [o.target!, o.amount]));
+  const [x, y] = unlocatedDrops[0];
+  const farm = (await route(id, race, { zone: 16591, x, y, bagItems, questLog: [{ questId: id, title: quest.name }] }))
     .find(step => step.kind === "collect");
-  expect(farm).toMatchObject({ zone: 16591, x, y });
-  expect(farm?.title).toContain("Jumbo Crawfish Shell");
-  expect(farm?.detail).toContain("Jumbo Crawfish");
-  const location = world.npcs[258588].locations.find(p => p.x === x && p.y === y);
-  expect(location).toBeDefined();
-  expect(location?.lootSpawns).toBeUndefined();
-  expect(location?.count).toBeUndefined();
+  expect(farm).toMatchObject({ zone: 16591, x: mapped[0], y: mapped[1], npcId: npc });
+  expect(farm?.title).toContain(world.items[item].name);
 });
 
 it.each([
   [98298, 5, 280375, 1924, 130, 58.83, 41.86],
   [79361, 2, 274047, 4654, 405, 36.54, 61.23],
-  [93788, 2, 263972, 256434, 16591, 37.63, 66.69],
   [92515, 95, 252670, 251245, 16593, 40.14, 45.81],
   [92515, 96, 252670, 251245, 16593, 40.14, 45.81],
-  [95913, 3, 271432, 259267, 16591, 54.56, 89.26],
 ] as const)("considers the witnessed stop and exports a usable farm for quest %i and race %i", async (id, race, item, npc, zone, x, y) => {
   const quest = world.questById.get(id)!;
   const objective = quest.objectives.find(o => o.target === item)!;

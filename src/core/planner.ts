@@ -54,6 +54,7 @@ import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
 import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, startingReputation } from "./reputationSources";
+import { APPRENTICE_RIDING, apprenticeFee, openingSpells, ridingReward } from "./riding";
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
 import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
@@ -713,7 +714,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     dungeonRuns: 0,
     xpTotal: 0,
     reputation: startingReputation(dataset, request.character),
-    knownSpells: new Set(character.knownSpells),
+    knownSpells: openingSpells(dataset, character, index.completedAtStart),
     reputationHistory: undefined,
     repSources: new Map(dataset.repeatables.filter(r => !r.carriedAlternative).map(r => [r.id, r])),
     repTurnIns: new Map(),
@@ -2084,6 +2085,7 @@ function wornTurnInItems(state: PlannerState, quest: Quest): number[] {
 }
 
 function questWork(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon) {
+  if (quest.ridingTrainerFactions && state.knownSpells.has(APPRENTICE_RIDING)) return [];
   // Price a fresh pickup with the tool its giver will hand out. A player who
   // has already accepted and lost the tool must still reacquire it.
   const provided = quest.itemOnAccept;
@@ -2119,6 +2121,11 @@ function questWork(state: PlannerState, quest: Quest, level = state.level, mode 
 function canWorkQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon, withSummons = false): boolean {
   if (quest.turnInHelpers?.length && !withSummons) return false;
   if (state.ready.has(quest.id)) return true;
+  if (quest.ridingTrainerFactions && !state.knownSpells.has(APPRENTICE_RIDING)) {
+    // Paladins and warlocks can earn the skill with their class mount. Keep their gold.
+    if ([2, 9].includes(state.character.class) && !canSummonForRiding(state)) return false;
+    if (!canSummonForRiding(state) && state.moneyCopper < ridingPrice(state, quest.ridingTrainerFactions)) return false;
+  }
   if (!canPickUpQuest(state, quest, level, mode, dungeon)) return false;
   const objectives = questWork(state, quest, level, mode, dungeon);
   if (!objectives) return false;
@@ -2440,6 +2447,8 @@ function spendBagItem(state: PlannerState, item: number, needed: number): void {
 }
 
 function completeQuestRewards(state: PlannerState, quest: Quest, delivery?: RepeatableQuest): void {
+  const skill = ridingReward(quest);
+  if (skill) state.knownSpells = new Set(state.knownSpells).add(skill).add(APPRENTICE_RIDING);
   if (quest.rewardSpell && state.index.gateSpells.has(quest.rewardSpell))
     state.knownSpells = new Set(state.knownSpells).add(quest.rewardSpell);
   state.moneyCopper += quest.rewardMoney ?? 0;
@@ -4785,12 +4794,17 @@ function addQuestBatch(state: PlannerState, seed: Quest): void {
       : separateItems.size
         ? "collect"
         : objectiveStepKind(primary.objective);
+    const firstSourceId = stop.objectives[0].location.sourceId;
+    const lootTarget = kind === "collect" && stop.objectives.every(({ location }) =>
+      location.source === "npc" && location.sourceId === firstSourceId && !location.sharedLootNpcs?.length)
+      ? firstSourceId : undefined;
     moveTo(state, stop.location, `Travel to ${zoneName(state.dataset, stop.location.zone)}`);
     state.minutes += work;
     const step = addStep(state, {
       kind,
       title,
       detail: detailParts.join(" · "),
+      ...(lootTarget != null && { npcId: lootTarget, npcName: state.dataset.npcs[lootTarget]?.name }),
       minCombatLevel: minCombatLevel || undefined,
       zone: safeZone(state.dataset, stop.location.zone, primary.quest.zone),
       x: stop.location.x ?? 50,
@@ -4990,6 +5004,15 @@ function acceptOfferedPath(state: PlannerState, quest: Quest): void {
   Object.assign(state, trial);
 }
 
+function canSummonForRiding(state: PlannerState): boolean {
+  return state.character.class === 9 && state.done.has(4490);
+}
+
+function ridingPrice(state: PlannerState, factions: number[]): number {
+  const side = state.dataset.meta.races.find(r => r.id === state.character.race)?.faction;
+  return apprenticeFee(factions, side, state.reputation);
+}
+
 function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: PlannedObjective[], alreadyAccepted: boolean): boolean {
   const bought = new Map<number, number>();
   const summoned = new Set<number>();
@@ -5009,6 +5032,13 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
     const { purchase, workMinutes, xp: objectiveXp } = destination;
     const location = destination.location;
     if (!location) return false;
+    let ridingFee: number | undefined;
+    if (quest.ridingTrainerFactions) {
+      ridingFee = canSummonForRiding(state) ? 0 : ridingPrice(state, quest.ridingTrainerFactions);
+      if (state.moneyCopper < ridingFee) return false;
+      state.moneyCopper -= ridingFee;
+      state.knownSpells = new Set(state.knownSpells).add(APPRENTICE_RIDING);
+    }
     // Following the actor starts at acceptance and already includes the
     // trip to this point. A separate journey here could even suggest a taxi.
     if (objective.followNpc) state.position = { ...location, estimated: true };
@@ -5043,6 +5073,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
     const title =
       purchase
         ? `Buy ${name}${quantity} ${purchase.kind === "auction" ? "at the auction house" : `from ${purchase.name}`}`
+        : ridingFee === 0 ? "Summon your Felsteed to learn Apprentice Riding"
         : objective.actionTitle ? `${objective.actionTitle}${quantity}`
         : objective.itemAction ? `${objective.itemAction}${quantity}`
         : kind === "kill"
@@ -5062,6 +5093,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
         : [objective.picksUpReusableTool && !objective.instruction && location.sourceId && state.dataset.npcs[location.sourceId]
           ? `Speak with ${state.dataset.npcs[location.sourceId].name}`
           : kind === "collect" && !objective.itemAction ? itemSourceHint(state.dataset, location) : null,
+          ridingFee ? `Pay ${ridingFee / 10000} gold in the training window` : undefined,
           objective.instruction, `Quest: ${quest.name}`,
           kind === "collect" && !objective.itemAction && usesEstimatedDropRate(location, objective.amount) ? estimatedDropNote : undefined
         ].filter(Boolean).join(" · "),
@@ -5071,12 +5103,14 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       questId: quest.id,
       questName: quest.name,
       ...(location.sourceId != null && (location.source === "pickpocket" ||
+        (kind === "collect" && location.source === "npc" && !location.sharedLootNpcs?.length) ||
         ((objective.itemAction || kind === "use") && ["npc", "interact", "fight"].includes(location.source ?? "")))
         ? { npcId: location.sourceId, npcName: state.dataset.npcs[location.sourceId]?.name }
         : objectiveNpcFields(objective)),
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
       objectiveIndex: objective.i,
       shoppingItem,
+      ...(ridingFee != null ? { ridingFee } : {}),
       objectiveRefs: (objective.containerContents ?? [objective]).map(o => ({ questId: quest.id, index: o.i, name: objective.componentOf ?? o.name ?? undefined })),
       optional: isProfessionQuest(quest),
     });

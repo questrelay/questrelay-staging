@@ -36,6 +36,7 @@ from loot_reference_aliases import is_reference_alias
 import friendly_loot
 from object_loot import variable_loot_objects, salve_tool, apply_reference_yields
 import reviewed_local_loot
+import recorded_ground_pickups
 import reviewed_vendor_offers
 
 import forever_quest_requirements as reviewed
@@ -44,6 +45,7 @@ import reviewed_contact_approaches
 import passenger_transit
 import reviewed_regional_contacts
 import forever_regional_windows
+import forever_riding
 import forever_riverglades_rewards
 import observed_quest_rewards
 import reviewed_focus_items
@@ -114,8 +116,12 @@ OBSERVED_OBJECT_LOCATIONS = {
     424002: [(33, 49.56, 7.76)],
     670338: [(400, 28.0, 49.86)],
     673206: [(11, 62.28, 28.07), (11, 62.30, 26.99)],
-    671892: [(11, 35, 20)],
-    671931: [(11, 35, 20)],
+    # Both the western Saltspray nests and the eastern Raptor Ridge nests drop
+    # Perfect Razormaw Eggs. The two object IDs have separate recorded openings.
+    # https://www.foreverdb.app/en/forever/objects/671892/razormaw-eggs
+    # https://www.foreverdb.app/en/forever/objects/671931/razormaw-egg
+    671892: [(11, 35, 20), (11, 66.7, 37.7), (11, 66.0, 33.9)],
+    671931: [(11, 35, 20), (11, 67.3, 37.1), (11, 65.9, 31.7)],
     # Published Forever object map pins. The quest supplies the floor and action.
     418855: [(45, 94, 69.6)], 423569: [(45, 93.8, 71.4)], 670348: [(267, 72, 80.5)],
 }
@@ -407,9 +413,17 @@ def load_spawns(con: sqlite3.Connection) -> tuple[dict, dict]:
                 out.extend({"zone": z, "x": x, "y": y, "count": 1} for x, y in sorted(set(pts)))
                 continue
             candidates = local_points.get((*key, z), pts)
-            mx, my = (median(axis) for axis in zip(*candidates))
-            x, y = min(candidates, key=lambda p: ((p[0] - mx) ** 2 + (p[1] - my) ** 2, p))
-            out.append({"zone": z, "x": round(x, 2), "y": round(y, 2), "count": len(pts)})
+            camps = [candidates]
+            if key == ("npc", 4668) and z == 405:
+                # Burning Blade Summoners drop the Infernal Orb at Mannoroc
+                # Coven and Shadowbreak Ravine. Questie has six western and
+                # seven eastern sightings with a 24-point gap between camps.
+                camps = [[p for p in candidates if p[0] < 65], [p for p in candidates if p[0] >= 65]]
+            for camp in filter(None, camps):
+                mx, my = (median(axis) for axis in zip(*camp))
+                x, y = min(camp, key=lambda p: ((p[0] - mx) ** 2 + (p[1] - my) ** 2, p))
+                out.append({"zone": z, "x": round(x, 2), "y": round(y, 2),
+                            "count": len(camp) if len(camps) > 1 else len(pts)})
         for point in out:
             # Some floors share XY. Keep a height only for an unambiguous floor.
             observed = heights.get((*key, point["zone"], round(point["x"], 2), round(point["y"], 2)))
@@ -983,15 +997,18 @@ def main() -> None:
         reviewed_pickpockets.apply_pickpocket_source(item_sources[r["item_id"]], r, source, pocket_rates)
 
     observed_quest_drops: dict[tuple[int, int], set[int]] = defaultdict(set)
+    corpse_loot_sites = {}
     with (HERE / "forever-loot-observations.csv").open(encoding="utf-8", newline="") as evidence:
         for row in csv.DictReader(evidence):
             quest, item, npc = (int(row[key]) for key in ("quest", "item", "npc"))
             observed_npcs.add(npc)
-            if row["locations"] and not spawns.get(("npc", npc)):
+            if row["locations"]:
                 # Validated outdoor loot positions identify a real camp even when
                 # the imported NPC has no spawn rows. They do not measure density.
-                spawns["npc", npc] = [{"zone": zone, "area": zone, "x": x, "y": y}
-                                      for zone, x, y in json.loads(row["locations"]) if zone in map_by_area]
+                sites = [{"zone": zone, "area": zone, "x": x, "y": y}
+                         for zone, x, y in json.loads(row["locations"]) if zone in map_by_area]
+                if sites:
+                    corpse_loot_sites[quest, item, npc] = sites
             if quest:
                 observed_quest_drops[quest, item].add(npc)
                 continue
@@ -1054,6 +1071,7 @@ def main() -> None:
         if qid in quest_ids and not relations[qid][role]:
             relations[qid][role].append((kind, eid))
     forever_regional_windows.apply_relations(relations, links)
+    forever_riding.apply_relations(relations, links)
     # Forever accepts all volumes at the two librarians. Some late volumes
     # still list the Season of Discovery mage trainers in the upstream tables.
     for qid in books & quest_ids:
@@ -1163,6 +1181,9 @@ def main() -> None:
             kind = src["type"]
             if kind in ("npc", "pickpocket"):
                 locs = spawns.get(("npc", src["id"]), [])
+                if kind == "npc":
+                    locs = corpse_loot_sites.get((quest_id, item_id, src["id"]),
+                                                 corpse_loot_sites.get((0, item_id, src["id"]), locs))
                 encounter_area = npcs.get(src["id"], {}).get("zone_id")
                 if not locs and src.get("documentedLoot") and encounter_area in instance_entrances:
                     locs = [{**instance_entrances[encounter_area], "instanceEntrance": True}]
@@ -1401,11 +1422,14 @@ def main() -> None:
     rep_catalog = json.loads(forever_rep.read_text(encoding="utf-8")) if forever_rep.is_file() else {}
     corrections = {entry["quest"]: entry["reward"] for entry in rep_catalog.get("source_corrections", [])}
     riverglades_rewards = forever_riverglades_rewards.reviewed_rewards()
+    with (HERE / "forever-loot-quest-levels.csv").open(encoding="utf-8", newline="") as source:
+        packet_levels = {(int(row["quest"]), int(row["minimum"])): int(row["level"]) for row in csv.DictReader(source)}
     zone_levels: dict[int, list[int]] = defaultdict(list)
     zone_quest_count: Counter[int] = Counter()
 
     for r in quest_rows:
         r = forever_regional_windows.packet_fields(r, questxp)
+        r = forever_riding.packet_fields(r, questxp)
         qid = int(r["id"])
         if qid == 95986:
             # Watcher Cornelius offers and receives the Alliance hunt. The old
@@ -1434,6 +1458,9 @@ def main() -> None:
         if qid == 79242:
             # The key opens Illari's Loot Cache at the end of the dock.
             relations[qid]["end"] = end_refs = [("object", 418855)]
+        if qid == 97328 and end_refs == [("object", 661516)]:
+            # Three Forever builds record Wharfmaster Lozgil taking the Stolen Shipments in Booty Bay.
+            relations[qid]["end"] = end_refs = [("npc", 4631)]
         # The Gelkis contacts offer and receive these four quests. The database
         # only has the end relations. The Forever quest and NPC listings confirm both.
         # https://foreverquestlog.com/npcs/253096/ and /253177/
@@ -1504,6 +1531,8 @@ def main() -> None:
             continue
 
         qlevel = reviewed_escorts.LEVELS.get(qid, r["level"])
+        if qlevel is None:
+            qlevel = packet_levels.get((qid, r["min_level"]))
         if qlevel is None or int(qlevel) <= 0:
             qlevel = r["min_level"] or 1
         qlevel = int(qlevel)
@@ -1513,7 +1542,7 @@ def main() -> None:
         # These reviewed trade/help quests pay in items. Three have explicit
         # zero-XP observations; Wowhead's Forever reward lists for the other
         # three show the item only. Do not assign level-based XP to the trade.
-        if xp <= 0 and qid not in {593, 813, 4041, 4785, 5421, 6581}:
+        if xp <= 0 and qid not in {593, 813, 4041, 4785, 5421, 6581} and qid not in forever_riding.STABLES:
             table = questxp.get(qlevel)
             if table:
                 xp = int(table[5] or table[6] or 0)
@@ -1766,6 +1795,8 @@ def main() -> None:
         reviewed_spell_actions.apply(q, r)
         reviewed_source_materials.apply(q, r, spawns)
         reviewed_summoned_loot.apply(q, r, spawns)
+        if qid == 4291:
+            reviewed_summoned_loot.ravasaur_nests(q, triggers, map_by_area[490]["bounds"])
         reviewed_instance_caches.apply(q, r)
         reviewed_creature_actions.apply(q, r, spawns)
         reviewed_triggered_objects.apply(q, r, spawns)
@@ -1774,12 +1805,14 @@ def main() -> None:
         reviewed_quest_starters.apply(q, choose_entity, instance_entrances)
         forever_client_starters.apply(q, r["source_item_id"], start_refs, item_names)
         forever_regional_windows.apply_quest(q, spawns)
+        forever_riding.apply_quest(q, npc_names, spawns)
         reviewed_contact_approaches.apply_quest(q)
         passenger_transit.apply_tram_quest(q, tram)
         if qid in (93546, 96060) and q["objectives"] and r["source_item_id"] == {93546: 259229, 96060: 271992}[qid]:
             q["objectives"][0]["requiredTool"] = q["itemOnAccept"] = r["source_item_id"]
         salve_tool(q)
         reviewed_local_loot.apply_quest(q, r["source_item_id"])
+        recorded_ground_pickups.apply_quest(q)
         reviewed_focus_items.apply(q, r)
         reviewed_vendor_offers.apply_quest(q)
         for variant in reviewed_pickpockets.quest_variants(q, quest_ids):
@@ -2373,6 +2406,14 @@ def main() -> None:
                 item_ids.add(o["target"])
                 item_ids.update(o.get("assemblyParts", []))
                 npc_ids.update(p["sourceId"] for p in o["locations"] if p.get("sourceId") and p.get("source") in ("npc", "interact", "fight", "pickpocket"))
+                # Keep the observed source available for data review even when
+                # there is no reliable point at which to send the player.
+                seen_drops = observed_quest_drops.get((q["id"], o["target"]), set())
+                unlocated = sorted(npc for npc in seen_drops if not spawns.get(("npc", npc))
+                                   and not any(p.get("sourceId") == npc for p in o["locations"]))
+                if unlocated:
+                    o["unmappedLootNpcs"] = unlocated
+                    npc_ids.update(unlocated)
                 if o.get("bagContainer"):
                     item_ids.add(o["bagContainer"])
             if o.get("exchangeInput"):
@@ -2398,7 +2439,7 @@ def main() -> None:
         item_ids.update(item["id"] for item in record["requiredItems"])
     # A global drop-rate cutoff excluded whole zones and lower-level mobs. Which
     # sources are usable depends on the player's level, faction and itinerary.
-    loot_npc_ids = set()
+    loot_npc_ids = {npc for group in observed_quest_drops.values() for npc in group}
     for iid in item_ids:
         for source in item_sources.get(iid, []):
             if source["type"] in ("npc", "vendor", "pickpocket"):
@@ -2534,6 +2575,7 @@ def main() -> None:
                 camp = chest_camps.get((oid, point["zone"], point["x"], point["y"]))
                 if camp:
                     object_out[str(oid)]["locations"][index] = {**point, "chestRespawn": camp}
+    recorded_ground_pickups.add_objects(object_out)
     item_out = {}
     for iid in sorted(item_ids):
         it = items.get(iid)
@@ -2550,6 +2592,8 @@ def main() -> None:
             # A container item and a world object can share the same numeric ID.
             spawn_type = {"vendor": "npc", "fishing": "object", "pickpocket": "npc"}.get(kind, kind)
             entry = {**source, "locations": fishing_points(source, spawns.get((spawn_type, source_id), []))}
+            if kind == "npc" and (0, iid, source_id) in corpse_loot_sites:
+                entry["locations"] = corpse_loot_sites[0, iid, source_id]
             if kind in ("npc", "pickpocket") and source_id in loot_alternatives:
                 entry["locations"] = entry["locations"] + loot_alternatives[source_id]
             entry["locations"] = reviewed_local_loot.loot_locations(iid, source, entry["locations"])
@@ -2570,6 +2614,7 @@ def main() -> None:
         }
         reviewed_vendor_offers.apply_item(item_out[str(iid)])
 
+    reviewed_local_loot.add_recorded_quest_camps(quests, npc_out)
     meta["counts"].update(npcs=len(npc_out), objects=len(object_out))
     write_json(out / "meta.json", meta)
     write_json(out / "zones.json", zones)

@@ -4,6 +4,7 @@ npc,name,kind,controller,description
 775,Kurzen's Agent,summon,creature_movement_scripts/224323,Private Thorsen - Summon Creature Kurzen's Agent
 1755,Marzon the Silent Blade,summon,creature_movement_scripts/175407,The Attack: Summon Creature Marzon the Silent Blade
 1840,Grand Inquisitor Isillien,summon,creature_movement_scripts/184232,In Dreams: Spawn Grand Inquisitor Isillien
+1981,Dark Iron Ambusher,summon,loch_modan.cpp/AreaTrigger_at_huldar_miran,Resupplying the Excavation ambush
 1983,Nightlash,summon,creature_ai_scripts/177202,Rot Hide Gladerunner - Summon Creature Nightlash
 2044,Forlorn Spirit,summon,event_scripts/264,Marshal Haggard's Chest: Summon Forlorn Spirit
 2060,Councilman Smithers,summon,quest_start_scripts/452,Pyrewood Ambush: Deathstalker Faerleia - Summon Councilman Smithers
@@ -15,6 +16,10 @@ npc,name,kind,controller,description
 2066,Councilman Higarth,summon,creature_ai_scripts/206402,Pyrewood Ambush: Councilman Hartin - Summon Councilman Higarth
 2067,Councilman Brunswick,summon,creature_ai_scripts/206802,Pyrewood Ambush: Lord Mayor Morrison - Summon Councilman Brunswick
 2068,Lord Mayor Morrison,summon,generic_scripts/45203,Pyrewood Ambush: Summon Lord Mayor Morrison
+2149,Dark Iron Raider,summon,loch_modan.cpp/npc_miranAI,Protecting the Shipment escort
+2158,Gravelflint Scout,summon,darkshore.cpp/npc_prospector_remtravelAI,The Absent Minded Prospector escort
+2159,Gravelflint Bonesnapper,summon,darkshore.cpp/npc_prospector_remtravelAI,The Absent Minded Prospector escort
+2160,Gravelflint Geomancer,summon,darkshore.cpp/npc_prospector_remtravelAI,The Absent Minded Prospector escort
 2434,Shadowy Assassin,summon,creature_movement_scripts/243501,Summon Creature Shadowy Assassin
 2624,Gazban,summon,event_scripts/364,Summon Gazban From Altar of the Tides
 2673,Target Dummy,summon,spell_template/4071,Target Dummy
@@ -28,9 +33,15 @@ npc,name,kind,controller,description
 3395,Verog the Dervish,summon,creature_ai_scripts/327402,Kolkar Pack Runner - Summon Creature Verog the Dervish
 3475,Echeyakee,summon,event_scripts/2980,
 3619,Ghost Saber,summon,spell_template/5968,Summon Ghost Saber
+3898,Aligar the Tormentor,summon,ashenvale.cpp/npc_feero_ironhandAI,Supplies to Auberdine escort
+3899,Balizar the Umbrage,summon,ashenvale.cpp/npc_feero_ironhandAI,Supplies to Auberdine escort
+3900,Caedakar the Vicious,summon,ashenvale.cpp/npc_feero_ironhandAI,Supplies to Auberdine escort
+3998,Windshear Vermin,summon,stonetalon_mountains.cpp/npc_piznikAI,Gerenzo's Orders defense
+4001,Windshear Tunnel Rat,summon,stonetalon_mountains.cpp/npc_piznikAI,Gerenzo's Orders defense
 4263,Deepmoss Hatchling,summon,spell_template/6629,Summon Deepmoss Baby
 4264,Deepmoss Matriarch,summon,spell_template/6536,Summon Deepmoss Matriarch
 4504,Frostmaw,summon,event_scripts/727,Frostmaw: Summon Creature Frostmaw
+4660,Maraudine Bonepaw,summon,desolace.cpp/npc_melizza_brimbuzzleAI,Get Me Out of Here! escort
 5044,Theramore Skirmisher,summon,creature_movement_scripts/4983012,Questioning Reethe: Summon Theramore Skirmisher 1
 5045,Private Hallan,summon,creature_movement_scripts/4983012,Questioning Reethe: Summon Private Hallan
 5046,Lieutenant Caldwell,summon,creature_movement_scripts/4983012,Questioning Reethe: Summon Lieutenant Caldwell
@@ -39,6 +50,7 @@ npc,name,kind,controller,description
 6013,Wayward Buzzard,summon,quest_end_scripts/705,Pearl Diving: Rigglefuzz - Summon Creature Wayward Buzzard
 6069,Maraudine Khan Guard,summon,event_scripts/1033,
 6070,Maraudine Khan Advisor,summon,event_scripts/1033,
+6180,Defias Raider,summon,westfall.cpp/npc_daphne_stilwellAI,The Tome of Valor defense
 6239,Cyclonian,summon,event_scripts/1370,
 6388,Zanzil Skeleton,summon,spell_template/8834,Ward of Zanzil Effect
 6866,Defias Bodyguard,summon,creature_ai_scripts/684602,Defias Dockmaster - Summon Creature Defias Bodyguard
@@ -66,8 +78,10 @@ npc,name,kind,controller,description
 9456,Warlord Krom'zar,summon,generic_scripts/402102,Counterattack 20 Kills: Summon Warlord Krom'zar
 9461,Frenzied Black Drake,summon,gossip_scripts/4023,Summon Frenzied Black Drake
 9477,Cloned Ooze,summon,spell_template/14146,Clone
+9522,Blackrock Ambusher,summon,burning_steppes.cpp/npc_grark_lorkrubAI,Precarious Predicament escort
 9523,Kolkar Stormseer,summon,generic_scripts/402102,Counterattack 20 Kills: Summon Kolkar Stormseer
 9524,Kolkar Invader,summon,generic_scripts/402102,Counterattack 20 Kills: Summon Kolkar Invader
+9605,Blackrock Raider,summon,burning_steppes.cpp/npc_grark_lorkrubAI,Precarious Predicament escort
 9684,Lar'korwi,summon,event_scripts/3981,The Bait for Lar'korwi: Summon Creature
 10040,Gorishi Hive Guard,summon,event_scripts/4338,
 10041,Gorishi Hive Queen,summon,event_scripts/4338,
@@ -78,8 +92,13 @@ npc,name,kind,controller,description
 10836,Farmer Dalson,summon,quest_end_scripts/5059,
 10882,Arikara,summon,gameobject_scripts/16778,Sacred Fire of Life - Summon Arikara
 10996,Fallen Hero,summon,spell_template/17200,Call of the Hero
+11075,Cauldron Lord Bilemaw,summon,western_plaguelands.cpp/npc_the_scourge_cauldronAI,Approach the cauldron on its Target quest
+11076,Cauldron Lord Razarch,summon,western_plaguelands.cpp/npc_the_scourge_cauldronAI,Approach the cauldron on its Target quest
+11077,Cauldron Lord Malvinious,summon,western_plaguelands.cpp/npc_the_scourge_cauldronAI,Approach the cauldron on its Target quest
+11078,Cauldron Lord Soulwrath,summon,western_plaguelands.cpp/npc_the_scourge_cauldronAI,Approach the cauldron on its Target quest
 11284,Dark Shade,summon,creature_ai_scripts/1047204,Scholomance Occultist - Update Entry to Dark Shade
 11714,Marosh the Devious,summon,quest_start_scripts/5713,One Shot One Kill: Sentinel Aynasha - Summon Marosh the Devious
+11876,Demon Spirit,summon,desolace.cpp/GOHello_go_hand_of_iruxos_crystal,Activate the Hand of Iruxos Crystal
 11886,Mercutio Filthgorger,summon,event_scripts/5759,Of Forgotten Memories - Summon Creature
 11887,Crypt Robber,summon,event_scripts/5759,Of Forgotten Memories - Summon Creature
 11937,Demon Portal Guardian,summon,gameobject_scripts/30899,Demon Portal - Summon Demon Portal Guardian
@@ -91,6 +110,7 @@ npc,name,kind,controller,description
 12321,Stormscale Toxicologist,summon,event_scripts/6138,
 12339,Demetria,summon,quest_start_scripts/6148,"The Scarlet Oracle, Demetria - Summon Demetria"
 12369,Lord Kragaru,summon,gameobject_scripts/12609,Player - Summon Creature Lord Kragaru
+12860,Duriel Moonfire,summon,ashenvale.cpp/npc_torekAI,Torek's Assault escort
 12918,Chief Murgut,summon,event_scripts/6721,
 12940,Vorsha the Lasher,summon,generic_scripts/66413,Vorsha the Lasher: Muglash - Summon Creature Vorsha the Lasher
 13136,Hive'Ashi Drone,summon,spell_template/21327,Summon Hive'Ashi Drones
@@ -107,6 +127,7 @@ npc,name,kind,controller,description
 14639,Zapped Deep Strider,summon,creature_ai_scripts/536001,Deep Strider - Update Entry to Zapped Deep Strider
 14640,Zapped Cliff Giant,summon,creature_ai_scripts/535802,Cliff Giant - Update Entry to Zapped Cliff Giant
 14697,Lumbering Horror,summon,spell_template/28289,"(DND) Summon Crystal Minion, Ghoul Uncommon"
+14748,Vilebranch Kidnapper,summon,hinterlands.cpp/GOHello_go_lards_picnic_basket,Open Lard's Picnic Basket
 14862,Emissary Roman'khan,summon,generic_scripts/920802,The Calling: Summon Creature Emissary Roman'khan
 15571,Maws,summon,event_scripts/9542,Place Arcanite Buoy: Summon Creature Maws
 16141,Ghoul Berserker,summon,spell_template/28179,"(DND) Summon Crystal Minion, Ghoul"

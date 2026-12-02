@@ -10,6 +10,7 @@ from itertools import zip_longest
 # "fight" also covers weakening a living enemy: screen its level, without
 # predicting a kill or awarding kill XP.
 ACTIONS = {
+    (92683, 253595): ("Swat Flutterflies and collect their dust", "Use Aamelia's Flutterfly Swatter on a living Flutterfly near the orchard. Pick up the pile of dust it shakes onto the ground. Some Flutterflies fight back.", "fight", (251622,)),
     (78270, 210187): ("Pickpocket a Venture Co. Logger", "At Windshear Crag, take a Venture Co. Work Order with Pick Pocket, then exchange it with Veenix for the Breaching Charge.", "interact", (3989,)),
     (592, 3913): ("Use the Soul Gem on Yenniku", "At the Ruins of Aboraz, speak with Yenniku while the Soul Gem has him stunned to receive the filled gem.", "interact", (2530,)),
     (1435, 6435): ("Drain a weakened Burning Blade member with the Burning Gem", "Activate the Burning Gem just before the enemy dies and keep draining it through death.", "npc", (4663, 4664, 4665, 4666, 4667, 4668, 4705, 13019)),

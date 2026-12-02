@@ -1,5 +1,6 @@
 npc_id,npc,item_id,item,reviewed_quests,observed_quest_or_ordinary,builds_with_drops,positive_drops,item_units,loot_windows,reported_deaths,empty_deaths,unknown_deaths
 1924,Moonrage Bloodhowler,280375,Worgen Bits,98298,98298,1,6,6,6,2,0,0
+2347,Wild Gryphon,213526,Hybrid Haunch,79677,79677,1,1,1,1,1,0,0
 4022,Bloodfury Harpy,277936,Glittering Sunstone,86576,86576,2,4,7,5,5,2,0
 4654,Maraudine Scout,274047,Twisted Air Totem,79358|79361,79361,1,3,3,3,3,2,0
 8890,Anvilrage Warden,18945,Dark Iron Residue,7737,ordinary,1,1,7,4,0,0,0
@@ -10,15 +11,24 @@ npc_id,npc,item_id,item,reviewed_quests,observed_quest_or_ordinary,builds_with_d
 253622,Commander Haalien,265475,Commander Haalien's Severed Head,94488,94488,1,1,1,1,1,0,0
 254560,Twilight Shadowmancer,265745,Twilight Missive,94680,94680,2,4,4,6,6,4,0
 254560,Twilight Shadowmancer,266425,Twilight Charm,94881,94881,1,6,15,6,5,0,0
+254560,Twilight Shadowmancer,267073,Twilight Finger Bone,94961,94961,2,9,18,9,9,2,0
 254589,Vulgara the Insatiable,257942,Vulgara's Head,93318,93318,1,1,1,1,1,0,0
+255898,Murloc Oracle,268344,Saltwater Murloc Eye,95121,95121,3,11,18,16,16,0,0
 255906,Snargl,265357,Snargl's Snout,94533|94679,94533,1,2,2,2,2,0,0
 256434,Turner's Mill Lumberjack,263972,Woodworker's Axe,93788,93788,1,22,22,64,58,8,0
 256798,Twilight Neophyte,266425,Twilight Charm,94881,94881,1,5,11,5,5,0,0
+256798,Twilight Neophyte,267073,Twilight Finger Bone,94961,94961,2,14,33,14,13,2,0
+256801,Murloc Warrior,268344,Saltwater Murloc Eye,95121,95121,3,6,9,12,12,0,0
 256899,Chogg'Zac,265750,Chogg's Head,95427|95562,95427,2,2,2,2,2,0,0
 256899,Chogg'Zac,265751,Zac's Head,95427|95562,95427,2,2,2,2,2,0,0
+256952,Twilight Raider,267073,Twilight Finger Bone,94961,94961,2,5,10,5,5,1,0
 257001,Old Rot-Chum,268341,Rot-Covered Harpoon,95120,95120,2,2,2,2,2,0,0
 258522,Sootfur,265738,Sootfur's Pelt,94617,94617,1,1,1,1,1,0,0
+258573,Mudfin Oracle,267266,Mudfin Murloc Head,94842,94842,1,6,6,12,12,0,0
+258574,Mudfin Warrior,267266,Mudfin Murloc Head,94842,94842,1,2,2,8,8,0,0
 258588,Jumbo Crawfish,266157,Jumbo Crawfish Shell,94842,94842,1,4,4,12,11,0,0
+259055,Wildplains Huntress,266888,Prized Lion Hide,94925|96109,94925,1,7,7,11,13,0,0
+259055,Wildplains Huntress,266888,Prized Lion Hide,94925|96109,96109,1,8,8,11,14,2,0
 259267,Plains Coyote,271432,Coyote Pelt,95913,95913,1,4,4,7,8,0,0
 260429,Venture Co. Agent,268810,Ruzzgot's Shipment,95326,95326,1,1,1,1,1,0,0
 263307,Glade Viper,271776,Glade Viper Venom,96108,96108,1,8,8,14,15,6,0

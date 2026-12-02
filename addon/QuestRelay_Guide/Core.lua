@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.34"
+QuestRelay.VERSION = "0.0.35"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -220,6 +220,11 @@ local function atOldLootPin(step, site)
   return step.zone == (site.oldZone or site.zone) and step.x == site.oldX and step.y == site.oldY
 end
 
+local function matchesLootNpc(step, site, allowCorrected)
+  return (not step.npc or step.npc == 0 or step.npc == site.oldNpcId or (allowCorrected and step.npc == site.npcId))
+    and (not step.npcName or step.npcName == "" or step.npcName == site.oldNpc or (allowCorrected and step.npcName == site.npc))
+end
+
 local function correctedLootDetail(step, site)
   if type(step.detail) ~= "string" then return end
   if site.kind == "accept" then
@@ -253,16 +258,14 @@ local function repairLootWaypoints(guide)
       step.npc, step.npcName, step.xp, step.minCombatLevel = 7287, "Foreman Silixiz", nil, nil
     end
     local site = QuestRelayLootWaypoints[step.quest]
-    local matchingNpc = site and (not site.oldNpcId or ((not step.npc or step.npc == 0 or step.npc == site.oldNpcId)
-      and (not step.npcName or step.npcName == "" or step.npcName == site.oldNpc)))
-    if matchingNpc and site.oldNpcId and (step.npc == site.oldNpcId or step.npcName == site.oldNpc)
+    if site and site.oldNpcId and matchesLootNpc(step, site, true)
         and step.kind == "collect" and (not step.objectives or #step.objectives <= 1)
         and step.zone == site.zone and step.x == site.x and step.y == site.y
         and type(step.detail) == "string" and step.detail:find("Loot from "..site.npc.." · Quest: ", 1, true) == 1 then
       step.npc, step.npcName = site.npcId, site.npc
     end
     local detail = site and step.kind == (site.kind or "collect") and atOldLootPin(step, site) and correctedLootDetail(step, site)
-    if detail and matchingNpc
+    if detail and (not site.oldNpcId or matchesLootNpc(step, site, false))
         and (not site.minItems or (type(step.title) == "string" and (tonumber(step.title:match("×(%d+)$")) or 0) >= site.minItems))
         and (not step.objectives or #step.objectives <= 1) then
       step.zone, step.zoneName, step.x, step.y = site.zone, site.zoneName or step.zoneName, site.x, site.y

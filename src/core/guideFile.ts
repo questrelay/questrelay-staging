@@ -33,15 +33,18 @@ function repairLootWaypoints(steps: GuideStep[]): GuideStep[] {
     }
     const site = savedLootSites.get(step.questId);
     if (!site || step.kind !== (site.kind ?? "collect") || typeof step.detail !== "string") continue;
-    if (site.oldNpcId && ((step.npcId && step.npcId !== site.oldNpcId) || (step.npcName && step.npcName !== site.oldNpc))) continue;
-    // An earlier repair could persist the new camp with the old creature target.
-    if (site.oldNpcId && (step.npcId === site.oldNpcId || step.npcName === site.oldNpc) &&
+    // Earlier versions moved these pins without filling in the loot NPC.
+    if (site.oldNpcId && (step.npcId !== site.npcId || step.npcName !== site.npc) &&
       step.zone === site.zone && step.x === site.x && step.y === site.y &&
       step.detail.startsWith(`Loot from ${site.npc} · Quest: `)) {
-      repaired ??= steps.slice();
-      repaired[i] = { ...repaired[i], npcId: site.npcId, npcName: site.npc };
+      if ((!step.npcId || step.npcId === site.oldNpcId || step.npcId === site.npcId) &&
+        (!step.npcName || step.npcName === site.oldNpc || step.npcName === site.npc)) {
+        repaired ??= steps.slice();
+        repaired[i] = { ...repaired[i], npcId: site.npcId, npcName: site.npc };
+      }
       continue;
     }
+    if (site.oldNpcId && ((step.npcId && step.npcId !== site.oldNpcId) || (step.npcName && step.npcName !== site.oldNpc))) continue;
     if (site.kind === "accept") {
       const generated = `Kill ${site.oldNpc}, loot the quest starter, then use it to accept the quest`;
       if (step.title !== site.title || (step.detail !== generated && step.detail !== "For Blackrock Spire · " + generated) ||

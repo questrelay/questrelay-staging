@@ -260,6 +260,20 @@ assert(repaired[1].x == 14.28 and repaired[1].detail == "Loot from Scourge Soldi
 assert(repaired[2].x == 21.95 and repaired[2].detail:find("Lord Darkscythe", 1, true))
 assert(repaired[3].x == 53.28 and repaired[3].y == 31.85 and repaired[3].minCombatLevel == 45)
 
+-- The old addon saved the new coordinates and instructions on clipboard
+-- guides while leaving the exported NPC fields empty (0 and "").
+for quest, site in pairs(QuestRelayLootWaypoints) do
+  if site.oldNpcId then
+    local fixed = {id="farm",kind="collect",quest=quest,zone=site.zone,x=site.x,y=site.y,walkPath=path,
+      npc=0,npcName="",detail="Loot from "..site.npc.." · Quest: Farm",objectives={{quest=quest,index=1}}}
+    QuestRelayDB.imported.Mining = {name="Mining",steps={fixed}}
+    assert(QuestRelay:GetGuide().steps[1].npc == site.npcId and fixed.npcName == site.npc,
+      "a previously moved clipboard pin must identify the actual loot NPC for quest "..quest)
+    assert(fixed.walkPath == path and fixed.objectives[1].quest == quest)
+  end
+end
+QuestRelayDB.imported.Mining = nil
+
 local function blackhand()
   return {name="Mining",steps={
     {id="a",kind="travel",zone=33,zoneName="Stranglethorn Vale",x=54.6,y=3.6,

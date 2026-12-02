@@ -46,15 +46,24 @@ it("keeps solo corpse observations scoped to their quest and marks ordinary loot
   expect(items[5085].sources.find(s => s.type === "npc" && s.id === 3258)?.chance).toBeGreaterThan(1);
 });
 
-it("exports a mapped source for every supplemental corpse-loot observation", () => {
+it("accounts for each observed corpse drop, including scripted encounters and sources with no verified waypoint", () => {
   const items: Record<string, ItemRecord> = JSON.parse(itemData);
   const quests = new Map((JSON.parse(questData) as Quest[]).map(q => [q.id, q]));
   for (const line of lootEvidence.trim().split(/\r?\n/).slice(1)) {
     const [quest, item, npc] = line.split(",", 3).map(Number);
     const available = quest
       ? quests.get(quest)?.objectives.some(o => o.type === "item" && o.target === item &&
-        o.locations.some(p => p.source === "npc" && p.sourceId === npc && (p.observedLoot || (p.chance ?? 0) > 0)))
-      : items[item]?.sources.some(s => s.type === "npc" && s.id === npc && s.locations?.length && (s.observedLoot || s.chance > 0));
+        (o.unmappedLootNpcs?.includes(npc) || o.locations.some(p => p.sourceId === npc &&
+          ((p.source === "npc" && (p.observedLoot || (p.chance ?? 0) > 0)) || (p.source === "fight" && o.itemAction)))))
+      : items[item]?.sources.some(s => s.type === "npc" && s.id === npc && (s.observedLoot || s.chance > 0));
     expect(available, `quest ${quest}, item ${item}, NPC ${npc}`).toBe(true);
   }
+});
+
+it("keeps each cloth drop's waypoint tied to an item-bearing corpse observation", () => {
+  const items: Record<string, ItemRecord> = JSON.parse(itemData);
+  const locations = (item: number, npc: number) => items[item].sources.find(s => s.type === "npc" && s.id === npc)?.locations;
+  expect(locations(2589, 260429)).toEqual([expect.objectContaining({ zone: 33, x: 43.36, y: 20.3 })]);
+  expect(locations(4338, 257916)).toEqual([expect.objectContaining({ zone: 16591, x: 79.37, y: 28.65 })]);
+  for (const npc of [257916, 261710, 262169]) expect(locations(4306, npc)).toEqual([]);
 });

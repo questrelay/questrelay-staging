@@ -80,8 +80,6 @@ def apply(quest, row, spawns, choose_entity, starter_items):
         quest["liveOffer"] = "Speak to Franclorn Forgewright at his tomb in Blackrock Mountain while in ghost form."
     if qid == 3801:
         quest["liveTurnIn"] = "Franclorn can only be contacted in ghost form."
-    if qid in (97018, 97074, 97170, 97188, 97194):
-        quest.setdefault("unresolvedRequirements", []).append("Train Apprentice Riding. The training fee and character's riding skill must be confirmed.")
 
     if qid == 8240:
         # m_quest.extra.required_source_items lists the nine colors as alternatives.

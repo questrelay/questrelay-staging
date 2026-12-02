@@ -110,7 +110,10 @@ sources. The bundled observation list gives the item, NPC, confirmed drop count
 and applicable quest. A quest ID of zero denotes ordinary loot recorded outside
 an active quest context. When a creature has no mapped spawn, the list includes
 an observed looting position with matching world and zone coordinates. Drop
-counts establish that the item dropped and do not provide a per-kill probability.
+counts establish that the item dropped. Quest Relay retains the source without a
+waypoint when the recording cannot place that specific item. The additional
+quest-specific farms and ground pickups are documented in the
+[outdoor quest loot review](docs/quest-loot-farms.md).
 To reproduce the list, run
 `python scripts/quest-loot-evidence.py PATH_TO_EG_LINK PATH_TO_FOREVER_SQLITE`
 with [this EG Link revision](https://github.com/JIVESCORP/eg-link-output-wowf/tree/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf).
