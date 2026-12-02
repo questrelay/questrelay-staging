@@ -12,6 +12,49 @@ beforeAll(async () => {
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
+it("awards the witnessed Gadgetzan hand-in to the towns once and checks the cartel's opening rank", async () => {
+  const quest = world.questById.get(10)!;
+  const scope = { ...world, quests: [quest], questById: new Map([[10, quest]]), children: new Map(),
+    dungeons: [], repeatables: [], mobReputation: [] };
+  for (const [race, cartel, expected] of [[6, 20990, 21040], [3, 21000, 21000]]) {
+    const ids = [369, 21, 470, 577, 2827, 169];
+    const route = await planRoute(scope, { character: { name: "Courier", source: "addon", race, class: 1,
+      level: 60, xp: 0, zone: 440, x: quest.end!.x!, y: quest.end!.y!, professions: [], bagItems: { 8593: 1 },
+      questsDone: quest.preAny, questLog: [{ questId: 10, title: quest.name, readyForTurnIn: true }],
+      reputations: ids.map(id => id === 169
+        ? { id, name: "Cartel", value: cartel, standing: cartel < 21000 ? 6 : 7, min: cartel < 21000 ? 9000 : 21000, max: cartel < 21000 ? 21000 : 42000 }
+        : { id, name: "Town", value: 2950, standing: 4, min: 0, max: 3000 }) },
+      preferences: { ...defaultPreferences(60), reputationGoals: ids.map(factionId => ({ factionId, target: "exalted" })) } });
+    expect(route.steps.filter(s => s.kind === "turnin" && s.questId === 10)).toHaveLength(1);
+    expect(route.summary.reputations.map(r => [r.factionId,r.earned])).toEqual(ids.map(id =>
+      [id, id === 169 ? expected : id === 369 ? 3050 : 3000]));
+  }
+});
+
+it("skips a new Gadgetzan pickup when the sole selected recipient has already reached its share limit", async () => {
+  const quest = world.questById.get(10)!;
+  const scope = { ...world, quests: [quest], questById: new Map([[10, quest]]), children: new Map(),
+    dungeons: [], repeatables: [], mobReputation: [] };
+  const route = await planRoute(scope, { character: { name: "Courier", source: "addon", race: 6, class: 1,
+    level: 60, xp: 0, zone: 440, x: quest.start!.x!, y: quest.start!.y!, professions: [], bagItems: { 8593: 1 },
+    questsDone: quest.preAny, questLog: [], reputations: [
+      { id: 169, name: "Steamwheedle Cartel", value: 21000, standing: 7, min: 21000, max: 42000 }] },
+    preferences: { ...defaultPreferences(60), reputationGoals: [{ factionId: 169, target: "exalted" }] } });
+  expect(route.steps.some(s => s.questId === quest.id)).toBe(false);
+  expect(route.summary.reputations[0].earned).toBe(21000);
+});
+
+it("retains conflicting or unconfirmed turn-ins and counts already resolved cartel rewards once", () => {
+  for (const id of [894,901,1221,97534]) {
+    const quest = world.questById.get(id)!;
+    expect(quest.reputationRewards.find(r => r.faction === (id === 97534 ? 369 : 470))?.amount).toBe(id === 1221 ? 150 : 100);
+    expect(quest.reputationRewards).toHaveLength(6);
+  }
+  expect(world.questById.get(97253)!.reputationRewards).toHaveLength(6);
+  expect(world.questById.get(887)!.reputationRewards.find(r => r.faction === 470)?.amount).toBe(75);
+  expect(world.questById.get(2766)!.reputationRewards).toContainEqual({faction:87, amount:-500});
+});
+
 it.each([
   [7796, 72, 1, 8], [7801, 69, 4, 11], [7806, 47, 3, 2], [7812, 54, 7, 9],
 ])("lets an Alliance character reach Exalted with two runecloth donations for quest %i", async (id, faction, race, classId) => {

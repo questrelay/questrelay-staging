@@ -234,6 +234,34 @@ test("the Steps map follows completed steps and leaves a replay preview when ret
   await page.getByRole("img", { name: "Map of Badlands" }).waitFor({ timeout: 5000 });
 });
 
+test("reward cards use the guide character's race and label conditional standing at hand-in", async t => {
+  for (const [race, faction] of [[95, "High Order"], [96, "Windshapers"]]) {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    const saved = { ...guide, character: { ...guide.character, race }, steps: [
+      { ...guide.steps[0], kind: "turnin", questId: 96996, title: "Turn in: Your First Riding Galestrider" },
+      { ...guide.steps[1], kind: "dungeon", title: "Recorded rewards", questRewards: [
+        { id: 96996, name: "Your First Riding Galestrider", xp: 0, money: 0 },
+        { id: 10, name: "The Scrimshank Redemption", xp: 1400, money: 6600 },
+      ] },
+    ] };
+    await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+    await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
+    await page.getByRole("tab", { name: /^Steps/ }).click();
+    const rewards = page.getByRole("region", { name: "Selected quest rewards" });
+    const amounts = rewards.locator(".quest-reward-stats small");
+    await amounts.first().waitFor();
+    assert.deepEqual(await amounts.allTextContents(), [`+25 ${faction}`]);
+    await page.getByRole("region", { name: "Route steps" }).getByRole("button", { name: "Recorded rewards", exact: true }).click();
+    const picker = rewards.getByRole("combobox", { name: "Quest rewards for" });
+    await picker.selectOption("10");
+    await rewards.getByText("+50 Steamwheedle Cartel (if below Revered at hand-in)", { exact: true }).waitFor();
+    assert.ok((await amounts.allTextContents()).includes("+100 Gadgetzan"));
+    await picker.selectOption("96996");
+    assert.deepEqual(await amounts.allTextContents(), [`+25 ${faction}`]);
+  }
+});
+
 test("shared quest rewards show each quest, its recorded payout, and guaranteed versus choice items", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

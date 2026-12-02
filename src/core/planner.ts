@@ -19,7 +19,6 @@ import {
   questXpFactor,
   remainingXpToCap,
   raceInfo,
-  raceMaskIncludes,
   terrainWalkDistance,
   terrainGroundTravel,
   terrainTravelMinutes,
@@ -64,7 +63,7 @@ import { importedQuestTimer, routeTimerExpired, timedRouteStartBy } from "./ques
 import { INN_PLACES, innForHearth } from "./innPlaces";
 import { nearestAuctionHouse } from "./auctionHouses";
 import { canShopForQuestItem, MARKET_CRAFTS } from "./foreverData";
-import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, startingReputation } from "./reputationSources";
+import { CLASSIC_RANK_START, clampReputation, expiringKills, factionGain, killBatchLimit, killStandings, passesRepGate, questRewardApplies, startingReputation } from "./reputationSources";
 import { APPRENTICE_RIDING, apprenticeFee, openingSpells, ridingReward } from "./riding";
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
 import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
@@ -2944,7 +2943,7 @@ function addQuestKills(state: PlannerState, target: number | null, mobLevel: num
 function reputationGainFor(state: PlannerState, quest: Quest): number {
   let gain = 0;
   for (const reward of quest.reputationRewards ?? []) {
-    if (reward.races && !raceMaskIncludes(reward.races, state.character.race)) continue;
+    if (!questRewardApplies(reward, state)) continue;
     if (!state.repFactions.has(reward.faction)) continue;
     const target = state.repTargets.get(reward.faction);
     if (target && (state.reputation.get(reward.faction) ?? 0) >= standingPoints(target)) continue;
@@ -2956,7 +2955,7 @@ function reputationGainFor(state: PlannerState, quest: Quest): number {
 function addReputationRewards(state: PlannerState, rewards: Quest["reputationRewards"], ceiling = Infinity,
   sourceKey?: string, name?: string): void {
   for (const reward of rewards ?? []) {
-    if (reward.races && !raceMaskIncludes(reward.races, state.character.race)) continue;
+    if (!questRewardApplies(reward, state)) continue;
     const current = state.reputation.get(reward.faction) ?? 0;
     const gain = reward.amount > 0 ? Math.min(reward.amount, Math.max(0, ceiling - current)) : reward.amount;
     const after = clampReputation(current + gain);
@@ -3364,8 +3363,8 @@ function preserveQuestIntroductions(state: PlannerState, quest: Quest): boolean 
     if (state.inLog.has(quest.id) && !during && lead.unavailableAfter !== quest.id) continue;
     const needed = lead.reputationRewards.some(reward => {
       const target = state.repTargets.get(reward.faction);
-      return reward.amount > 0 && target && (state.reputation.get(reward.faction) ?? 0) +
-        factionGain(quest.reputationRewards, reward.faction) < standingPoints(target);
+      return reward.amount > 0 && target && questRewardApplies(reward, state) && (state.reputation.get(reward.faction) ?? 0) +
+        factionGain(quest.reputationRewards, reward.faction, state) < standingPoints(target);
     });
     if (!needed || state.repSources.has(id) || !isOutdoorReputationQuest(state, lead)) continue;
     let trial = forkPlannerState(state);
@@ -3405,6 +3404,7 @@ function addReputationQuests(state: PlannerState, factionId: number, targetPoint
     const selected: ReputationQuestStop[] = [];
     for (const quest of wave) {
       if ((baseline.reputation.get(factionId) ?? 0) >= targetPoints) break;
+      if (factionGain(quest.reputationRewards, factionId, baseline) <= 0) continue;
       const stop = playReputationQuest(baseline, quest);
       if (stop) selected.push(stop);
     }
@@ -3414,7 +3414,7 @@ function addReputationQuests(state: PlannerState, factionId: number, targetPoint
       const before = state.reputation.get(factionId) ?? 0;
       let completed = false;
       for (const quest of quests) {
-        if (state.done.has(quest.id)) continue;
+        if (state.done.has(quest.id) || factionGain(quest.reputationRewards, factionId, state) <= 0) continue;
         const trial = withReputationPrerequisites(state, quest, route =>
           playLocatedReputationQuest(route, quest) && (route.reputation.get(factionId) ?? 0) > before);
         if (!trial) continue;
@@ -4608,7 +4608,7 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
 function dungeonQuestRequired(state: PlannerState, quest: Quest): boolean {
   if ((quest.rewardItems?.length ?? 0) > 0) return true;
   return quest.reputationRewards.some(
-    (reward) => reward.amount > 0 && state.prefs.reputationGoals.some((goal) => goal.factionId === reward.faction),
+    (reward) => reward.amount > 0 && questRewardApplies(reward, state) && state.prefs.reputationGoals.some((goal) => goal.factionId === reward.faction),
   );
 }
 
@@ -6123,12 +6123,12 @@ function addReputationDungeon(state: PlannerState, faction: number, exactStops: 
     const quests = dungeon.quests.map(id => state.dataset.questById.get(id)).filter((q): q is Quest => {
       if (!q || state.done.has(q.id) || state.repSources.get(q.id)?.farm || !canVisitForReputation(state, dungeon, q)) return false;
       const rewards = state.repSources.get(q.id)?.rewards ?? q.reputationRewards;
-      return rewards.some(r => r.amount > 0 && state.repTargets.has(r.faction) &&
+      return rewards.some(r => r.amount > 0 && questRewardApplies(r, state) && state.repTargets.has(r.faction) &&
         (state.reputation.get(r.faction) ?? 0) < standingPoints(state.repTargets.get(r.faction)!)) &&
         !rewards.some(r => r.amount < 0 && state.repTargets.has(r.faction) &&
           (state.reputation.get(r.faction) ?? 0) + r.amount < standingPoints(state.repTargets.get(r.faction)!));
     });
-    if (!quests.some(q => factionGain(state.repSources.get(q.id)?.rewards ?? q.reputationRewards, faction) > 0)) continue;
+    if (!quests.some(q => factionGain(state.repSources.get(q.id)?.rewards ?? q.reputationRewards, faction, state) > 0)) continue;
     const trial = replayDungeonRewards(state, dungeon, quests, exactStops);
     if (!trial) continue;
     if ((trial.reputation.get(faction) ?? 0) <= (state.reputation.get(faction) ?? 0)) continue;

@@ -18,8 +18,15 @@ export function passesRepGate(points: Map<number, number>, gate?: ReputationGate
   return current != null && gate[1] != null && (upper ? current < gate[1] : current >= gate[1]);
 }
 
-export function factionGain(rewards: ReputationReward[], faction: number): number {
-  return rewards.reduce((sum, r) => sum + (r.faction === faction ? r.amount : 0), 0);
+type QuestStanding = { character: Pick<CharacterProfile, "race">; reputation: ReadonlyMap<number, number> };
+
+export function questRewardApplies(reward: ReputationReward, state: QuestStanding): boolean {
+  return (!reward.races || raceMaskIncludes(reward.races, state.character.race)) &&
+    (reward.standingBelow == null || (state.reputation.get(reward.faction) ?? Infinity) < reward.standingBelow);
+}
+
+export function factionGain(rewards: ReputationReward[], faction: number, state?: QuestStanding): number {
+  return rewards.reduce((sum, r) => sum + (r.faction === faction && (!state || questRewardApplies(r, state)) ? r.amount : 0), 0);
 }
 
 export function clampReputation(points: number): number {
@@ -134,9 +141,11 @@ export function killStandings(mob: MobReputation, before: Map<number, number>, l
     if (award.side && award.side !== side && award.side !== side?.[0]) continue;
     const amount = killAmount(award.amount, mob.minLevel, level);
     const withinRank = allowed(award.faction, award.maxRank);
+    let sharedWithParent = false;
     for (const effect of award.spillover ?? []) {
       if ((withinRank || effect.continuesAfterCap) && allowed(effect.faction, effect.maxRank)) {
         gain(effect.faction, spilloverAmount(amount, effect.rate, effect.fractional));
+        if (effect.faction === award.teamParent) sharedWithParent = true;
       }
     }
     if (award.classicStandingCap != null && amount > 0) {
@@ -144,7 +153,7 @@ export function killStandings(mob: MobReputation, before: Map<number, number>, l
     } else if (withinRank) {
       gain(award.faction, amount);
     }
-    if (award.teamParent) gain(award.teamParent, Math.trunc(amount / 2));
+    if (award.teamParent && !sharedWithParent) gain(award.teamParent, Math.trunc(amount / 2));
   }
   return changed;
 }

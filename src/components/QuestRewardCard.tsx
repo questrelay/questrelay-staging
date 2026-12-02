@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { questXpFactor } from "../core/data";
-import { formatMoney, formatXp, stepQuestIds } from "../core/guide";
+import { questXpFactor, raceMaskIncludes } from "../core/data";
+import { formatMoney, formatStandingPoints, formatXp, stepQuestIds } from "../core/guide";
 import type { Dataset, GuideStep } from "../core/types";
 import { Badge } from "./ui";
 
-export function QuestRewardCard({ dataset, step, level, xpLimit = Infinity }: { dataset: Dataset; step: GuideStep; level: number; xpLimit?: number }) {
+export function QuestRewardCard({ dataset, step, race, level, xpLimit = Infinity }: { dataset: Dataset; step: GuideStep; race: number; level: number; xpLimit?: number }) {
   const [selected, setSelected] = useState<number>();
   const choices = [...stepQuestIds(step)].flatMap(id => {
     const quest = dataset.questById.get(id);
@@ -20,6 +20,7 @@ export function QuestRewardCard({ dataset, step, level, xpLimit = Infinity }: { 
     ?? (quest ? Math.round(quest.xp * questXpFactor(level, quest.level)) : 0);
   const money = (entry.id === step.questId ? step.handInCopper : undefined) ?? recorded?.money ?? quest?.rewardMoney ?? 0;
   const items = quest?.rewardItems ?? [];
+  const reputation = quest?.reputationRewards?.filter(reward => !reward.races || raceMaskIncludes(reward.races, race)) ?? [];
 
   return (
     <section className="card quest-rewards-card" aria-label="Selected quest rewards" tabIndex={0}>
@@ -50,13 +51,14 @@ export function QuestRewardCard({ dataset, step, level, xpLimit = Infinity }: { 
         {quest && <div>
           <span>Reputation</span>
           <strong>
-            {quest.reputationRewards?.length
-              ? quest.reputationRewards.map((reward) => {
+            {reputation.length
+              ? reputation.map((reward) => {
                   const faction = dataset.factionById.get(reward.faction)?.name ?? `Faction ${reward.faction}`;
                   return (
                     <small key={reward.faction} className={reward.amount < 0 ? "quest-reward-negative" : ""}>
                       {reward.amount > 0 ? "+" : ""}
                       {reward.amount.toLocaleString()} {faction}
+                      {reward.standingBelow != null && ` (if below ${formatStandingPoints(reward.standingBelow)} at hand-in)`}
                     </small>
                   );
                 })

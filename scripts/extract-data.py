@@ -49,6 +49,7 @@ import reviewed_regional_contacts
 import forever_regional_windows
 import forever_riding
 import forever_riverglades_rewards
+import forever_cartel_quests
 import observed_quest_rewards
 import reviewed_focus_items
 import reviewed_interactions
@@ -176,7 +177,11 @@ FOREVER_KILL_REWARDS = {
 }
 # Whole-point gain messages from the same non-Human race alternate between
 # 2 and 3 per 5 direct rep (12 and 13 per 25). Preserve the fraction per kill.
+# These Wastewander records have a separate Classic team award to the cartel.
+# Keep that fallback when the estimated direct-town or incoming gate closes.
+OBSERVED_WASTEWANDER = {5615, 5616, 5617, 5618, 5623}
 FOREVER_CARTEL_SPILLOVER = {
+    3381, 3382, 3383, 3384, *OBSERVED_WASTEWANDER,
     674, 921, 1094, 1096, 1097, 3467, 4723, 7855, 7856, 7857, 7858, 7883,
     *OBSERVED_BLOODSAIL_CREW,
 }
@@ -1452,6 +1457,8 @@ def main() -> None:
     rep_catalog = json.loads(forever_rep.read_text(encoding="utf-8")) if forever_rep.is_file() else {}
     corrections = {entry["quest"]: entry["reward"] for entry in rep_catalog.get("source_corrections", [])}
     riverglades_rewards = forever_riverglades_rewards.reviewed_rewards()
+    cartel_quest_rewards = forever_cartel_quests.load()
+    cartel_members = forever_cartel_quests.family(faction_rows)
     with (HERE / "forever-loot-quest-levels.csv").open(encoding="utf-8", newline="") as source:
         packet_levels = {(int(row["quest"]), int(row["minimum"])): int(row["level"]) for row in csv.DictReader(source)}
     direct_exchanges = forever_direct_exchanges.load()
@@ -1730,6 +1737,7 @@ def main() -> None:
 
         forever_riverglades_rewards.merge_rewards(rep_rewards, qid, riverglades_rewards)
         observed_quest_rewards.apply(qid, rep_rewards)
+        forever_cartel_quests.apply(qid, rep_rewards, cartel_quest_rewards, cartel_members)
         link = links.get(qid, {})
         cls_reqs = class_req_quests.get(qid, [])
         q = {
@@ -2367,7 +2375,8 @@ def main() -> None:
                             for effect in rule["spillover"]
                         ]
                     parent = parents.get(faction)
-                    if award.get("is_team_award") and parent and all(e["faction"] != parent for e in rule.get("spillover", [])):
+                    if award.get("is_team_award") and parent and (creature_id in OBSERVED_WASTEWANDER or
+                            all(e["faction"] != parent for e in rule.get("spillover", []))):
                         rule["teamParent"] = parent
                     awards.append(rule)
             if not awards:

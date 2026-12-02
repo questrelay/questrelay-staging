@@ -130,6 +130,22 @@ These limits are estimates. Sources include [Venture Co. and Cozzle kills](https
 [Southsea pirates and Andre Firebeard](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.70959/creatures.json),
 [Venture Co. Lumberjack](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.71091/creatures.json)
 and [Baron Longshore](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.70450/creatures.json).
+Four regular Southsea pirates in the Barrens and five Wastewander bandits in
+Tanaris also paid Powderfuse and the Steamwheedle Cartel. The records identify
+each creature, race, faction and whole-point change. They do not record the
+standing before the kill. The planner keeps its existing standing limits and
+counts the cartel once when a Wastewander kill also triggers a team award.
+[Barrens build 71139](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.71139/creatures.json) ·
+[Tanaris build 70959](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.70959/creatures.json) ·
+[Recording format](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/DATASETS.md#creatures)
+
+The recorded cartel quest payouts use Efficient Games’ Forever quest queries
+and player turn-ins from builds 70938 through 71139 under CC BY 4.0. Quest
+Relay matches six changes from the same turn-in to the game’s faction table.
+[Reviewed quest rewards](docs/observed-quest-rewards.md) ·
+[Recording snapshot](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf) ·
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
 Quest Relay also uses solo corpse loot recorded by EG Link to corroborate quest-item
 sources. The bundled observation list gives the item, NPC, confirmed drop count
 and applicable quest. A quest ID of zero denotes ordinary loot recorded outside

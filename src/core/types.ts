@@ -223,6 +223,8 @@ export interface ReputationGoal {
 export interface ReputationReward {
   faction: number;
   amount: number;
+  /** Absolute standing below which this recipient earns the hand-in award, checked before payment. */
+  standingBelow?: number;
   /** Set when a shared quest's reward is explicitly restricted by character race. */
   races?: number;
 }

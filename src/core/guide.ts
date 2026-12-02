@@ -19,6 +19,7 @@ import type {
   StepKind,
 } from "./types";
 import { characterDepartureSpell, characterMountBonus, profileMapPosition, profileZoneName, questXpFactor, xpForLevel } from "./data";
+import { CLASSIC_RANK_START } from "./reputationSources";
 import { importedQuestTimer } from "./questTimers";
 import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
@@ -80,6 +81,13 @@ export const REPUTATION_STANDINGS: { index: number; key: string; label: string; 
 
 export function reputationStanding(index: number) {
   return REPUTATION_STANDINGS.find((entry) => entry.index === index) ?? REPUTATION_STANDINGS[3];
+}
+
+export function formatStandingPoints(points: number): string {
+  const rank = Math.max(1, CLASSIC_RANK_START.filter(start => points >= start).length);
+  const { label } = reputationStanding(rank);
+  const earned = points - CLASSIC_RANK_START[rank - 1];
+  return earned > 0 ? `${label} ${earned.toLocaleString()}` : label;
 }
 
 export function standingIndex(standing: Standing): number {
