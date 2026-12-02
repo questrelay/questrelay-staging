@@ -5564,7 +5564,7 @@ function dungeonStop(state: PlannerState, dungeon: Dungeon, quest: Quest, locati
   return { quest, location, inside };
 }
 
-function dungeonAcceptStops(state: PlannerState, dungeon: Dungeon, quests: Quest[]): DungeonStop[] {
+function dungeonPickups(state: PlannerState, dungeon: Dungeon, quests: Quest[]) {
   const stops: DungeonStop[] = [];
   for (const quest of quests) {
     if (quest.instantTurnIn || state.inLog.has(quest.id) || state.ready.has(quest.id)) continue;
@@ -5573,7 +5573,7 @@ function dungeonAcceptStops(state: PlannerState, dungeon: Dungeon, quests: Quest
     stops.push(isBagPickup(start) ? { quest, location: start, inside: false }
       : dungeonStop(state, dungeon, quest, start, quest.start));
   }
-  return stops;
+  return { accepts: stops, outside: nearestStops(state, stops.filter(stop => !stop.inside), state.position) };
 }
 
 function dungeonTurnInStops(state: PlannerState, dungeon: Dungeon, quests: Quest[]): PhysicalDungeonStop[] {
@@ -5794,32 +5794,29 @@ function estimateDungeonRoute(
     return { xp: trial.xpTotal - state.xpTotal + rest.xp, minutes: trial.minutes - state.minutes + rest.minutes,
       start: state.inLog.has(lead.id) ? entrance : plannedQuestStart(state, lead), end: rest.end ?? entrance };
   }
-  let cursor: Point = state.position;
-  let minutes = 0;
-  let start: QuestStart | null = null;
-  let end: Location | null = null;
-
-  const accepts = dungeonAcceptStops(state, dungeon, quests);
-  for (const stop of nearestStops(state, accepts.filter((item) => !item.inside), cursor)) {
-    minutes += journeyMinutes(state, cursor, stop.location) + pickupMinutes(state, stop.quest, stop.location) +
-      (stop.contact ? DUNGEON_VISIT_MINUTES : 0);
-    cursor = stop.location;
-    if (!start) start = stop.location;
-  }
-  for (const stop of accepts) if (stop.inside) minutes += pickupMinutes(state, stop.quest, stop.location);
-
+  const pickups = dungeonPickups(state, dungeon, quests);
+  let start = pickups.outside[0]?.location ?? null;
   const runQuests = quests.filter((quest) => !state.ready.has(quest.id) && !canLeaveWithDungeonQuest(state, dungeon, quest));
-  const turnIns = dungeonTurnInStops(state, dungeon, quests);
   const combatXp = dungeonCombatXp(state, runQuests);
   // The cheap entrance-and-givers estimate misses trips such as Alterac for
   // Vorrel's ring. Price mixed runs in the same order the player will follow.
-  if (!dungeonRewardLevelsStable(state, quests, combatXp) || accepts.some(stop => stop.quest.sourceItem && !isBagPickup(stop.location)) ||
+  if (!dungeonRewardLevelsStable(state, quests, combatXp) || pickups.accepts.some(stop => stop.quest.sourceItem && !isBagPickup(stop.location)) ||
       runQuests.some(quest => quest.start?.afterDungeonEncounter || dungeonOutdoorWork(state, dungeon, quest).length)) {
     const trial = forkPlannerState(state);
-    runDungeon(trial, dungeon, quests, false);
+    runDungeon(trial, dungeon, quests, false, pickups);
     return { xp: trial.xpTotal - state.xpTotal, minutes: trial.minutes - state.minutes,
       start: start ?? entrance, end: located(trial.position) ? trial.position : entrance };
   }
+  let cursor: Point = state.position;
+  let minutes = 0;
+  let end: Location | null = null;
+  for (const stop of pickups.outside) {
+    minutes += journeyMinutes(state, cursor, stop.location) + pickupMinutes(state, stop.quest, stop.location) +
+      (stop.contact ? DUNGEON_VISIT_MINUTES : 0);
+    cursor = stop.location;
+  }
+  for (const stop of pickups.accepts) if (stop.inside) minutes += pickupMinutes(state, stop.quest, stop.location);
+  const turnIns = dungeonTurnInStops(state, dungeon, quests);
   const needsInstance = runQuests.length > 0 || turnIns.some((item) => item.inside);
   if (entrance && needsInstance) {
     minutes += journeyMinutes(state, cursor, entrance);
@@ -5987,7 +5984,8 @@ function flushPendingTurnIns(state: PlannerState, deficits?: ReadonlyMap<number,
   }
 }
 
-function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exactStops: boolean): void {
+function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exactStops: boolean,
+  preparedPickups?: ReturnType<typeof dungeonPickups>): void {
   const lead = dungeonIntroduction(state, dungeon, quests);
   if (lead) {
     deliverDungeonIntroduction(state, dungeon, lead);
@@ -6004,8 +6002,7 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     || [...q.preAll, ...q.preAny, ...q.inGroup, ...q.exclusive, ...q.breadcrumb,
       q.activeParent, q.pickupWhileActive, q.availableAfterStarting, q.unavailableAfter]
       .some(id => id != null && id !== q.id && questIds.has(id)));
-  const accepts = dungeonAcceptStops(state, dungeon, quests);
-  const outsideAccepts = nearestStops(state, accepts.filter(item => !item.inside), state.position);
+  const { accepts, outside: outsideAccepts } = preparedPickups ?? dungeonPickups(state, dungeon, quests);
   const pickups = independent && entrance && runQuests.length ? shortestDungeonStops(state, outsideAccepts, entrance) : outsideAccepts;
   for (const stop of pickups) {
     const visit = stop.contact && !endedInsideDungeon(state, stop.contact);
