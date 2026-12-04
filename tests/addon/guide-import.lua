@@ -209,3 +209,61 @@ QuestRelay:State().done.walk = true
 restrictedGuide.steps[1].walkOnly, restrictedGuide.importSignature = nil, nil
 assert(QuestRelay:ImportGuideString(restricted) and QuestRelay:State().done.walk and restrictedGuide.steps[1].walkOnly,
   "an updated walking restriction must preserve progress for the same itinerary")
+
+-- The planner snapshot is opaque to WoW. Copy it back together with the
+-- exporting character's actual marks, even when a later step is already done.
+dofile("addon/QuestRelay_Guide/Profile.lua")
+function UnitRace() return "Tauren", "Tauren", 6 end
+function UnitClass() return "Warrior", "WARRIOR", 1 end
+function UnitLevel() return 49 end
+function UnitXP() return 3271 end
+player, realm = "Arin", 'Test~"Realm'
+local snap = [[{"name":"Travel\u007etest","preferences":{"targetLevel":60,"allowGroupQuests":true}}]]
+local rows = "\nw1~travel~45~Arathi~11~20~0~~Depart~\nw2~talk~45~Arathi~22~30~0~~Speak~\nw3~travel~267~Hillsbrad~30~42~0~~Arrive~"
+local basic = "QR1~Journey~49~60~3"
+local share = basic .. "~" .. snap .. [[~{"completed":["w2"],"currentStepId":"w3"}]] .. rows
+assert(QuestRelay:ImportGuideString(share))
+local journey, marks = QuestRelay:GetGuide(), QuestRelay:State()
+assert(journey.plannerSnapshot == snap, "WoW lost the planner's route and settings on clipboard import")
+assert(not marks.done.w2 and QuestRelay:CurrentStep().id == "w1", "a shared export must not pre-complete someone else's steps")
+marks.done.w1, marks.done.w3, marks.done.removed = true, true, true
+marks.current = "w2"
+local function unpackGuide()
+  local copyText = QuestRelay:EncodeGuide()
+  assert(copyText:match("^QRZ1:"))
+  local lib = LibStub("LibDeflate")
+  return lib:DecompressDeflate(lib:DecodeForPrint((copyText:sub(6):gsub("%s+", ""))))
+end
+local exported = unpackGuide()
+local header = exported:match("^([^\n]+)")
+assert(header:sub(1,#basic+#snap+2) == basic.."~"..snap.."~")
+assert(not header:find('"capturedAt"',1,true), "missing client clock leaves the capture time unknown")
+date = function(format)
+  assert(format=="!%Y-%m-%dT%H:%M:%SZ")
+  return "2026-12-05T01:20:00Z"
+end
+assert(unpackGuide():find('"capturedAt":"2026-12-05T01:20:00Z"',1,true), "export time protects the player's newer progress on a later sync")
+assert(header:find('"completed":["w1","w3"]',1,true) and header:find([["currentStepId":"w2"]],1,true))
+assert(header:find([["name":"Arin"]],1,true) and header:find([["realm":"Test\u007e\"Realm"]],1,true)
+  and header:find('"race":6',1,true) and header:find('"class":1',1,true)
+  and header:find('"level":49',1,true) and header:find('"xp":3271',1,true))
+assert(not header:find("removed",1,true))
+-- Even after a waypoint repair, the original clipboard can be re-imported
+-- with different progress or without its planner snapshot without losing marks.
+journey.steps[2].detail = "Corrected by the addon"
+assert(QuestRelay:ImportGuideString(basic..rows) and QuestRelay:GetGuide()==journey and QuestRelay:State()==marks)
+assert(journey.plannerSnapshot==snap and marks.done.w1 and marks.done.w3 and marks.current=="w2")
+local changed = share:gsub("true", "false")
+assert(QuestRelay:ImportGuideString(changed) and QuestRelay:GetGuide()==journey)
+assert(journey.plannerSnapshot==snap:gsub("true","false") and marks.current=="w2")
+player = "Borin"
+assert(QuestRelay:ImportGuideString(exported))
+assert(QuestRelay:GetGuide().plannerSnapshot==snap and QuestRelay:CurrentStep().id=="w1" and not QuestRelay:IsDone("w1"))
+local legacy = basic:gsub("Journey","Older route")..rows
+assert(QuestRelay:ImportGuideString(legacy))
+assert(unpackGuide():match('^QR1~Older route~49~60~3~~{"completed":%[%]'), "legacy routes still export rows and live progress")
+local olderDisk = QuestRelay:GetGuide()
+olderDisk.minutes, olderDisk.quests = 134.5, 30
+assert(unpackGuide():find('"summary":{"estimatedMinutes":134.5,"questCount":30}',1,true),
+  "legacy desktop guides still know their total time and quest count")
+print("Addon exports preserve the original planner snapshot and current player's progress")

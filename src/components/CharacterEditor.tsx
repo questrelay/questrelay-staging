@@ -43,7 +43,8 @@ export function CharacterEditor({
   const setRace = (id: number) => {
     if (id === character.race) return;
     const allowed = dataset.meta.classes.filter((c) => raceClassAllowed(dataset, id, c.id));
-    const nextClass = allowed.some((c) => c.id === character.class) ? character.class : allowed[0]?.id ?? character.class;
+    const fallback = race && cls ? allowed[0]?.id : undefined;
+    const nextClass = allowed.some((c) => c.id === character.class) ? character.class : fallback ?? 0;
     changeIdentity(character.name, id, nextClass);
   };
 

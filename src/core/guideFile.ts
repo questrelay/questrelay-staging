@@ -125,6 +125,12 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
     || typeof value.name !== "string" || typeof value.createdAt !== "string"
     || !Number.isFinite(Date.parse(value.createdAt)) || !isStoredProfile(value.character)) return null;
   const prefs = value.preferences, summary = value.summary;
+  const search = value.generationSettings;
+  if (search !== undefined && (!isRecord(search)
+    || typeof search.workers !== "number" || !Number.isInteger(search.workers) || search.workers < 1 || search.workers > 12
+    || typeof search.budgetMs !== "number" || search.budgetMs < 10000 || search.budgetMs > 1800000 || search.budgetMs % 10000 !== 0
+    || (search.startingFlightPoint !== undefined && (typeof search.startingFlightPoint !== "number"
+      || !Number.isSafeInteger(search.startingFlightPoint) || search.startingFlightPoint <= 0)))) return null;
   if (!isRecord(prefs) || !Number.isInteger(prefs.targetLevel) || !Array.isArray(prefs.professions)
     || !Array.isArray(prefs.preferredZones) || !Array.isArray(prefs.excludedZones)
     || !isRecord(summary) || !Number.isInteger(summary.startLevel) || !Number.isInteger(summary.targetLevel)

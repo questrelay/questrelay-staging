@@ -139,6 +139,18 @@ provide the trained rank only.
 
 Use `/qr` or `/questrelay` to open the guide.
 
+### Bring an in-game route back to the planner
+
+In WoW, type `/qr export` and copy the guide string. In Quest Relay, open
+**My guides → Import from addon**, paste the string and choose **Import guide**.
+The new library entry keeps your step order, current step and completion marks.
+You can refresh the browser and continue from the same place.
+
+Guides sent to WoW by the updated planner also carry the character and options
+used to generate them. If you still have an older guide in the desktop planner,
+use **Write guides to game** once to include its saved options. An older addon
+string on its own can still restore the route steps.
+
 ### Keep your in-game progress when upgrading
 
 If you used v0.0.2 or earlier, exit WoW normally so it saves your latest step.
@@ -261,7 +273,7 @@ Regenerate your guide to use the latest flight observations and bag contents.
 | `/qr list` | List guides |
 | `/qr use <name>` | Follow a guide |
 | `/qr import` | Paste a guide string |
-| `/qr export` | Open a window with the active guide string, selected for copy |
+| `/qr export` | Copy the active route and progress for **My guides → Import from addon** |
 | `/qr profile` | Copy your compressed character profile for the planner. The string starts with `QRPZ1:`. |
 | `/qr export chat` / `/qr profile chat` | Print the same text to chat instead |
 

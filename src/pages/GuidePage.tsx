@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { profileForGuide, useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
 import { GuideSteps } from "../components/GuideSteps";
@@ -52,6 +52,7 @@ export function GuidePage({ id }: { id: string }) {
   const [tab, setTab] = useState<GuideTab>("overview");
   const [initialMapMode, setInitialMapMode] = useState<"atlas" | "zone">("atlas");
   const guide = guides.find((g) => g.id === id);
+  const heading = useRef<HTMLHeadingElement>(null);
   const outlook = useMemo(() => auctionStandingOutlook(guide), [guide]);
   const auctionItems = useMemo(() => auctionShoppingList(guide?.steps ?? []), [guide]);
   const profile = guide ? profileForGuide(guides, syncedProfile, guide) : null;
@@ -59,6 +60,7 @@ export function GuidePage({ id }: { id: string }) {
   const cls = guide && dataset ? classInfo(dataset, guide.character.class) : undefined;
   const race = guide && dataset ? raceInfo(dataset, guide.character.race) : undefined;
   useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
     setTab("overview");
     setMapPreview(null);
   }, [id]);
@@ -132,12 +134,14 @@ export function GuidePage({ id }: { id: string }) {
     <div className={`page guide-page${tab === "steps" ? " guide-page-steps" : ""}`}>
       <button className="back-link" onClick={() => navigate("guides")}><ArrowLeft size={16} /> All guides</button>
       <PageHeader
+        headingRef={heading}
         eyebrow={active ? "Active guide" : "Guide"}
         title={guide.name}
         subtitle={
           <span>
             {race?.name} {cls?.name} · {guide.character.name} · level {guide.character.level}–{guide.summary.targetLevel} · created {new Date(guide.createdAt).toLocaleDateString()}
             <br />Last known location: {characterLocation(guide.character) ?? "Unknown"}
+            {guide.generationOptionsUnavailable && <><br />The original generation options are unavailable for this addon export.</>}
           </span>
         }
         actions={
@@ -188,6 +192,7 @@ export function GuidePage({ id }: { id: string }) {
                   <div>
                     <span className="eyebrow">Progress</span>
                     <h2>{current ? current.title : "Guide complete"}</h2>
+                    {progress.playedBy && <span className="muted small">Imported progress from {progress.playedBy.name}{progress.playedBy.realm && ` · ${progress.playedBy.realm}`}</span>}
                     <p className="muted small">{progress.completed.length} of {guide.steps.length} steps done · level {progress.level}</p>
                   </div>
                   <div className="guide-progress-actions">

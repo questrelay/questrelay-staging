@@ -25,6 +25,96 @@ const guide = {
     xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } },
 };
 
+test("an addon route opens at its saved step and keeps its generation options after refresh", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const otherCharacter = { ...guide.character, name: "Explorer", race: 1, class: 8, source: "addon" };
+  await page.addInitScript(profile => {
+    if (!sessionStorage.getItem("seededProfile")) {
+      localStorage.setItem("questrelay.v1.profile", JSON.stringify(profile));
+      sessionStorage.setItem("seededProfile", "1");
+    }
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...args) {
+      if (message.type === "start") sessionStorage.setItem("routeRegenerated", "1");
+      return post.call(this, message, ...args);
+    };
+  }, otherCharacter);
+  await page.goto(server.resolvedUrls.local[0] + "#/guides");
+  const open = page.getByRole("button", { name: "Import from addon", exact: true });
+  await open.click({ timeout: 5000 });
+  const dialog = page.getByRole("dialog", { name: "Import from addon" });
+  const input = dialog.getByRole("textbox", { name: "Guide string" });
+  assert.ok(await input.evaluate(el => document.activeElement === el));
+  await page.keyboard.press("Escape");
+  assert.ok(await open.evaluate(el => document.activeElement === el));
+  await open.click();
+  await input.fill("an incomplete export");
+  await dialog.getByRole("button", { name: "Import guide" }).click();
+  await dialog.getByRole("alert").waitFor();
+  assert.equal(await input.getAttribute("aria-invalid"), "true");
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides") || "[]").length), 0);
+  const exported = { ...guide, name: "Route from the addon",
+    preferences: { ...guide.preferences, dungeons: [209], mandatoryDungeons: [209], includeClassQuests: true,
+      allowGroupQuests: true, preferredZones: [33], excludedZones: [45], reputationGoals: [{ factionId: 21, target: "exalted" }] } };
+  const progress = { completed: ["0"], currentStepId: "1",
+    identity: { name: "Traveler", realm: "Test Realm", level: 47, race: 6, class: 1, xp: 5 } };
+  const header = ["QR1", exported.name, 46, 47, 2, JSON.stringify(exported), JSON.stringify(progress)].join("~");
+  const rows = exported.steps.map(step => [step.id, step.kind, step.zone, step.zoneName, "", "", 0, "", step.title, ""].join("~"));
+  await input.fill([header, ...rows].join("\n"));
+  await dialog.getByRole("button", { name: "Import guide" }).click();
+  const heading = page.getByRole("heading", { name: exported.name, exact: true });
+  await heading.waitFor();
+  assert.ok(await heading.evaluate(el => el === document.activeElement));
+  assert.match(await page.locator(".focus-step").innerText(), /Return to Booty Bay/);
+  await page.reload();
+  await page.getByRole("heading", { name: exported.name, exact: true }).waitFor();
+  await page.getByText("Imported progress from Traveler · Test Realm").waitFor();
+  assert.match(await page.locator(".focus-step").innerText(), /Return to Booty Bay/);
+  const saved = await page.evaluate(() => {
+    const [guide] = JSON.parse(localStorage.getItem("questrelay.v1.guides"));
+    return { guide, progress: JSON.parse(localStorage.getItem("questrelay.v1.progress"))[guide.id],
+      regenerated: sessionStorage.getItem("routeRegenerated") };
+  });
+  assert.deepEqual(saved.guide.preferences, exported.preferences);
+  assert.deepEqual(saved.guide.steps.map(s => s.title), exported.steps.map(s => s.title));
+  assert.equal(saved.progress.currentStepId, "1");
+  assert.deepEqual(saved.progress.completed, ["0"]);
+  assert.equal(saved.regenerated, null);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.profile")).name), "Explorer");
+
+  await page.getByRole("button", { name: "All guides" }).click();
+  await open.click();
+  await input.fill(["QR1~Earlier route~46~47~2", ...rows].join("\n"));
+  await dialog.getByRole("button", { name: "Import guide" }).click();
+  await page.getByRole("heading", { name: "Earlier route" }).waitFor();
+  await page.getByText("The original generation options are unavailable for this addon export.").waitFor();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides")).length), 2);
+});
+
+test("regenerating an addon route with unknown race and class requires the player to choose both", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(guide => {
+    localStorage.setItem("questrelay.v1.guides", JSON.stringify([{ ...guide, generationOptionsUnavailable: true,
+      character: { ...guide.character, name: "Unknown character", race: 0, class: 0 } }]));
+    localStorage.setItem("questrelay.v1.profile", JSON.stringify({ ...guide.character, name: "Another player", source: "addon" }));
+  }, guide);
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+  await page.getByRole("heading", { name: "Who is leveling?" }).waitFor({ timeout: 5000 });
+  const generate = page.getByRole("button", { name: "Generate", exact: true });
+  assert.ok(await generate.isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Continue" }).isDisabled());
+  assert.ok(await page.locator("#character-class").isDisabled());
+  await page.locator("#character-race").click();
+  await page.getByRole("option", { name: "Human", exact: true }).click();
+  assert.ok(await generate.isDisabled(), "selecting just a race must not silently choose a class");
+  await page.locator("#character-class").click();
+  await page.getByRole("option", { name: "Mage", exact: true }).click();
+  await generate.click();
+  await page.getByRole("button", { name: "Regenerate guide", exact: true }).waitFor();
+});
+
 
 for (const [chosenClass, dungeons] of [["Mage", [718]], ["Paladin", [209, 718]]]) {
   test(`skipping the journey tab uses only the ${chosenClass}'s valid saved choices`, async t => {
@@ -251,7 +341,7 @@ test("a clone queued before Reset everything finishes cannot repopulate the clea
   await fresh.goto(server.resolvedUrls.local[0] + "#/guides");
   await fresh.getByRole("heading", { name: "My guides", exact: true }).waitFor();
   assert.equal(await fresh.locator("article.guide-card").count(), 0);
-  await selectJsonFile(fresh, fresh.getByRole("button", { name: "Import", exact: true }), "guide.json", JSON.stringify(guide));
+  await selectJsonFile(fresh, fresh.getByRole("button", { name: "Import file", exact: true }), "guide.json", JSON.stringify(guide));
   await fresh.locator("article.guide-card").first().waitFor();
   assert.equal(await fresh.locator("article.guide-card").count(), 1);
 });
@@ -303,7 +393,7 @@ test("a backup exported from a stale tab includes the other tab's latest complet
 test("empty guide and backup files report the selected file and preserve the library", async t => {
   const [page] = await twoTabs(t);
   for (const [location, action, error] of [
-    ["guides", "Import", "The guide file is empty."],
+    ["guides", "Import file", "The guide file is empty."],
     ["settings", "Restore backup", "The backup file is empty."],
   ]) {
     await page.goto(server.resolvedUrls.local[0] + "#/" + location);

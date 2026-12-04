@@ -174,11 +174,14 @@ local function parseBundle(field, item, target)
   if rows[1] and rows[1].id == item and rows[1].count == target and bundleField(rows) == field then return rows end
 end
 
-function QuestRelay:EncodeGuideText(guide, compareItinerary)
-  local lines = {
-    table.concat({ "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60),
-      tostring(#(guide.steps or {})) }, "~"),
-  }
+function QuestRelay:EncodeGuideText(guide, compareItinerary, progress)
+  local header = { "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60),
+    tostring(#(guide.steps or {})) }
+  if not compareItinerary and (guide.plannerSnapshot or progress) then
+    header[6] = guide.plannerSnapshot or ""
+    header[7] = progress
+  end
+  local lines = { table.concat(header, "~") }
   for _, step in ipairs(guide.steps or {}) do
     local refs = {}
     local killTargets = {}
@@ -239,7 +242,8 @@ end
 function QuestRelay:EncodeGuide()
   local guide = self:GetGuide()
   if not guide then return nil end
-  local text = self:EncodeGuideText(guide)
+  local progress = self.GuideExportProgress and self:GuideExportProgress(guide)
+  local text = self:EncodeGuideText(guide, false, progress)
   return compressedCopy("QRZ1:", text) or text
 end
 
@@ -295,6 +299,7 @@ function QuestRelay:ImportGuideString(text)
     name = name,
     startLevel = tonumber(header[3]) or 1,
     targetLevel = tonumber(header[4]) or 60,
+    plannerSnapshot = header[6] ~= "" and header[6] or nil,
     steps = {},
   }
   local seen = {}
@@ -391,6 +396,8 @@ function QuestRelay:ImportGuideString(text)
   local lib = getDeflate()
   local signature
   if lib and lib.Adler32 then
+    -- Settings and another player's progress can change while every step stays the same.
+    if header[6] then lines[1] = table.concat(header, "~", 1, 5) end
     local payload = table.concat(lines, "\n")
     signature = #payload .. "/" .. lib:Adler32(payload)
   end
@@ -398,6 +405,7 @@ function QuestRelay:ImportGuideString(text)
       self:EncodeGuideText(previous, true) == self:EncodeGuideText(guide, true))
   if same then
     -- Refresh metadata on matching steps while keeping the player's completion marks.
+    if guide.plannerSnapshot then previous.plannerSnapshot = guide.plannerSnapshot end
     for i, step in ipairs(guide.steps) do
       if step.routePaymentCopper ~= nil then previous.steps[i].routePaymentCopper = step.routePaymentCopper end
       if step.shoppingItem and step.shoppingItem.bundleItems then previous.steps[i].shoppingItem.bundleItems = step.shoppingItem.bundleItems end
@@ -643,7 +651,7 @@ function QuestRelay:ShowExportWindow()
   self:ShowTextWindow(
     "Guide export",
     text,
-    "Copy this string and use /qr import on another character.",
+    "In Quest Relay, open My guides and choose Import from addon. This share includes your progress and any saved character and route settings. In WoW, use /qr import.",
     function() return QuestRelay:EncodeGuide() end
   )
 end

@@ -79,6 +79,7 @@ interface AppContextValue {
   replaceGuide: (original: Guide, next: Guide, originalEpoch: string | null, profileAtStart: CharacterProfile | null) => Promise<Guide | null>;
   exportGuideFile: (guide: Guide) => Promise<void>;
   importGuideFile: () => Promise<Guide | null>;
+  importAddonRoute: (text: string) => Promise<Guide>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -563,7 +564,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, [activeId, dataset, guides, progressMap, settings.addonInstalled, writeLibrary]);
 
-  const saveGuide = useCallback(async (candidate: Guide, origin: "generated" | "import" | "copy") => {
+  const saveGuide = useCallback(async (candidate: Guide, origin: "generated" | "import" | "copy", importedProgress?: GuideProgress) => {
     const library = await saveLibrary(current => {
       if (current.guides.some(g => g.id === candidate.id)) return null;
       let guide = candidate;
@@ -577,7 +578,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       const guides = [guide, ...current.guides];
       return { guides, active: guide.id,
-        progress: { ...current.progress, [guide.id]: createProgress(guide, profileForGuide(guides, profile, guide)) } };
+        progress: { ...current.progress, [guide.id]: importedProgress ?? createProgress(guide, profileForGuide(guides, profile, guide)) } };
     }, "Could not save the guide library. Local storage may be full or unavailable.", undefined,
       origin === "generated" ? candidate.timedStartBy : undefined);
     if (!library) return null;
@@ -657,6 +658,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [notify, saveGuide]);
 
+  const importAddonRoute = useCallback(async (text: string) => {
+    const { readAddonRoute } = await import("./core/addon");
+    const { guide, progress } = readAddonRoute(text);
+    const saved = await saveGuide(guide, "import", progress);
+    if (!saved) throw new Error("Could not save this guide. Check your library and try again.");
+    return saved;
+  }, [saveGuide]);
+
   const value: AppContextValue = {
     dataset,
     dataLoading,
@@ -693,6 +702,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     replaceGuide,
     exportGuideFile,
     importGuideFile,
+    importAddonRoute,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

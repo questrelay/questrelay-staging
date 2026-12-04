@@ -1,6 +1,7 @@
 import { version as appVersion } from "../../package.json";
-import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
+import { deflateSync, inflateSync, strToU8 } from "fflate";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, QuestLogEntry } from "./types";
+import { STEP_KINDS } from "./types";
 import { makeId, sanitizeProfile, stepTravelDetail } from "./guide";
 import { decodeBundleItems } from "./questBundleItems";
 import { checkedWalkPath } from "./addonWalks";
@@ -8,6 +9,7 @@ import { checkedFarmInfo } from "./addonFarms";
 import type { QuestItemRequirements } from "./questItems";
 import { carriedQuestId, mandatoryQuestHistory, questObjectiveProgress, questsNamed } from "./questInventory";
 import { readGuideFile } from "./guideFile";
+import { restoreAddonRoute } from "./addonRoute";
 
 /** LibDeflate's printable alphabet, used by the addon to decode the string. */
 const PRINT_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789()";
@@ -15,6 +17,7 @@ const PRINT_INDEX = new Map([...PRINT_ALPHABET].map((char, index) => [char, inde
 const COMPRESSED_PREFIX = "QRZ1:";
 const PROFILE_PREFIX = "QRPZ1:";
 const MAX_PROFILE_BYTES = 4 * 1024 * 1024;
+const MAX_ROUTE_BYTES = 32 * 1024 * 1024;
 
 /** LibDeflate's EncodeForPrint: 3 bytes as 4 characters of 6 bits, low bits first. */
 export function encodeForPrint(bytes: Uint8Array): string {
@@ -82,8 +85,8 @@ function inflatePrintable(text: string, out?: Uint8Array): Uint8Array {
 }
 
 /** The guide as compressed, printable text the addon decodes with LibDeflate. */
-export function encodeGuide(guide: Guide): string {
-  const packed = deflateSync(strToU8(encodeGuideText(guide)), { level: 9 });
+export function encodeGuide(guide: Guide, withPlannerSnapshot = true): string {
+  const packed = deflateSync(strToU8(encodeGuideText(guide, withPlannerSnapshot)), { level: 9 });
   return wrap(COMPRESSED_PREFIX + encodeForPrint(packed));
 }
 
@@ -199,8 +202,9 @@ function decodeKillGroups(field: string | undefined): GuideStep["killGroups"] {
 }
 
 /** Compact, line-oriented text the addon can parse without a JSON library. */
-export function encodeGuideText(guide: Guide): string {
-  const header = ["QR1", clean(guide.name), guide.summary.startLevel, guide.summary.targetLevel, guide.steps.length].join("~");
+export function encodeGuideText(guide: Guide, withPlannerSnapshot = false): string {
+  const header = ["QR1", clean(guide.name), guide.summary.startLevel, guide.summary.targetLevel, guide.steps.length];
+  if (withPlannerSnapshot) header.push(plannerSnapshot(guide));
   const lines = guide.steps.map((step) => {
     const rep = checkedReputationTarget(step.reputationTarget);
     const landing = (step.kind === "transport" || step.kind === "fly") && checkedLanding(step.arrival);
@@ -248,29 +252,50 @@ export function encodeGuideText(guide: Guide): string {
     while (fields.length > 20 && fields.at(-1) === "") fields.pop();
     return fields.join("~");
   });
-  return [header, ...lines].join("\n");
+  return [header.join("~"), ...lines].join("\n");
 }
 
-type ImportedStep = Omit<GuideStep, "x" | "y"> & { x?: number; y?: number };
+function plannerSnapshot(guide: Guide): string {
+  // JSON already escapes CR/LF. Escape the field separator so the addon can
+  // retain this single opaque header field without parsing the planner schema.
+  return JSON.stringify(guide).replace(/~/g, "\\u007e");
+}
 
-export function decodeGuide(text: string): { name: string; startLevel: number; targetLevel: number; steps: ImportedStep[] } {
+export function decodeGuide(text: string) {
+  return parseAddonGuide(text);
+}
+
+/** The browser import is an explicit transfer of a playable guide, including
+ * any planner settings and progress recorded by the exporting addon. */
+export function readAddonRoute(text: string) {
+  return restoreAddonRoute(parseAddonGuide(text, MAX_ROUTE_BYTES));
+}
+
+function parseAddonGuide(text: string, maxBytes?: number) {
   let value = text.trim();
+  if (maxBytes && value.length > maxBytes * 2) throw new Error("The guide string is too large to import.");
   const compressed = [COMPRESSED_PREFIX, "WAYZ1:"].find(prefix => value.startsWith(prefix));
   if (compressed) {
     try {
-      value = strFromU8(inflatePrintable(value.slice(compressed.length)));
+      const bytes = inflatePrintable(value.slice(compressed.length), maxBytes ? new Uint8Array(maxBytes + 1) : undefined);
+      if (maxBytes && bytes.length > maxBytes) throw new Error();
+      value = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
       throw new Error("This guide string is damaged or incomplete.");
     }
   }
+  if (maxBytes && value.length > maxBytes) throw new Error("The guide string is too large to import.");
   const lines = value.trim().split(/\r?\n/).filter(Boolean);
   const header = lines.shift()?.split("~") ?? [];
   if (header[0] !== "QR1" && header[0] !== "WAY1") throw new Error("Paste a guide string exported from Quest Relay.");
+  if (maxBytes && (!guideLevel(header[2]) || !guideLevel(header[3]))) {
+    throw new Error("The guide contains an invalid start or target level.");
+  }
   if (header[4] != null && (!/^\d+$/.test(header[4]) || Number(header[4]) !== lines.length)) {
     throw new Error("The guide string is incomplete. Copy and paste the whole guide again.");
   }
   const seen = new Set<string>();
-  const steps = lines
+  const steps: GuideStep[] = lines
     .map((line, index) => {
       const fields = line.split("~");
       if (fields.length < 10 || (header[4] != null && (!fields[0] || !fields[1]))) {
@@ -288,6 +313,11 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
         return questId > 0 && index > 0 && Number.isSafeInteger(questId) && Number.isSafeInteger(index) ? [{ questId, index, name }] : [];
       });
       const [, kind, zone, zoneName, x, y, questId, questName, title, detail, xp, optional, flightTo, npcId, npcName, sourceItem] = fields;
+      if (maxBytes && (!STEP_KINDS.includes(kind as GuideStep["kind"]) || !/^\d+$/.test(zone) ||
+          !Number.isSafeInteger(Number(zone)) || (xp && (!Number.isSafeInteger(Number(xp)) || Number(xp) < 0)) ||
+          (fields[17] && !guideLevel(fields[17])) || (fields[18] && !guideLevel(fields[18])))) {
+        throw new Error("The guide contains an invalid step type, zone, XP amount or level.");
+      }
       const [item, bagTarget, quantity] = (fields[19] ?? "").split(":").map(Number);
       const perCredit = Number(fields[29]);
       const bundleItems = decodeBundleItems(fields[33], item, bagTarget);
@@ -346,6 +376,8 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
     name: header[1] || "Imported guide",
     startLevel: Number(header[2]) || 1,
     targetLevel: Number(header[3]) || 60,
+    plannerSnapshot: header[5] || undefined,
+    progressJson: header[6] || undefined,
     steps,
   };
 }
@@ -412,6 +444,7 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
     lines.push(`    character = { name = ${luaString(guide.character.name)}, realm = ${luaString(guide.character.realm ?? "")} },`);
     lines.push(`    startLevel = ${luaNumber(guide.summary.startLevel)},`);
     lines.push(`    targetLevel = ${luaNumber(guide.summary.targetLevel)},`);
+    lines.push(`    plannerSnapshot = ${luaString(plannerSnapshot(guide))},`);
     lines.push(`    quests = ${luaNumber(guide.summary.questCount)},`);
     lines.push(`    minutes = ${luaNumber(guide.summary.estimatedMinutes)},`);
     lines.push("    steps = {");
@@ -468,7 +501,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.69";
+export const GUIDE_ADDON_VERSION = "0.0.70";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide

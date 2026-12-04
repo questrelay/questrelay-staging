@@ -780,23 +780,11 @@ export interface PlanRequest {
   preferences: PlanPreferences;
 }
 
-export type StepKind =
-  | "travel"
-  | "fly"
-  | "transport"
-  | "hearth"
-  | "accept"
-  | "kill"
-  | "collect"
-  | "use"
-  | "explore"
-  | "talk"
-  | "turnin"
-  | "dungeon"
-  | "train"
-  | "profession"
-  | "reputation"
-  | "note";
+export const STEP_KINDS = [
+  "travel", "fly", "transport", "hearth", "accept", "kill", "collect", "use",
+  "explore", "talk", "turnin", "dungeon", "train", "profession", "reputation", "note",
+] as const;
+export type StepKind = typeof STEP_KINDS[number];
 
 export interface JourneyOrigin {
   zone?: number | null;
@@ -942,6 +930,8 @@ export interface GuideSummary {
 
 export interface Guide {
   format: "questrelay";
+  /** Older addon strings held playable steps but omitted the original planning options. */
+  generationOptionsUnavailable?: true;
   version: 1;
   id: string;
   /** Regenerating an existing library entry starts a new in-game itinerary. */
@@ -953,12 +943,16 @@ export interface Guide {
   edition: Edition;
   character: CharacterProfile;
   preferences: PlanPreferences;
+  /** Search controls chosen when this revision was generated. */
+  generationSettings?: { workers: number; budgetMs: number; startingFlightPoint?: number };
   steps: GuideStep[];
   summary: GuideSummary;
 }
 
 export interface GuideProgress {
   guideId: string;
+  /** Character who played these imported steps when different from the planned character. */
+  playedBy?: { name: string; realm?: string; level?: number; xp?: number };
   completed: string[];
   currentStepId: string | null;
   level: number;

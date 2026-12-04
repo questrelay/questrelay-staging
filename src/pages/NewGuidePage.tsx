@@ -6,7 +6,7 @@ import { GenerationView } from "../components/GenerationView";
 import { Badge, Button, Card, PageHeader, SectionTitle, Select } from "../components/ui";
 import { defaultPreferences, emptyCharacter, journeyPreferences, latestSnapshot } from "../core/guide";
 import { sameCharacterIdentity } from "../core/characterLocations";
-import { classInfo, defaultDungeons, raceInfo, professionName, taxiLandingChoices } from "../core/data";
+import { classInfo, defaultDungeons, raceClassAllowed, raceInfo, professionName, taxiLandingChoices } from "../core/data";
 import { suggestedWorkers } from "../core/parallel";
 import type { CharacterProfile, Guide, PlanPreferences, PlanRequest } from "../core/types";
 import { ArrowLeft, ArrowRight, Check, Compass, RefreshCw, Sparkles, UserRound } from "lucide-react";
@@ -58,7 +58,6 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   const [blankCharacter] = useState(() => emptyCharacter());
   const regenerating = Boolean(regenerateId);
   const [timerRefresh, setTimerRefresh] = useState(0);
-  const [step, setStep] = useState<Step>(() => (regenerateId ? "journey" : "character"));
   const [character, setCharacter] = useState<CharacterProfile>(() => {
     if (!source) return profile ?? blankCharacter;
     // Keep the guide's snapshot, but take the live profile when it is the same
@@ -68,7 +67,16 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     }
     return source.character;
   });
-  const [landing, setLanding] = useState<{ capture: CharacterProfile; id: number }>();
+  const validCharacter = Boolean(dataset && raceClassAllowed(dataset, character.race, character.class));
+  const [selectedStep, setStep] = useState<Step>(() => regenerateId && validCharacter ? "journey" : "character");
+  const step = validCharacter ? selectedStep : "character";
+  const [landing, setLanding] = useState<{ capture: CharacterProfile; id: number } | undefined>(() => {
+    const id = source?.generationSettings?.startingFlightPoint;
+    if (!id || !dataset || !character.onTaxi || !source) return;
+    const sameCapture = character === source.character || (sameCharacterIdentity(character, source.character)
+      && character.updatedAt && character.updatedAt === source.character.updatedAt);
+    if (sameCapture && taxiLandingChoices(dataset, character.race).some(point => point.id === id)) return { capture: character, id };
+  });
   const inFlight = character.source === "addon" && character.onTaxi === true;
   const startingFlightPoint = inFlight && landing?.capture === character ? landing.id : undefined;
   const [targetLevel, setTargetLevel] = useState(() => source?.summary.targetLevel ?? 60);
@@ -96,8 +104,8 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     1,
     Math.min(12, typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4),
   );
-  const [searchWorkers, setSearchWorkers] = useState(() => Math.max(1, Math.min(suggestedWorkers(), maxWorkers)));
-  const [searchBudgetMs, setSearchBudgetMs] = useState(120_000);
+  const [searchWorkers, setSearchWorkers] = useState(() => Math.min(source?.generationSettings?.workers ?? suggestedWorkers(), maxWorkers));
+  const [searchBudgetMs, setSearchBudgetMs] = useState(source?.generationSettings?.budgetMs ?? 120_000);
   const searchBudgetLabel = searchTimeLabel(searchBudgetMs);
 
   useEffect(() => {
@@ -112,19 +120,21 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
   useEffect(() => {
     if (!profile) return;
     setCharacter((current) => {
-      if (current === blankCharacter || !current.name.trim()) return profile;
+      if (current === blankCharacter || (!source && !current.name.trim())) return profile;
       return matchesWizardCharacter(current, profile, source, profileMatchesSource) ? latestSnapshot(current, profile, dataset) : current;
     });
   }, [dataset, profile, source, profileMatchesSource, blankCharacter]);
 
   const onDone = useCallback(
-    async (guide: Guide): Promise<string | null> => {
+    async (candidate: Guide): Promise<string | null> => {
+      const guide = { ...candidate, generationSettings: { workers: searchWorkers, budgetMs: searchBudgetMs,
+        ...(request?.startingFlightPoint && { startingFlightPoint: request.startingFlightPoint }) } };
       if (regenerating) {
         return source ? (await replaceGuide(source, guide, originalEpoch, profileAtSearch.current))?.id ?? null : null;
       }
       return await addGuide(guide, "generated") ? guide.id : null;
     },
-    [addGuide, originalEpoch, source, regenerating, replaceGuide],
+    [addGuide, originalEpoch, source, regenerating, replaceGuide, request, searchBudgetMs, searchWorkers],
   );
 
   const requestPreview = useMemo<PlanRequest>(
@@ -161,6 +171,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     matchesWizardCharacter(character, profile, source, profileMatchesSource);
 
   const generate = () => {
+    if (!validCharacter || (inFlight && !startingFlightPoint)) return;
     profileAtSearch.current = profile;
     setRequest(requestPreview);
     setStep("generate");
@@ -202,7 +213,9 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
           const active = item.id === step;
           const done = STEPS.findIndex((s) => s.id === step) > index;
           return (
-            <button key={item.id} className={`wizard-step${active ? " active" : ""}${done ? " done" : ""}`} onClick={() => setStep(item.id)} type="button" aria-current={active ? "step" : undefined}>
+            <button key={item.id} className={`wizard-step${active ? " active" : ""}${done ? " done" : ""}`}
+              onClick={() => setStep(item.id)} type="button" aria-current={active ? "step" : undefined}
+              disabled={!validCharacter && item.id !== "character"}>
               <span className="wizard-step-icon">{done ? <Check size={15} /> : item.icon}</span>
               <span>{item.label}</span>
               {index < STEPS.length - 1 && <span className="wizard-line" />}
@@ -242,11 +255,13 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
       {step === "character" && (
         <div className="wizard-layout">
           <Card className="wizard-main">
-            <SectionTitle title="Who is leveling?" hint="Pick a fresh character or start from the one you already play." />
+            <SectionTitle title="Who is leveling?" hint={!validCharacter && source?.generationOptionsUnavailable
+              ? "Choose the race and class for this route. The addon export did not identify a playable combination."
+              : "Pick a fresh character or start from the one you already play."} />
             <CharacterEditor character={character} onChange={setCharacter} targetLevel={targetLevel} onTargetChange={setTargetLevel} />
             <div className="wizard-footer">
               <span className="muted small">Your race and class decide which quests are available.</span>
-              <Button variant="primary" onClick={() => setStep("journey")}>Continue <ArrowRight size={16} /></Button>
+              <Button variant="primary" disabled={!validCharacter} onClick={() => setStep("journey")}>Continue <ArrowRight size={16} /></Button>
             </div>
           </Card>
           <aside className="wizard-aside">
@@ -280,7 +295,9 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
       {step === "journey" && (
         <div className="wizard-layout wizard-layout-fill">
           <Card className="wizard-main">
-            <SectionTitle title="What should the route include?" hint="Choose the content and the few constraints that matter. The defaults are a good starting point." />
+            <SectionTitle title="What should the route include?" hint={source?.generationOptionsUnavailable
+              ? "This older addon export contains the route steps. Choose the options for your new route."
+              : "Choose the content and the few constraints that matter. The defaults are a good starting point."} />
             <PreferencesEditor value={{ ...preferences, targetLevel }} onChange={setPreferences} character={character} />
             <div className="wizard-footer">
               <Button variant="ghost" onClick={() => setStep("character")} icon={<ArrowLeft size={16} />}>Back</Button>

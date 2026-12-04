@@ -50,6 +50,40 @@ function QuestRelay:ClassID()
   return classID or CLASS_IDS[classFile] or 0
 end
 
+function QuestRelay:GuideExportProgress(guide)
+  local state = self:State()
+  if not state then return end
+  local done = {}
+  for _, step in ipairs(guide.steps or {}) do
+    if state.done[step.id] == true then done[#done + 1] = jsonString(step.id) end
+  end
+  local fields = { '"completed":[' .. table.concat(done, ",") .. ']' }
+  local capturedAt = date and date("!%Y-%m-%dT%H:%M:%SZ")
+  if capturedAt then fields[#fields + 1] = '"capturedAt":' .. jsonString(capturedAt) end
+  local step = self:CurrentStep()
+  if step then fields[#fields + 1] = '"currentStepId":' .. jsonString(step.id) end
+  if not guide.plannerSnapshot then
+    local summary = {}
+    if guide.minutes then summary[#summary + 1] = '"estimatedMinutes":' .. guide.minutes end
+    if guide.quests then summary[#summary + 1] = '"questCount":' .. guide.quests end
+    if #summary > 0 then fields[#fields + 1] = '"summary":{' .. table.concat(summary, ",") .. '}' end
+  end
+  local name = UnitName and UnitName("player")
+  local race = UnitRace and self:RaceID()
+  local class = UnitClass and self:ClassID()
+  local level = UnitLevel and UnitLevel("player")
+  if name and race and race > 0 and class and class > 0 and level and level > 0 then
+    local identity = { '"name":' .. jsonString(name), '"race":' .. race, '"class":' .. class, '"level":' .. level }
+    local realm = GetRealmName and GetRealmName()
+    local xp = UnitXP and UnitXP("player")
+    if realm then identity[#identity + 1] = '"realm":' .. jsonString(realm) end
+    if xp then identity[#identity + 1] = '"xp":' .. xp end
+    fields[#fields + 1] = '"identity":{' .. table.concat(identity, ",") .. '}'
+  end
+  -- Tilde separates fields in QR1, even when it belongs to a JSON string.
+  return ("{" .. table.concat(fields, ",") .. "}"):gsub("~", "\\u007e")
+end
+
 function QuestRelay:CompletedQuestIds()
   local out = {}
   local seen = {}

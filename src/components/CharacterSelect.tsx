@@ -9,9 +9,10 @@ export function CharacterSelect({ kind, value, options, onChange }: {
   onChange: (id: number) => void;
 }) {
   return (
-    <Select.Root value={String(value)} onValueChange={(id) => onChange(Number(id))}>
+    <Select.Root value={options.some(option => option.id === value) ? String(value) : ""} disabled={options.length === 0}
+      onValueChange={(id) => onChange(Number(id))}>
       <Select.Trigger id={`character-${kind}`} className="select character-select">
-        <Select.Value />
+        <Select.Value placeholder={kind === "race" ? "Choose a race" : "Choose a class"} />
         <Select.Icon asChild><ChevronDown size={15} aria-hidden="true" /></Select.Icon>
       </Select.Trigger>
       <Select.Portal>

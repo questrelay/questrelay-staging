@@ -4,6 +4,7 @@ import { cloneGuide, formatDuration, progressFraction } from "../core/guide";
 import { classInfo, raceInfo } from "../core/data";
 import { GUIDE_FILE_SUFFIX } from "../core/addon";
 import { confirmAction } from "../core/desktop";
+import { AddonRouteImport } from "../components/AddonRouteImport";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, SearchInput } from "../components/ui";
 import { CheckCircle2, Copy, Download, Map as MapIcon, PlusCircle, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 
@@ -47,7 +48,8 @@ export function GuidesPage() {
         subtitle="Every route you have generated or imported. The active guide is what the dashboard and the addon follow."
         actions={
           <>
-            <Button variant="secondary" onClick={() => importGuideFile()} icon={<Upload size={16} />}>Import</Button>
+            <Button variant="secondary" onClick={() => importGuideFile()} icon={<Upload size={16} />}>Import file</Button>
+            <AddonRouteImport />
             <Button variant="primary" onClick={() => navigate("new")} icon={<PlusCircle size={16} />}>New guide</Button>
           </>
         }
@@ -125,7 +127,7 @@ export function GuidesPage() {
 
       <div className="library-note">
         <Search size={15} />
-        <span>Guides are stored locally. Use Export to share a <code>{GUIDE_FILE_SUFFIX}</code> file, or Import to add a friend's route.</span>
+        <span>Guides are stored locally. Use Export to share a <code>{GUIDE_FILE_SUFFIX}</code> file.</span>
       </div>
     </div>
   );
