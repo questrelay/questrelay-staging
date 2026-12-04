@@ -4,6 +4,7 @@ import { readdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { firefox } from "playwright";
 import { preview } from "vite";
+import { addonProfileExport } from "../tests/addonProfileExport.mjs";
 
 let server, browser;
 before(async () => {
@@ -131,8 +132,8 @@ test("From addon restores the disk character after another profile was pasted", 
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   try {
     await page.getByRole("button", { name: "Paste profile" }).click();
-    const paste = page.getByPlaceholder("QRPROFILE:{...}");
-    await paste.fill(JSON.stringify(pasted));
+    const paste = page.getByLabel(/copy the profile string/i);
+    await paste.fill(addonProfileExport(pasted));
     // Another tab may own storage when the player presses Import.
     const lock = "questrelay.v1.library";
     await page.evaluate(lock => new Promise(ready => {
@@ -170,6 +171,23 @@ test("a failed disk read remains an error when retried", async () => {
     await page.evaluate(() => { window.diskError = "Cannot read the saved profile"; });
     await sync.click();
     await page.getByText(/Cannot read the saved profile/).first().waitFor({ timeout: 3000 });
+  } finally { await page.close(); }
+});
+
+test("an incomplete profile paste leaves the current character intact and can be corrected", async () => {
+  const { page, name } = await openWizard();
+  try {
+    await page.getByRole("button", { name: "Paste profile" }).click();
+    const field = page.getByLabel(/copy the profile string/i);
+    const full = addonProfileExport(pasted);
+    await field.fill(full.slice(0, Math.floor(full.length / 2)));
+    await page.getByRole("button", { name: "Import profile" }).click();
+    await page.locator(".toast.error").filter({ hasText: "/qr profile" }).waitFor();
+    assert.equal(await name.inputValue(), disk.name);
+    await field.fill(full);
+    await page.getByRole("button", { name: "Import profile" }).click();
+    await field.waitFor({ state: "hidden" });
+    assert.equal(await name.inputValue(), pasted.name);
   } finally { await page.close(); }
 });
 
@@ -263,8 +281,8 @@ test("regeneration and profile import keep a confirmed Call to Arms turn-in acro
   try {
     await page.getByText(/2 completed quests · 1 in log/).waitFor();
     await page.getByRole("button", { name: "Paste profile" }).click();
-    const field = page.getByPlaceholder("QRPROFILE:{...}");
-    await field.fill(JSON.stringify(recent));
+    const field = page.getByLabel(/copy the profile string/i);
+    await field.fill(addonProfileExport(recent));
     await page.getByRole("button", { name: "Import profile" }).click();
     await field.waitFor({ state: "hidden" });
     const saved = await page.evaluate(() => ({

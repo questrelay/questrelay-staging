@@ -26,6 +26,26 @@ async function steps(ids: number[], profile: Partial<CharacterProfile> = {}) {
   return decodeGuide(encodeGuide(guide)).steps.filter(s => s.questId && ids.includes(s.questId));
 }
 
+it("obtains a missing candle at Gunther's crate before lighting the table and killing Lillith", async () => {
+  const ids = [409, 410, 431];
+  const profile = { race: 5, level: 12, zone: 85, x: 68.2, y: 41.92, questsDone: [366] };
+  const route = await steps(ids, profile);
+  expect(route.map(s => [s.questId, s.kind])).toEqual([
+    [409, "accept"], [431, "turnin"], [410, "turnin"], [409, "kill"], [409, "turnin"],
+  ]);
+  expect(route[1]).toMatchObject({ x: 68.16, y: 42.02 });
+  expect(route[1].detail).toMatch(/Crate of Candles/);
+  expect(route[2]).toMatchObject({ x: 66.64, y: 44.88 });
+
+  const active = { ...profile, questsDone: [366, 431, 410], questLog: [{ questId: 409, title: "Proving Allegiance" }] };
+  const retry = await steps(ids, active);
+  expect(retry.map(s => [s.questId, s.kind])).toEqual([[431, "turnin"], [410, "turnin"], [409, "kill"], [409, "turnin"]]);
+  const carried = await steps(ids, { ...active, bagItems: { 3080: 1 } });
+  expect(carried.map(s => [s.questId, s.kind])).toEqual([[410, "turnin"], [409, "kill"], [409, "turnin"]]);
+  const ready = await steps(ids, { ...active, questLog: [{ ...active.questLog[0], readyForTurnIn: true }] });
+  expect(ready.map(s => [s.questId, s.kind])).toEqual([[409, "turnin"]]);
+});
+
 it("starts with Mok'rash's sash and offers the bait after Sprogger gives Facing Negolash", async () => {
   const route = await steps(chain);
   expect(route.map(s => [s.questId, s.kind])).toEqual([
@@ -123,7 +143,8 @@ it.each([
   [348, 349, 6, 0, 33, 1514, 46],
   [409, 410, 5, 366, 85, 1946, 12],
 ] as const)("performs the summoning interaction for quest %i before fighting at that site", async (id, helper, race, previous, zone, mob, level) => {
-  const route = await steps([id, helper], { race, zone, level, questsDone: previous ? [previous] : [] });
+  const suppliers = data.questById.get(id)!.objectives.flatMap(o => o.supplierQuest ?? []);
+  const route = await steps([id, helper, ...suppliers], { race, zone, level, questsDone: previous ? [previous] : [] });
   const pickup = route.findIndex(s => s.questId === id && s.kind === "accept");
   const trigger = route.findIndex(s => s.questId === helper && s.kind === "turnin");
   const fight = route.findIndex(s => s.questId === id && s.npcId === mob);

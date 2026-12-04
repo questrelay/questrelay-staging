@@ -28,6 +28,8 @@ try {
   function contact(q, role) {
     const r = q[role];
     if (role === "start" && mapped(q.starterEncounter?.location)) return "summon-with-item-" + q.starterEncounter.toolItem;
+    if (role === "start" && r?.requiresAnyItem?.length && (mapped(r) || r.locations.some(mapped)))
+      return "starter-in-bags-or-show-one-of-" + r.requiresAnyItem.join("+");
     if (mapped(r) || r?.locations.some(mapped)) return r?.type === "item" ? "mapped-starter" : "mapped";
     if (role === "start" && (q.sourceItem || r?.type === "item")) return "starter-in-bags-or-quest-already-held";
     return role === "start" ? "needs-held-quest-or-reviewed-starter" : "missing-hand-in";
@@ -83,7 +85,9 @@ try {
           notes.add(o.itemAction ? "scripted-object" : "unused-triggered-object");
         else if (p.source === "object" && world.objects[p.sourceId]?.gathering) notes.add("gathering-skill");
         else if (p.source === "vendor") {
-          if (world.npcs[p.sourceId]?.friendly?.includes(raceInfo(world, race)?.faction[0])) {
+          if (q.jaedenarDisguise && o.disguisedVendor === p.sourceId && p.sourceId != null) {
+            notes.add("vendor-while-disguised-" + p.sourceId);
+          } else if (world.npcs[p.sourceId]?.friendly?.includes(raceInfo(world, race)?.faction[0])) {
             notes.add("vendor");
             for (const condition of vendorConditions(item)) notes.add(condition);
           } else notes.add("unused-inaccessible-vendor");
@@ -121,6 +125,7 @@ try {
     if (q.requiredSpell || q.unavailableSpells?.length) flags.push("spell-gate");
     if (q.requiredWrit) flags.push("carried-writ");
     if (q.requiredContactItem) flags.push("contact-disguise-" + q.requiredContactItem);
+    if (q.jaedenarDisguise) flags.push("shadow-hold-disguise");
     if (q.dungeonVendorKit) flags.push("reusable-ritual-kit-vendor-" + q.dungeonVendorKit.vendor);
     if (q.requiredParcel) flags.push("supplied-courier-item-" + q.requiredParcel);
     if (q.minRepGate || q.maxRepGate || q.repObjectives?.length) flags.push("reputation-gate");

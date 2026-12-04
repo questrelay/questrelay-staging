@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.66"
+QuestRelay.VERSION = "0.0.68"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -1036,8 +1036,16 @@ function QuestRelay:RecordGrindKill(guid, targetName)
   if self.RefreshUI and self.Frame and self.Frame:IsVisible() then self:RefreshUI() end
 end
 
+function QuestRelay:IsShadowyPotionStep(step)
+  return step and step.kind == "use" and step.item == 18802 and
+    (step.quest == 7623 or step.quest == 7624 or step.quest == 7625)
+end
+
 -- A shared stop stays open until every referenced quest has actual credit.
 function QuestRelay:QuestCreditCoversStep(step, questId, state, current)
+  if self:IsShadowyPotionStep(step) then
+    return step.quest == questId and state.turnedIn and state.turnedIn[questId]
+  end
   -- Quest counters can credit multiple deliveries against the same stack.
   -- Shopping is checked separately against physical bags when it is current.
   -- One tracked fragment cannot complete a run shared by other quests.

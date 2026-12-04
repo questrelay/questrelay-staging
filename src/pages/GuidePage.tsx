@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { profileForGuide, useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
-import { GuideStepList } from "../components/GuideStepList";
+import { GuideSteps } from "../components/GuideSteps";
 import { auctionStandingOutlook } from "../core/auctionStandings";
 import { auctionShoppingList } from "../core/shoppingTrips";
 import { AuctionSupplies } from "../components/AuctionSupplies";
 import { FarmStanding } from "../components/FarmStanding";
-import { QuestRewardCard } from "../components/QuestRewardCard";
 import { LevelCurveChart, XpBreakdown } from "../components/GuideCharts";
-import { RouteReplayer } from "../components/RouteReplayer";
 import {
   cloneGuide,
   createProgress,
@@ -22,15 +20,15 @@ import {
   reputationStanding,
   standingLabel,
 } from "../core/guide";
-import { classInfo, raceInfo, remainingXpToCap } from "../core/data";
+import { classInfo, raceInfo } from "../core/data";
 import { confirmAction, copyAddonGuide } from "../core/desktop";
 import { startingReputation } from "../core/reputationSources";
 import { hasMapPosition } from "../core/mapWalks";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, Stat, Tabs } from "../components/ui";
 import type { GuideStep } from "../core/types";
-import { ArrowLeft, BarChart3, Check, CheckCircle2, Clapperboard, Clipboard, Copy, Download, LayoutDashboard, ListChecks, Map, Play, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, BarChart3, Check, CheckCircle2, Clipboard, Copy, Download, LayoutDashboard, ListChecks, Map, Play, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react";
 
-type GuideTab = "overview" | "map" | "steps" | "replay" | "insights";
+type GuideTab = "overview" | "map" | "steps" | "insights";
 
 export function GuidePage({ id }: { id: string }) {
   const {
@@ -83,11 +81,6 @@ export function GuidePage({ id }: { id: string }) {
   const openings = reputations.some(result => result.startingPoints == null) ? startingReputation(dataset, guide.character) : undefined;
   const fraction = progressFraction(guide, progress);
   const current = currentStep(guide, progress);
-  const characterLevel = Math.max(progress.level, profile?.level ?? 0);
-  const completed = current && progress.completed.includes(current.id);
-  const rewardLevel = completed ? current.level ?? characterLevel : Math.max(characterLevel, current?.level ?? 0);
-  const liveXp = Math.max(progress.level === characterLevel ? progress.xp : 0, profile?.level === characterLevel ? profile.xp : 0);
-  const rewardLimit = completed ? undefined : remainingXpToCap(dataset.meta, characterLevel, liveXp);
   const revision = guide.routeRevision ?? guide.createdAt;
   const mapStepId = tab === "map" && mapPreview?.revision === revision && guide.steps.some(s => s.id === mapPreview.stepId)
     ? mapPreview.stepId : current?.id;
@@ -102,7 +95,6 @@ export function GuidePage({ id }: { id: string }) {
       icon: <ListChecks size={16} />,
       count: `${progress.completed.length}/${guide.steps.length}`,
     },
-    { value: "replay" as const, label: "Replay", icon: <Clapperboard size={16} /> },
     { value: "insights" as const, label: "Insights", icon: <BarChart3 size={16} /> },
   ];
 
@@ -228,32 +220,17 @@ export function GuidePage({ id }: { id: string }) {
         )}
 
         {tab === "steps" && (
-          <div className="guide-workbench">
-            <Card className="steps-card guide-steps-pane">
-              <div className="card-head">
-                <div><span className="eyebrow">The route</span><h2>Every step, in order</h2></div>
-                <div className="step-header-actions">
-                  <Badge tone="green"><CheckCircle2 size={13} /> {progress.completed.length} done</Badge>
-                  <Button variant="ghost" size="sm" onClick={copyAddon} icon={<Copy size={14} />}>Addon string</Button>
-                  <Button variant="ghost" size="sm" onClick={() => addGuide(cloneGuide(guide), "copy")} icon={<Copy size={14} />}>Clone</Button>
-                  <Button variant="ghost" size="sm" onClick={async () => {
-                    if (!await confirmAction(`Delete “${guide.name}”?`)) return;
-                    if (await removeGuide(guide.id)) navigate("guides");
-                  }} icon={<Trash2 size={14} />} aria-label="Delete guide" />
-                </div>
-              </div>
-              <GuideStepList guide={guide} dataset={dataset} progress={progress} profile={profile} onToggle={toggle} onSelect={focus} />
-            </Card>
-            <div className="guide-map-pane">
-              <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={current?.id} profile={profile} title="Route map" defaultMode="zone" fill />
-              {current && <QuestRewardCard key={current.id} dataset={dataset} step={current} race={guide.character.race}
-                level={rewardLevel} diplomatRank={guide.character.diplomatRank} xpLimit={rewardLimit} />}
-            </div>
-          </div>
-        )}
-
-        {tab === "replay" && (
-          <RouteReplayer guide={guide} dataset={dataset} onShowMap={showStepOnMap} />
+          <GuideSteps key={`${guide.id}/${revision}/${guide.steps.length}`} guide={guide} dataset={dataset} progress={progress}
+            profile={profile} onToggle={toggle} onMakeCurrent={focus}
+            actions={<>
+              <Badge tone="green"><CheckCircle2 size={13} /> {progress.completed.length} done</Badge>
+              <Button variant="ghost" size="sm" onClick={copyAddon} icon={<Copy size={14} />}>Addon string</Button>
+              <Button variant="ghost" size="sm" onClick={() => addGuide(cloneGuide(guide), "copy")} icon={<Copy size={14} />}>Clone</Button>
+              <Button variant="ghost" size="sm" onClick={async () => {
+                if (!await confirmAction(`Delete “${guide.name}”?`)) return;
+                if (await removeGuide(guide.id)) navigate("guides");
+              }} icon={<Trash2 size={14} />} aria-label="Delete guide" />
+            </>} />
         )}
 
         {tab === "insights" && (

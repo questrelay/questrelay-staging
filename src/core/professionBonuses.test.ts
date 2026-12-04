@@ -1,6 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
+import { deflateSync, strToU8 } from "fflate";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { parseProfile } from "./addon";
+import { encodeForPrint, parseProfile, parseProfileExport } from "./addon";
 import { canDoUnmappedInstanceObjective, eligibleItemLocations } from "./combat";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
@@ -19,8 +20,8 @@ it("imports signed bonuses from clipboard and SavedVariables, repairs old IDs an
   const text = JSON.stringify({ professions: [
     row(0, "Fishing", 120), row(356, "Fishing", 120, 10), row(393, "Dépeçage", 300, -5), row(0, "Mining", 65),
   ] });
-  for (const input of [`QRPROFILE:${text}`, `QuestRelayProfileJSON = ${JSON.stringify(text)}`]) {
-    const profile = parseProfile(input, world);
+  const clipboard = "QRPZ1:" + encodeForPrint(deflateSync(strToU8(text)));
+  for (const profile of [parseProfileExport(clipboard, world), parseProfile(`QuestRelayProfileJSON = ${JSON.stringify(text)}`, world)]) {
     expect(profile.professions).toEqual([row(356, "Fishing", 120, 10), row(393, "Dépeçage", 300, -5), row(186, "Mining", 65)]);
   }
 });

@@ -1,4 +1,4 @@
-"""One-time Forever payouts corroborated by quest packets and attributable turn-in events.
+"""Reviewed one-time Forever quest payouts.
 
 Evidence and the retained exceptions are documented in docs/observed-quest-rewards.md.
 """
@@ -10,6 +10,11 @@ REWARDS = {
     890: ((470, 10, 50),),
     892: ((470, 10, 50),),
     902: ((470, 100, 150),),
+    # Wabbit Pelts: five Forever packet builds and the published quest reward.
+    7962: ((72, None, 150),),
+    # Exalted Naxxramas attunement: Forever quest page and VMaNGOS quest
+    # template agree with both sister attunements. This is the base reward.
+    9123: ((529, 1000, 200),),
     92706: ((470, 100, 150),),
     92753: ((72, 50, 100),),
     95141: ((76, None, 75),),

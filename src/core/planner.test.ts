@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deflateSync, strToU8 } from "fflate";
 import { betterRoute, createRoutePlanner, RouteSearch, planRoute, optimizeRoute, scoreRoute } from "./planner";
 import { optimizeRouteParallel } from "./parallel";
-import { decodeForPrint, decodeGuide, encodeForPrint, encodeGuide, encodeGuideText, guideFromFile, guideToFile, guideToLua, parseProfile } from "./addon";
+import { decodeForPrint, decodeGuide, encodeForPrint, encodeGuide, encodeGuideText, guideFromFile, guideToFile, guideToLua, parseProfile, parseProfileExport } from "./addon";
 import { applyProfile, createProgress, filterExclusiveGoals } from "./guide";
 import { located, mobXp, questXpFactor, defaultDungeons, factionAvailable, zoneDistance } from "./data";
 import { applyCommonQuestOverrides, QUEST_OVERRIDES } from "./foreverData";
@@ -4210,10 +4210,23 @@ describe("route layout", () => {
 });
 
 describe("character profiles", () => {
-  it("reads a current or earlier pasted profile and the JSON assignment in an addon save", () => {
+  // Encoded with the addon's bundled LibDeflate, including both JSON-escaped and literal UTF-8.
+  const luaProfile = "QRPZ1:RALYlXCtvjRukQ8JPudmi1KushLsoNelUyLSYqDuQOetovWmYj1YsnhLSYeJ0rPQYpVu9dIECnNYRmV8uWT8lk1IlbOglSuG0f7cqfOKvrBOogfluH8j)0bkaqEzKAIfvsga1PZjM2HxPs1c4d";
+  it("imports a wrapped profile copied from the Lua addon", () => {
+    const wrapped = luaProfile.match(/.{1,35}/g)!.join("\r\n\t");
+    expect(parseProfileExport(wrapped, dataset())).toMatchObject({
+      name: "Zoë", level: 42, zone: 12, hearth: "Café", questsDone: [1, 2], source: "addon",
+    });
+  });
+  it("explains what to paste and rejects damaged profile exports", () => {
+    expect(() => parseProfileExport("QRZ1:abcdef", dataset())).toThrow(/\/qr profile/);
+    for (const invalid of ["QRPZ1:", luaProfile.slice(0, -8), luaProfile + "!"]) {
+      expect(() => parseProfileExport(invalid, dataset())).toThrow(/damaged or incomplete/);
+    }
+  });
+  it("reads the JSON assignment in an addon save", () => {
     const text = JSON.stringify(character);
-    for (const input of ["QRPROFILE:" + text, "WAYPROFILE:" + text,
-      "QuestRelayProfileJSON = " + JSON.stringify(text), "PreviousProfileJSON = " + JSON.stringify(text)]) {
+    for (const input of ["QuestRelayProfileJSON = " + JSON.stringify(text), "PreviousProfileJSON = " + JSON.stringify(text)]) {
       expect(parseProfile(input, dataset())).toMatchObject({ name: character.name, level: character.level });
     }
   });

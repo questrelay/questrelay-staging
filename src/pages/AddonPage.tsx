@@ -10,7 +10,7 @@ import {
   pickWowFolder,
   saveTextFile,
 } from "../core/desktop";
-import { DATA_ADDON_TOC, GUIDE_ADDON_VERSION, crlf, guideToLua, parseProfile } from "../core/addon";
+import { DATA_ADDON_TOC, GUIDE_ADDON_VERSION, crlf, guideToLua, parseProfileExport } from "../core/addon";
 import { groundTravelPace } from "../core/guide";
 import { prepareAddonGuides } from "../core/addonWalks";
 import { questItemRequirements } from "../core/questItems";
@@ -78,13 +78,13 @@ export function AddonPage() {
 
   const importPaste = async () => {
     try {
-      const parsed = parseProfile(paste, dataset);
+      const parsed = parseProfileExport(paste, dataset);
       const result = await setProfile(parsed);
       if (!result) return;
       setPaste("");
       if (result.saved) notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
     } catch (error) {
-      notify(`Could not read that profile: ${String(error)}`, "error");
+      notify(error instanceof Error ? error.message : "Could not read that profile.", "error");
     }
   };
 
@@ -211,8 +211,8 @@ export function AddonPage() {
             </>
           ) : (
             <>
-              <label className="muted small" htmlFor="addon-profile-paste">Paste the character profile exported with <code>/qr profile</code>.</label>
-              <textarea className="text-area" id="addon-profile-paste" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPROFILE:{...}" />
+              <label className="muted small" htmlFor="addon-profile-paste">Type <code>/qr profile</code> in game, copy the profile string, and paste it here.</label>
+              <textarea className="text-area" id="addon-profile-paste" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPZ1:…" spellCheck={false} />
               <div className="row end">
                 <Button variant="primary" onClick={importPaste} disabled={!paste.trim()} icon={<Upload size={15} />}>Import profile</Button>
               </div>

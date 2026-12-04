@@ -37,4 +37,15 @@ def apply(quest):
         quest["sourceItem"] = token
         quest["start"] = dict(type="item", id=token, name=name, locations=[], zone=None, x=None, y=None)
         quest.pop("itemOnAccept", None)
-        quest["liveTurnIn"] = "The faction commander must be present at the Battle for Ashenvale base."
+        # Blizzard documented both phases of the original battle. The Forever
+        # catalog records separate commander spawns at the field and the inn.
+        # https://news.blizzard.com/en-us/article/24030413/hotfixes-january-8-2024
+        commander, base, town = (("Felore Moonray", "Moonwell", "Astranaar") if qid == 79090
+                                 else ("Kazragore", "Bonfire", "Splintertree Post"))
+        quest["liveTurnIn"] = (f"Look for {commander} at the {base} base during the Battle for Ashenvale. "
+                               f"Between battles, check the inn in {town}.")
+        # Four Forever query builds agree on tier-zero XP, a 1000-point
+        # faction override and one guaranteed item; the quest pages list both rewards.
+        faction, reward = (890, 211815) if qid == 79090 else (889, 211816)
+        quest.update(xp=0, reputationRewards=[{"faction": faction, "amount": 1000}],
+                     rewardItems=[{"id": reward, "count": 1, "choice": False}])

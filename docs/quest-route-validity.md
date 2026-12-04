@@ -2,26 +2,40 @@
 
 The route audit covers every quest shipped with Quest Relay. It distinguishes a quest the planner can complete from pickup, a quest it can finish using the character's inventory or log, and a quest it withheld in the tested conditions.
 
-## December 3 route replay
+## December 4 route replay
+
+With *Proving Allegiance* active, the guide now includes the *Candles of Beckoning* exchange at the crate beside Gunther. A character carrying a candle goes straight to Lillith's Dinner Table on the smaller island. Lighting the candle summons Lillith Nefara. After the kill, return to Gunther. [Crate exchange](https://www.wowhead.com/forever/quest=431/candles-of-beckoning#comments) · [Proving Allegiance](https://www.wowhead.com/forever/quest=409/proving-allegiance#comments)
 
 Two Horde laboratory exchanges appear in the ledger without a separate hand-in. Chemist Fuely's parent quests already send the player to gather raw slime, exchange each sample at the Undercity equipment, open the tested sample, and deliver five good results. The red bowl handles Felwood samples and the green bowl handles Un'Goro samples. An unopened tested sample can contain junk. [Testing for Corruption](https://www.wowhead.com/forever/quest=4661/testing-for-corruption-felwood) · [Testing for Impurities](https://www.wowhead.com/forever/quest=4561/testing-for-impurities-ungoro-crater) · [Players' bowl descriptions](https://www.wowhead.com/forever/quest=4293/a-sample-of-slime#comments)
 
-The per-quest run exercised 60,977 scenarios and replayed 85,453 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
+The per-quest run exercised 60,976 scenarios and replayed 85,491 emitted steps across 4,784 quest IDs and 6,295 eligible quest/faction pairs. It found zero violations of the checked rules. Each ID appears once in the breakdown below, using its earliest successful scenario on either eligible faction.
 
 | First scenario that produced a hand-in | Quest IDs |
 | --- | ---: |
-| Starting at pickup with the required character eligibility | 3,800 |
+| Starting at pickup with the required character eligibility | 3,802 |
 | Starting with the needed materials | 565 |
 | Starting with the quest already active | 20 |
 | Planning alongside a parent quest or dungeon | 3 |
 | Starting with an explicit client-ready hand-in | 180 |
-| No hand-in in the tested scenarios | 216 |
+| No hand-in in the tested scenarios | 214 |
 
-The 216 IDs without a hand-in include event-dependent contacts, level-60 quests outside the selected goals, missing collectors, encounter helpers and restricted quests. The coverage table records the conditions for each faction.
+Of the 214 IDs without a separate hand-in in the replay, 149 depend on a live event or encounter, 41 fell outside the selected level-60 goals, nine are optional exchanges or dungeon interactions, and four are performed within another quest. Five are marked unused, disabled or placeholders. For six, the available sources still leave an offer, contact or waypoint unverified. The [coverage table](quest-route-coverage.csv) records the scenarios exercised for each faction.
 
 Four timed escorts now reach a hand-in from pickup in the replay. The guide walks with Mist, Shay, Ringo or Kerlonian until the escort objective is complete. Five paid libram enchantments in the Burning Steppes no longer appear in a leveling-only replay, even with the materials in the bags. Each costs 30 gold and awards zero XP. [Libram exchanges](direct-item-exchanges.md)
 
-The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 43,748 steps covering 1,474 distinct quests. It found zero violations of the checked rules.
+The mixed-route sweep generated 340 guides across all 56 playable race/class combinations and replayed 43,748 steps covering 1,475 distinct quests. It found zero violations of the checked rules.
+
+## Review of the remaining 215 quest IDs
+
+The [quest-by-quest review](quest-hand-in-review.csv) covers every ID left after the candle-crate fix. Each row links to its Wowhead Forever page and records what the quest text and available player comments establish, what the planner did, and which facts remain uncertain. The review changed the shipped data for 137 of the 215 quests. The focused replay exercised 2,609 scenarios across 284 eligible quest/faction pairs. Captured Forever quest definitions were available for 141 of the 215. These can confirm a cost or base reward. The NPC present in a player's current instance and the realm's event phase still need live confirmation. [Captured quest definitions and turn-ins](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf)
+
+- A level-10 dwarf priest picking up *Desperate Prayer* in Darnassus now travels to High Priestess Laurena in Stormwind's Cathedral of Light. The old route looked for a different priest. [Desperate Prayer](https://www.wowhead.com/forever/quest=5640/desperate-prayer#comments)
+- Twenty-four of the 32 Alliance and Horde signet exchanges had a wrong officer. For example, Officer Porterhouse can offer the Stormwind ten-signet quest, and Officer Maloof takes the signets. Signet exchanges require the officer to be present. Material donations also require an open realm quota. Historical databases give conflicting upper levels for eight supply-box exchanges. The planner retains the documented minimum levels while the Forever upper limits remain unverified. [Stormwind signets](https://www.wowhead.com/forever/quest=8837/ten-commendation-signets)
+- The Scourge investigation directions now keep players in the capital that offered their quest. Summoning your own Shadow of Doom costs eight Necrotic Runes, and the crystal left by a Pallid Horror is temporary. In Ashenvale, the two token deliveries identify the battlefield commanders and the between-battle inns recorded for each faction. The realm's current event state still determines where to go. [Shadows of Doom](https://www.wowhead.com/forever/quest=9085/shadows-of-doom#comments) · [Ashenvale event hotfix](https://news.blizzard.com/en-us/article/24030413/hotfixes-january-8-2024)
+- Warlocks entering Shadow Hold get a reachable tunnel waypoint and directions to Ulathek or Ur'dan. The route budgets six gold for three Shadowy Potions if needed and 150 gold base price for the stardust. It tracks the disguise for 20 minutes during a generated trip. The addon advances the drinking step on a successful cast or when it sees a sufficiently fresh disguise at the stop. An imported profile does not supply the remaining duration of a disguise already in effect. [Xorothian Stardust](https://www.wowhead.com/forever/quest=7625/xorothian-stardust#comments)
+- For *Examine the Vessel*, show Highlord Demitrian either Binding of the Windseeker to receive the vessel. For *Welcome!*, the guide can name Dalia Windbreeze and Thendal Grove. Her exact delivery point remains unverified. [Examine the Vessel](https://www.wowhead.com/forever/quest=7785/examine-the-vessel) · [Welcome!](https://www.wowhead.com/forever/quest=92454/welcome)
+
+The review also corrected XP and reputation values used to compare routes. In particular, 102 Ahn'Qiraj exchanges had positive XP estimates where the reviewed rewards give zero. For *Aurius' Reckoning*, five Forever build captures specify a reward tier and multiplier that yield **21,900 base XP**. The capture contains no player payout for that quest, so the figure remains a server-data estimate. [Forever reward calculation](https://efficient.games/wowf/quests/id5125)
 
 ## Zero-XP quests that help with another task
 

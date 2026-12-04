@@ -59,3 +59,48 @@ for _, ids in ipairs({{4293,15103,12234}, {4294,15102,12236}}) do
   assert(not state.done.out and not state.done.gather, "never skip shared work from another quest")
 end
 print("Tested slime samples keep the fallback farm unless the real result is in the bags")
+
+local steps = {
+  {id="heart", kind="collect", quest=7624, questName="Ulathek"},
+  {id="drink", kind="use", quest=7624, questName="Ulathek", item=18802},
+  {id="later", kind="use", quest=7625, questName="Stardust", item=18802},
+}
+local state = {current="heart", done={}}
+function QuestRelay:GetGuide() return {id="shadow-hold", steps=steps} end
+function QuestRelay:State() return state end
+function QuestRelay:QuestLogEntry() return {}, 1 end
+function QuestRelay:QuestReadyForTurnIn() return true end
+function QuestRelay:Print() end
+QuestRelay:CheckCurrentObjectives()
+assert(state.current == "drink" and not state.done.drink, "a ready heart cannot complete the disguise")
+QuestRelay:CheckCurrentObjectives()
+assert(not state.done.drink, "quest readiness also cannot complete a current disguise")
+function QuestRelay:QuestLogEntry() return nil end
+assert(events.UNIT_SPELLCAST_SUCCEEDED, "listen for the actual use before quest pickup")
+local function cast(unit, spell)
+  events.UNIT_SPELLCAST_SUCCEEDED:RunScript("OnEvent", "UNIT_SPELLCAST_SUCCEEDED", unit, "Cast-1", spell)
+end
+cast("party1", 23179)
+cast("player", 1)
+assert(not state.done.drink)
+cast("player", 23179)
+assert(state.done.drink and not state.done.later, "only the current drink is complete after using the potion")
+state.current, state.done = "drink", {heart=true}
+QuestRelay:CompleteQuestSteps(7624)
+assert(state.done.drink and not state.done.later, "a real hand-in retires only that quest's disguise")
+local remaining, nearby = 1200, false
+function GetTime() return 100 end
+C_UnitAuras = {GetPlayerAuraBySpellID=function(id)
+  assert(id == 23179)
+  return { expirationTime=GetTime() + remaining }
+end}
+function QuestRelay:IsNear() return nearby end
+QuestRelay:CheckCurrentObjectives()
+assert(not state.done.later, "a buff observed away from the next visit cannot complete it")
+remaining, nearby = 20, true
+QuestRelay:CheckCurrentObjectives()
+assert(not state.done.later, "a nearly expired disguise still requires renewal")
+remaining = 1200
+QuestRelay:CheckCurrentObjectives()
+assert(state.done.later, "a fresh disguise at the scheduled stop is valid after reload")
+print("Shadow Hold progress requires the player's disguise or an actual hand-in")

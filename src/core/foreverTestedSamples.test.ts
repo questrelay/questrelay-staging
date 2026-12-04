@@ -4,7 +4,7 @@ import { loadDataset } from "./data";
 import { applyProfile, createProgress, defaultPreferences, emptyCharacter } from "./guide";
 import { decodeGuide, encodeGuide } from "./addon";
 import { planRoute } from "./planner";
-import type { Dataset } from "./types";
+import type { Dataset, Guide, GuideStep } from "./types";
 
 let world: Dataset;
 
@@ -47,3 +47,21 @@ it.each([[4293, 4661, 15103, 12234, "red"], [4294, 4561, 15102, 12236, "green"]]
     expect(remote.completed).toContain(farm!.id);
     expect(remote.currentStepId).toBe(returnTrip!.id);
   });
+
+it("keeps a Shadow Hold disguise pending when only quest-log credit is known", () => {
+  const character = { ...emptyCharacter(1, 9, 60), zone: 361 };
+  const steps: GuideStep[] = [7623, 7624, 7625].map((questId, index) => ({
+    id: String(questId), kind: "use", title: "Drink a Shadowy Potion", sourceItem: 18802,
+    zone: 361, zoneName: "Felwood", questId, questName: world.questById.get(questId)!.name,
+    ...(index === 0 ? { objectiveRefs: [{ questId, index: 1 }] } : {}),
+  }));
+  const guide = { id: "shadow-hold", character, steps } as Guide;
+  const progress = createProgress(guide);
+  const readyLog = steps.map(s => ({ questId: s.questId!, title: s.questName!, readyForTurnIn: true }));
+  const ready = { ...character, questLog: readyLog, bagItems: { 18802: 2, 18719: 1, 18687: 1 } };
+  expect(applyProfile(world, guide, progress, ready).completed).toEqual([]);
+  expect(applyProfile(world, guide, { ...progress, completed: ["7623"] }, ready).completed).toEqual(["7623"]);
+  const handedIn = applyProfile(world, guide, progress, { ...ready, questsDone: [7623] });
+  expect(handedIn.completed).toEqual(["7623"]);
+  expect(handedIn.currentStepId).toBe("7624");
+});

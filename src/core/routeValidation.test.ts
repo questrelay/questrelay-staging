@@ -60,7 +60,7 @@ it("replays real client offer gates and preserves a quest already taken while th
   expect(replay([step(808, "accept")], { questLog: [{ questId: 805, title: "Report to Sen'jin Village" }] })).toMatch(/active quest/i);
   expect(replay([step(3802, "accept")])).toMatch(/live offer/i);
   expect(replay([step(3802, "turnin")], { questLog: [{ questId: 3802, title: "Dark Iron Legacy" }] })).toBeUndefined();
-  expect(replay([step(5640, "turnin")], { questLog: [{ questId: 5640, title: "Desperate Prayer", readyForTurnIn: true }] })).toMatch(/hand-in contact/i);
+  expect(replay([step(5122, "turnin")], { questLog: [{ questId: 5122, title: "The Medallion of Faith", readyForTurnIn: true }] })).toMatch(/hand-in contact/i);
   const engineer = { professions: [{ id: 202, name: "Engineering", skill: 300, max: 300 }], questsDone: [3639] };
   expect(replay([step(3644, "accept")], engineer)).toMatch(/spell/i);
   expect(replay([step(3644, "accept")], { ...engineer, knownSpells: [20222] })).toBeUndefined();

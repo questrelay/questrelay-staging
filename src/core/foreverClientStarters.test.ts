@@ -33,7 +33,12 @@ it.each([1, 2])("retains every confirmed client item start after race %i contact
     expect(mission.routeRestriction).toContain("unavailable");
     expect(mission.start).toMatchObject({ type: "item", id: mission.sourceItem, locations: [] });
   }
-  expect(catalog.questById.get(92454)).toMatchObject({ sourceItem: 251900, requiredParcel: 251900, end: null });
+  const voucher = catalog.questById.get(92454)!;
+  expect(voucher).toMatchObject({ sourceItem: 251900, requiredParcel: 251900, end: null, xp: 0 });
+  expect(voucher.rewardItems).toHaveLength(3);
+  expect(voucher.rewardItems.map(r => [catalog.items[r.id]?.name, r.count, r.choice])).toEqual([
+    ["Diablo Stone", 1, true], ["Panda Collar", 1, true], ["Zergling Leash", 1, true],
+  ]);
 });
 
 async function run(id: number, profile: CharacterProfile) {

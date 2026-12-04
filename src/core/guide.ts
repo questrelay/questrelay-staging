@@ -322,7 +322,7 @@ export function progressFraction(guide: Guide, progress: GuideProgress): number 
   return done / guide.steps.length;
 }
 
-function currentStepIndex(guide: Guide, progress: GuideProgress, completed?: Set<string>): number {
+export function currentStepIndex(guide: Guide, progress: GuideProgress, completed?: Set<string>): number {
   const selected = guide.steps.findIndex(s => s.id === progress.currentStepId);
   if (selected >= 0) return selected;
   const done = completed ?? new Set(progress.completed);
@@ -363,12 +363,20 @@ const OBJECTIVE_KINDS = new Set<StepKind>(["kill", "collect", "use", "talk", "ex
 /** A completed summon can be repeated while its parent quest still needs the encounter. */
 export function summonQuestParents(quests: readonly Quest[]): Map<number, number> {
   const parents = new Map<number, number>();
+  const suppliers = new Map<number, number>();
   for (const quest of quests) {
     const repeat = quest.turnInHelpers?.at(-1);
     if (repeat) parents.set(repeat, quest.id);
     for (const objective of quest.objectives) {
-      if (objective.summonQuest) parents.set(objective.summonQuest, quest.id);
+      if (objective.summonQuest) {
+        parents.set(objective.summonQuest, quest.id);
+        if (objective.supplierQuest) suppliers.set(objective.supplierQuest, quest.id);
+      }
     }
+  }
+  for (const quest of quests) {
+    if (quest.repeatableExchange && quest.activeParent && suppliers.get(quest.id) === quest.activeParent)
+      parents.set(quest.id, quest.activeParent);
   }
   return parents;
 }
@@ -485,6 +493,11 @@ export function applyProfile(
   };
   for (const [index, step] of guide.steps.entries()) {
     if (!step.questId) continue;
+    if (step.kind === "use" && step.sourceItem === 18802 && dataset.questById.get(step.questId)?.jaedenarDisguise) {
+      // A ready quest or spare potion says nothing about the disguise needed to reach the contact.
+      if (doneIds.has(step.questId)) completed.add(step.id);
+      continue;
+    }
     if (step.kind === "use" && step.sourceItem && (logById.has(step.questId) || doneIds.has(step.questId))) {
       const sample = dataset.questById.get(step.questId)?.objectives.find(o => o.exchangeInput?.resultBox === step.sourceItem);
       if (sample?.target && (doneIds.has(step.questId) || (profile.bagItems?.[sample.target] ?? 0) >= sample.amount)) {
@@ -619,17 +632,22 @@ export function formatNumber(value: number): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
-export function formatMoney(copper: number): string {
+export function moneyDenominations(copper: number) {
   const total = Math.round(copper || 0);
   const absolute = Math.abs(total);
   const gold = Math.floor(absolute / 10_000);
   const silver = Math.floor((absolute % 10_000) / 100);
   const rest = absolute % 100;
-  const parts: string[] = [];
-  if (gold > 0) parts.push(`${gold.toLocaleString()}g`);
-  if (silver > 0) parts.push(`${silver}s`);
-  if (rest > 0 || parts.length === 0) parts.push(`${rest}c`);
-  return `${total < 0 ? "-" : ""}${parts.join(" ")}`;
+  const parts: { unit: "gold" | "silver" | "copper"; amount: number }[] = [];
+  if (gold > 0) parts.push({ unit: "gold", amount: gold });
+  if (silver > 0) parts.push({ unit: "silver", amount: silver });
+  if (rest > 0 || parts.length === 0) parts.push({ unit: "copper", amount: rest });
+  if (total < 0) parts[0].amount *= -1;
+  return parts;
+}
+
+export function formatMoney(copper: number): string {
+  return moneyDenominations(copper).map(({ amount, unit }) => `${amount.toLocaleString()}${unit[0]}`).join(" ");
 }
 
 export function formatDurationLong(minutes: number): string {

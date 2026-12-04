@@ -255,10 +255,48 @@ QuestRelay:MarkDone("s1")
 assert(message == "Step done: Level 60 reputation: Orgrimmar to Exalted", "legacy milestone uses a supported separator")
 assert(QuestRelay:IsDone("s1") and QuestRelay:GetGuide().steps[1].title == legacyTitle)
 
-QuestRelay.ProfileJSON = function() return "{}" end
-QuestRelay.ShowTextWindow = function(_, _, _, hint) message = hint end
-QuestRelay:ShowProfileWindow()
-assert(message:find("Character profile", 1, true) and not message:find("→", 1, true), "profile export directions use in-game characters")
+do
+  local captured, refresh
+  local ids = {}
+  for i = 1, 400 do ids[i] = tostring(i) end
+  local snapshot = '{"name":"Élan","zoneName":"Vallée de Strangleronce","questsDone":[' .. table.concat(ids, ",") .. ']}'
+  function QuestRelay:ProfileJSON() return snapshot end
+  function QuestRelay:ShowTextWindow(_, text, hint, onRefresh)
+    captured, message, refresh = text, hint, onRefresh
+  end
+  local function checkCopy(text)
+    assert(text:sub(1, 6) == "QRPZ1:", "profile copies must have their own compressed prefix")
+    assert(text:find("\n") and #text < #snapshot, "a quest history should compress into shorter wrapped text")
+    for line in text:gmatch("[^\n]+") do assert(#line <= 200) end
+    local bytes = LibDeflate:DecodeForPrint((text:sub(7):gsub("%s+", "")))
+    assert(LibDeflate:DecompressDeflate(bytes) == snapshot, "the complete profile must round-trip")
+  end
+  SlashCmdList.QUESTRELAY("profile")
+  assert(message:find("Character profile", 1, true) and not message:find("→", 1, true), "profile export directions use in-game characters")
+  checkCopy(captured)
+  snapshot = snapshot:gsub("Élan", "Brève")
+  captured = refresh()
+  checkCopy(captured)
+
+  dofile("addon/QuestRelay_Guide/Profile.lua")
+  function QuestRelay:ProfileJSON() return snapshot end
+  function QuestRelay:PlayerReady() return true end
+  function QuestRelay:SkillDebug() return {} end
+  local lines = {}
+  DEFAULT_CHAT_FRAME = { AddMessage = function(_, text)
+    local line = assert(text:match("^|cff9dc2ff([^\n]+)|r$"))
+    lines[#lines + 1] = line
+  end }
+  SlashCmdList.QUESTRELAY("profile chat")
+  assert(table.concat(lines, "\n") == captured, "chat must print the same wrapped copy string")
+  assert(QuestRelayProfileJSON == snapshot and QuestRelayProfile.json == snapshot, "desktop sync reads the JSON snapshot")
+
+  local library = LibDeflate
+  LibDeflate, captured = nil, nil
+  QuestRelay:ShowProfileWindow()
+  assert(not captured and message:find("compress", 1, true), "a missing compressor should explain the failure")
+  LibDeflate = library
+end
 do
   local function written(id, first, second)
     return { id = id, name = "Desktop route", steps = {

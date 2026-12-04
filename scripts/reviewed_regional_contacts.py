@@ -30,9 +30,30 @@ TRAINERS = {
     9063: (3033, 4217, 5505, 12042),
 }
 
+# The Forever Wowhead pages for #8811–8826 name the collection-camp officer
+# as both giver and recipient. #8830–8845 name the officers in the cities.
+# Several imported relations instead send the signets to another city's officer.
+COMMENDATION_OFFICERS = {
+    8811: 15731, 8812: 15733, 8813: 15734, 8814: 15735,
+    8815: 15736, 8816: 15737, 8817: 15738, 8818: 15739,
+    8819: 15731, 8820: 15733, 8821: 15734, 8822: 15735,
+    8823: 15736, 8824: 15737, 8825: 15739, 8826: 15738,
+    8830: 15762, 8831: 15762, 8832: 15768, 8833: 15768,
+    8834: 15764, 8835: 15764, 8836: 15766, 8837: 15766,
+    8838: 15763, 8839: 15763, 8840: 15765, 8841: 15765,
+    8842: 15767, 8843: 15767, 8844: 15761, 8845: 15761,
+}
+
 
 def apply(quest, start_entries, end_entries, choose_entity):
     qid = quest["id"]
+    if qid in COMMENDATION_OFFICERS:
+        contact = choose_entity([("npc", COMMENDATION_OFFICERS[qid])], None)
+        quest.update(start=contact, end=contact.copy(), zone=contact["zone"])
+        if qid == 8837:
+            # Officer Porterhouse can also *offer* the ten-signets Stormwind
+            # exchange, but only Officer Maloof receives it. The quest page lists both.
+            quest["alternateOfferNpcs"] = [15766, 15763]
     # The same spirit responds at all three shrines. The quest requires the
     # particular stone specified by the local shaman who gives out its sapta.
     if qid in (94374, 94375):

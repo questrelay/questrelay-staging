@@ -124,6 +124,8 @@ export interface EntityRef {
   afterDungeonEncounter?: string;
   /** A documented interaction supplies the quest-starting item. */
   itemAction?: string;
+  /** Show one of these carried items when asking the giver for the starter. */
+  requiresAnyItem?: number[];
   /** The item is inside a locked chest. Its key holder is a separate encounter. */
   chestKey?: { item: number; pickRank: number; holder: number; locations: Location[] };
 }
@@ -172,6 +174,8 @@ export interface QuestObjective {
   requiredSkillValue?: number;
   /** Reusable quest item needed for this action. */
   requiredTool?: number;
+  /** This objective's vendor serves the character under the quest's disguise. */
+  disguisedVendor?: number;
   /** One of these items permits personal loot. Alternatives from trade can still pay the hand-in. */
   farmTool?: { items: number[]; equip?: boolean; providers?: [npc: number, ...qualifyingQuestIds: number[]][] };
   /** Verified place to collect a missing reusable tool before its first use. */
@@ -190,7 +194,7 @@ export interface QuestObjective {
   eventCombatLevel?: number;
   /** Players report group-level difficulty for the scripted encounter. */
   groupRecommended?: boolean;
-  /** Quest with a guaranteed reward of this item. */
+  /** Quest that awards the required tool, exchange input, or objective item. */
   supplierQuest?: number;
   /** Repeatable offering that summons the target for this objective. */
   summonQuest?: number;
@@ -384,6 +388,7 @@ export interface Quest {
   rewardSpell: number | null;
   rewardMoney: number;
   rewardItems: { id: number; count: number; choice: boolean }[];
+  rewardCurrencies?: { id: number; name: string; count: number }[];
   /** A verified single item placed in the bags when the giver offers this quest. */
   itemOnAccept?: number;
   /** A supplied courier item that the recipient takes on turn-in. */
@@ -407,8 +412,10 @@ export interface Quest {
   replacesStarterFor?: number;
   /** A specific Craftsman's Writ required with the merchandise at turn-in. */
   requiredWrit?: number;
-  /** A reusable disguise needed to talk to the giver and recipient. */
+  /** Carried or worn item needed to talk to the giver and recipient. */
   requiredContactItem?: number;
+  /** Lord Banehollow's chain requires the timed Shadowy Potion in Shadow Hold. */
+  jaedenarDisguise?: boolean;
   objectivesText: string | null;
   reputationRewards: ReputationReward[];
   minRepGate?: ReputationGate;

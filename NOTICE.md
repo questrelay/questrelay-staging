@@ -27,6 +27,12 @@ The data is transformed by `scripts/extract-data.py` into compact JSON. The
 transformation is part of this repository; the source project and its authors
 are credited here.
 
+The planner’s close-up outdoor terrain comes from Blizzard’s Forever minimap
+textures in Factoruide’s `data/maps/forever/minimap.pack`. To rebuild these
+images at the native tile resolution, run
+`python scripts/map-terrain-images.py PATH_TO_MINIMAP_PACK`.
+[Factoruide’s Forever map assets](https://github.com/brouznouf/factoruide/tree/main/data/maps/forever)
+
 The in-game addon's dungeon checklist and outdoor rejoin grid are generated
 from the same data by `scripts/dungeon-checklist.mjs` and `scripts/rejoin-terrain.mjs`.
 The dungeon floor and zone preview textures in the addon are converted from the corresponding
@@ -199,3 +205,39 @@ Entertainment artwork from the WoW Forever 1.60.1.71139 character creation
 screen. Quest Relay bundles 64-pixel crops of `CharacterCreateIcons.blp`
 (file ID 1662186) and `CharacterCreateIconsC60.blp` (file ID 8200220).
 The client assigns the same Skyborne portrait to both factions.
+
+The gold, silver and copper coins in `public/money-icons/` are Blizzard
+Entertainment's original 16-pixel MoneyFrame textures from WoW Forever.
+[Forever MoneyFrame textures](https://github.com/Gethe/wow-ui-textures/tree/04522546e468ac33a7685d5ee5a5f47a9404da76/MONEYFRAME)
+
+The Darkmoon Prize Ticket icon comes from Blizzard's 64-pixel texture
+134481, identified by currency 515 in the Forever 1.60.1.71139 CurrencyTypes
+table. The recorded Forever voucher quest pays five of these tickets.
+[Currency record](https://www.wowhead.com/forever/currency=515/darkmoon-prize-ticket) · [Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf/1.60.1.71139/quests.enUS.json)
+
+The quest hand-in item icons in `src/data/reward-items.webp` are Blizzard
+Entertainment artwork from WoW Forever 1.60.1.71139. Each item uses the icon
+file ID from the client’s hotfixed Item table. For 81 rewards with a blank
+icon field, the Forever tooltip supplies the icon filename and the client’s
+ManifestInterfaceData table identifies the texture. [Reviewed tooltip icon names](scripts/forever-reward-icon-names.csv) · [Example Forever tooltip](https://nether.wowhead.com/forever/tooltip/item/263329)
+
+To regenerate the hand-in icons, export `Item` and `ManifestInterfaceData` with
+their corresponding hotfix CSVs using the [client extraction instructions](docs/ground-mount-travel.md).
+Then run `python scripts/reward-item-icons.py --tables PATH --game WOW_ROOT --casclib LIBRARY`
+with Pillow installed. The script packs the reward textures from that game
+installation and writes the matching item index. [Icon packing script](scripts/reward-item-icons.py)
+
+The reward stat cards include Blizzard's item data and English in-game effect
+descriptions as displayed by Wowhead for WoW Forever. Quest Relay bundles the
+item's own tooltip rows, including equipment stats, restrictions, and effects.
+The item cards work offline. Regenerate them from the current quest catalog with
+`python scripts/reward-item-tooltips.py`. The generator caches individual item
+responses locally for repeat builds.
+[Forever item data for Silent Hunter](https://nether.wowhead.com/forever/tooltip/item/9520) · [Stat card generator](scripts/reward-item-tooltips.py)
+
+Three epics named in Forever quests lack a published Forever item tooltip.
+Forever build 71139 includes their item IDs and icons but no corresponding
+ItemSparse rows after applying the available hotfixes.
+Their cards identify the Classic Era reference, whose armor, base attributes
+and vendor prices agree with the Factoruide catalog. The Forever server's
+exact item stats remain unverified. [Cap of the Scarlet Savant](https://nether.wowhead.com/classic/tooltip/item/12752) · [Leggings of Arcana](https://nether.wowhead.com/classic/tooltip/item/12756) · [Breastplate of Bloodthirst](https://nether.wowhead.com/classic/tooltip/item/12757)

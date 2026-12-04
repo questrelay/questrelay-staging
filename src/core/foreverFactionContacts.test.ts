@@ -63,11 +63,16 @@ it("requires the Syndicate Uniform to speak to Lomar on a Horde rogue, including
   expect(resolve(92867, 1, 1).start?.instruction ?? "").not.toMatch(/Syndicate Uniform/);
 });
 
-it("requires the actual battle for Ashenvale and preserves the quest-starting tokens", () => {
-  for (const [id, race, token] of [[79090, 1, 211814], [79098, 2, 211813]]) {
+it("names the battlefield and inn for each Ashenvale commander and preserves the quest-starting tokens", () => {
+  for (const [id, race, token, faction, reward, directions] of [
+    [79090, 1, 211814, 890, 211815, /Felore Moonray.*Moonwell.*Astranaar/],
+    [79098, 2, 211813, 889, 211816, /Kazragore.*Bonfire.*Splintertree Post/],
+  ] as const) {
     const quest = resolve(id, race, 1);
     expect(quest).toMatchObject({ sourceItem: token, start: { type: "item", id: token, locations: [] },
-      liveTurnIn: expect.stringMatching(/Battle for Ashenvale/) });
+      liveTurnIn: expect.stringMatching(directions), xp: 0,
+      reputationRewards: [{ faction, amount: 1000 }], rewardItems: [{ id: reward, count: 1, choice: false }] });
+    expect(world.items[reward]?.name).toMatch(/Silverwing Battle Hymn|Warsong Battle Drum/);
     expect(quest.itemOnAccept).toBeUndefined();
   }
 });

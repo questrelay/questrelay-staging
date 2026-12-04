@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { currentStep, stepQuestIds, stepTravelDetail } from "../core/guide";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { currentStepIndex, stepQuestIds, stepTravelDetail } from "../core/guide";
 import { catalogQuestMatches } from "../core/questLookup";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, StepKind } from "../core/types";
 import { FarmStanding } from "./FarmStanding";
@@ -58,6 +58,7 @@ export function GuideStepList({
   dataset,
   progress,
   profile,
+  previewStepId,
   onToggle,
   onSelect,
   compact = false,
@@ -66,6 +67,7 @@ export function GuideStepList({
   dataset: Dataset;
   progress: GuideProgress;
   profile: CharacterProfile | null;
+  previewStepId?: string;
   onToggle: (stepId: string, done: boolean) => void;
   onSelect?: (step: GuideStep) => void;
   compact?: boolean;
@@ -73,25 +75,28 @@ export function GuideStepList({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const done = useMemo(() => new Set(progress.completed), [progress.completed]);
-  const current = currentStep(guide, progress);
-  const currentEntry = useRef<HTMLDivElement>(null);
+  const currentIndex = currentStepIndex(guide, progress, done);
+  const current = guide.steps[currentIndex];
+  const listRef = useRef<HTMLDivElement>(null);
+  const previewEntry = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const entry = currentEntry.current;
+    const entry = previewEntry.current;
+    if (!entry) return;
     revealStep(entry);
     // Rendering the newly visible rows replaces their estimated offscreen heights.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => revealStep(entry));
     });
     return () => cancelAnimationFrame(frame);
-  }, [guide.id, guide.createdAt]);
+  }, [previewStepId, filter, query]);
 
-  const entries = useMemo(() => guide.steps.map(step => {
+  const entries = useMemo(() => guide.steps.map((step, index) => {
     const ids = stepQuestIds(step);
     const terms = [step.title, stepTravelDetail(step), step.zoneName, step.npcName, step.questName];
     for (const ref of step.objectiveRefs ?? []) terms.push(ref.name);
     for (const reward of step.questRewards ?? []) terms.push(reward.name);
     for (const id of ids) terms.push(dataset.questById.get(id)?.name);
-    return { step, ids, text: terms.join(" ").toLowerCase() };
+    return { step, number: index + 1, ids, text: terms.join(" ").toLowerCase() };
   }), [guide.steps, dataset]);
 
   const steps = useMemo(() => {
@@ -102,7 +107,7 @@ export function GuideStepList({
       if (filter === "travel" && step.kind !== "travel" && step.kind !== "fly" && step.kind !== "transport" && step.kind !== "hearth") return false;
       if (filter === "extras" && !["dungeon", "profession", "train", "reputation", "note"].includes(step.kind)) return false;
       return questId !== undefined ? ids.has(questId) : !q || text.includes(q);
-    }).map(entry => entry.step);
+    });
   }, [entries, filter, query]);
 
   const catalog = useMemo(() => !steps.length && (filter === "all" || filter === "quests")
@@ -131,40 +136,45 @@ export function GuideStepList({
           className="current-step-banner"
           onClick={() => {
             onSelect?.(current);
-            currentEntry.current?.querySelector<HTMLButtonElement>(".step-title-button")?.focus({ preventScroll: true });
-            revealStep(currentEntry.current);
+            const button = listRef.current?.querySelector<HTMLButtonElement>('[aria-current="step"]');
+            button?.focus({ preventScroll: true });
+            revealStep(button?.closest<HTMLDivElement>(".step-entry") ?? null);
           }}
           type="button"
         >
           <span className="current-pulse" />
           <span>
-            <small>Current step</small>
+            <small>Current step {currentIndex + 1}</small>
             <strong>{current.title}</strong>
             <FarmStanding target={current.reputationTarget} profile={profile} opening={guide.character} />
           </span>
           <span className="current-zone">{current.zoneName}</span>
         </button>
       )}
-      <div className="step-scroll" role="region" aria-label="Route steps" tabIndex={0}>
-        {steps.map((step) => {
+      <div className="step-scroll" ref={listRef} role="region" aria-label="Route steps" tabIndex={0}
+        style={{ "--step-number-width": `${String(guide.steps.length).length}ch` } as CSSProperties}>
+        {steps.map(({ step, number }) => {
           const meta = KIND_META[step.kind] ?? KIND_META.note;
           const isDone = done.has(step.id);
           const isCurrent = step.id === current?.id;
+          const isPreview = step.id === previewStepId;
           const showZone = step.zone !== lastZone && step.zoneName;
           lastZone = step.zone;
           return (
-            <div key={step.id} ref={isCurrent ? currentEntry : undefined} className="step-entry">
+            <div key={step.id} ref={isPreview ? previewEntry : undefined} className="step-entry">
               {showZone && (
                 <div className="zone-divider">
                   <span>{step.zoneName}</span>
                   {step.level != null && <small>level {step.level}</small>}
                 </div>
               )}
-              <div className={`step-row${isDone ? " done" : ""}${isCurrent ? " current" : ""}${step.optional ? " optional" : ""}`} onClick={() => onSelect?.(step)}>
+              <div className={`step-row${isDone ? " done" : ""}${isCurrent ? " current" : ""}${isPreview ? " previewed" : ""}${step.optional ? " optional" : ""}`} onClick={() => onSelect?.(step)}>
+                <span className="step-number" aria-hidden="true">{number}</span>
                 <button
                   type="button"
                   className={`step-check${isDone ? " checked" : ""}`}
                   aria-label={isDone ? `Mark ${step.title} not done` : `Mark ${step.title} done`}
+                  aria-description={`Step ${number}`}
                   aria-pressed={isDone}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -176,7 +186,7 @@ export function GuideStepList({
                 <span className={`step-kind ${meta.tone}`} title={meta.label}>{meta.icon}</span>
                 <div className="step-body">
                   <div className="step-title-row">
-                    <strong>{onSelect ? <button type="button" className="step-title-button" aria-current={isCurrent ? "step" : undefined}
+                    <strong>{onSelect ? <button type="button" className="step-title-button" aria-current={isCurrent ? "step" : undefined} aria-pressed={isPreview} aria-description={`Step ${number}`}
                       onClick={(event) => { event.stopPropagation(); onSelect(step); }}>{step.title}</button> : step.title}</strong>
                     {step.optional && <Badge tone="neutral">optional</Badge>}
                   </div>

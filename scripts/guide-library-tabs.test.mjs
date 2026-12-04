@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { firefox } from "playwright";
 import { preview } from "vite";
+import { addonProfileExport } from "../tests/addonProfileExport.mjs";
 
 let server, browser;
 before(async () => {
@@ -544,8 +545,8 @@ async function importGameProfile(page, character) {
   const url = server.resolvedUrls.local[0] + "#/addon";
   if (page.url() !== url) await page.goto(url);
   await page.getByRole("tab", { name: "Character profile" }).click();
-  const field = page.getByPlaceholder("QRPROFILE:{...}");
-  const exportText = "QRPROFILE:" + JSON.stringify(character);
+  const field = page.getByLabel(/copy the profile string/i);
+  const exportText = addonProfileExport(character);
   await field.click();
   await field.fill(exportText);
   assert.equal(await field.inputValue(), exportText);
@@ -727,7 +728,7 @@ test("the guide wizard uses the retained imported snapshot and still permits man
   await page.getByText(/Horde · level 48 to/).waitFor();
   await page.getByRole("button", { name: "Paste profile" }).click();
   const older = { ...latest, level: 47, xp: 55000, questLog: [], updatedAt: undefined };
-  await page.getByPlaceholder("QRPROFILE:{...}").fill("QRPROFILE:" + JSON.stringify(older));
+  await page.getByLabel(/copy the profile string/i).fill(addonProfileExport(older));
   await page.getByRole("button", { name: "Import profile" }).click();
   await page.getByText(/Horde · level 49 to/).waitFor();
   await page.getByText(/1 in log/).waitFor();

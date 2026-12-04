@@ -262,7 +262,7 @@ Regenerate your guide to use the latest flight observations and bag contents.
 | `/qr use <name>` | Follow a guide |
 | `/qr import` | Paste a guide string |
 | `/qr export` | Open a window with the active guide string, selected for copy |
-| `/qr profile` | Open a window with your profile JSON, selected for copy |
+| `/qr profile` | Copy your compressed character profile for the planner. The string starts with `QRPZ1:`. |
 | `/qr export chat` / `/qr profile chat` | Print the same text to chat instead |
 
 The export windows open with the text already selected. Click **Select all** if

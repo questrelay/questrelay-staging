@@ -6,29 +6,44 @@ import { preview } from "vite";
 
 let server, browser, guide;
 
-test("route replay separates base fares and purchases from quest income", async t => {
+test("quest rewards open on demand, pause playback and return focus to the selected step's button", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
   const steps = [
-    { ...guide.steps[0], kind: "fly", title: "Fly to Grom'gol", fareCopper: 630 },
-    { ...guide.steps[1], title: "Buy Thunder Ale", vendorCopper: 50 },
-    { ...guide.steps[2], kind: "collect", title: "Buy Frost Oil at the auction house" },
-    { ...guide.steps[3], kind: "fly", title: "Flight from an older guide" },
+    { ...guide.steps[0], kind: "turnin", questId: 617, title: "Deliver the reeds" },
+    guide.steps[1],
   ];
   await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), { ...guide, steps });
   await page.goto(server.resolvedUrls.local[0] + "#/guide/" + guide.id);
-  await page.getByRole("tab", { name: "Replay" }).click();
-  const expenses = page.locator(".replay-expenses");
-  const toggle = expenses.locator("summary");
-  await toggle.waitFor();
-  assert.match(await toggle.innerText(), /6s 80c/);
-  await toggle.focus();
-  await page.keyboard.press("Enter");
-  await expenses.getByText("Flight base fares").waitFor();
-  assert.deepEqual(await expenses.locator("dd").allTextContents(), ["6s 30c","50c","1","1"]);
-  await page.getByText(/6s 30c in known costs so far/).waitFor();
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const trigger = page.getByRole("button", { name: "Quest rewards", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Quest hand-in rewards" });
+  const saved = () => page.evaluate(() => localStorage.getItem("questrelay.v1.progress"));
+  const before = await saved();
+  assert.equal(await trigger.count(), 1, "a quest step should offer its rewards on demand");
+  assert.equal(await page.getByRole("region", { name: "Selected quest rewards" }).count(), 0);
+  assert.equal(await page.getByText("Replay details", { exact: true }).count(), 0);
+  await page.getByRole("combobox", { name: "Speed" }).selectOption("0.5");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await trigger.press("Enter");
+  await dialog.getByRole("region", { name: "Selected quest rewards" }).getByText("Scorching Sash").waitFor();
+  assert.ok(await dialog.evaluate(element => element.matches(":modal") && element.contains(document.activeElement)));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
+  await page.getByRole("button", { name: "Play", exact: true }).waitFor();
+  assert.equal(await page.getByRole("slider", { name: "Route step" }).inputValue(), "0");
+  await trigger.click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
+  await trigger.click();
+  await page.mouse.click(2, 2);
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await page.getByText(/6s 80c in known costs so far/).waitFor();
+  assert.equal(await trigger.count(), 0, "an unrelated step should omit the rewards button");
+  assert.equal(await saved(), before);
 });
 before(async () => {
   server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
@@ -50,6 +65,78 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
+async function openQuestRewards(page) {
+  await page.getByRole("button", { name: "Quest rewards", exact: true }).click();
+  await page.getByRole("dialog", { name: "Quest hand-in rewards" }).waitFor();
+  return page.getByRole("region", { name: "Selected quest rewards" });
+}
+
+async function openHandInRewards(page, questId) {
+  const saved = { ...guide, steps: [{ ...guide.steps[0], kind: "turnin", questId }] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  return openQuestRewards(page);
+}
+
+async function reputationLines(rewards) {
+  return rewards.locator(".quest-reward-stats").evaluate(stats =>
+    Array.from(stats.querySelectorAll("small"), value => value.textContent));
+}
+
+async function checkCoins(rewards, denominations) {
+  const coins = rewards.locator(".quest-reward-stats .quest-money-piece");
+  assert.equal(await coins.count(), denominations.length);
+  for (const [index, [amount, label]] of denominations.entries()) {
+    const coin = coins.nth(index);
+    await coin.getByText(amount, { exact: true }).waitFor();
+    assert.ok((await coin.ariaSnapshot()).includes(label), `the coin should be announced as ${label}`);
+    const source = await coin.locator("img").evaluate(async image => {
+      await image.decode();
+      if (image.alt !== "" || new URL(image.currentSrc).origin !== location.origin) {
+        throw new Error("Coin artwork must be decorative and available locally");
+      }
+      return new URL(image.currentSrc).pathname;
+    });
+    assert.equal(source.split("/").pop(), label.split(" ").pop() + ".png");
+  }
+}
+
+test("Steps combines the searchable route and replay without changing the character's saved position", async t => {
+  const page = await openGuide();
+  t.after(() => page.close());
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  assert.equal(await page.getByRole("tab", { name: "Replay", exact: true }).count(), 0,
+    "the guide should have a single Steps and Replay workspace");
+  const rows = page.getByRole("region", { name: "Route steps" });
+  const cursor = page.getByRole("slider", { name: "Route step" });
+  const saved = () => page.evaluate(() => localStorage.getItem("questrelay.v1.progress"));
+  const initial = await saved();
+  await rows.getByRole("button", { name: guide.steps[1].title, exact: true }).click();
+  assert.equal(await cursor.inputValue(), "1");
+  const map = page.getByRole("img", { name: "Map of Stranglethorn Vale" });
+  assert.equal(await map.locator(".map-pin.active text").textContent(), "2");
+  await cursor.focus();
+  await cursor.press("ArrowRight");
+  assert.equal(await rows.locator(".step-row.previewed .step-title-button").innerText(), guide.steps[2].title);
+  assert.equal(await map.locator(".map-pin.active text").textContent(), "3");
+  assert.equal(await rows.locator(".step-row.previewed .step-number").innerText(), "3");
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  assert.equal(await cursor.inputValue(), "0");
+  await page.getByRole("combobox", { name: "Speed", exact: true }).selectOption("0.5");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("input[aria-label='Route step']").value === "1");
+  assert.equal(await map.locator(".map-pin.active text").textContent(), "2");
+  await rows.getByRole("button", { name: guide.steps[2].title, exact: true }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).waitFor();
+  assert.equal(await cursor.inputValue(), "2");
+  assert.equal(await rows.getByRole("button", { name: guide.steps[0].title, exact: true }).getAttribute("aria-current"), "step");
+  assert.equal(await saved(), initial);
+  await page.getByRole("button", { name: "Make current step", exact: true }).click();
+  await page.getByRole("button", { name: /Current step.*Return to Booty Bay/ }).waitFor();
+  assert.equal(JSON.parse(await saved())[guide.id].currentStepId, "finish");
+});
+
 async function openGuide(context) {
   const page = context ? await context.newPage() : await browser.newPage({ reducedMotion: "reduce" });
   await page.addInitScript(guide => localStorage.setItem("questrelay.v1.guides", JSON.stringify([guide])), guide);
@@ -57,6 +144,22 @@ async function openGuide(context) {
   await page.getByRole("heading", { name: guide.name }).waitFor();
   return page;
 }
+
+test("clicking a zone map pin seeks the shared route preview and preserves saved progress", async t => {
+  const page = await openGuide();
+  t.after(() => page.close());
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const rows = page.getByRole("region", { name: "Route steps" });
+  const saved = () => page.evaluate(() => localStorage.getItem("questrelay.v1.progress"));
+  const initial = await saved();
+  await rows.getByRole("button", { name: guide.steps[1].title, exact: true }).click();
+  const map = page.getByRole("img", { name: "Map of Stranglethorn Vale" });
+  await map.locator(".map-pin").filter({ has: page.locator("text", { hasText: /^3$/ }) }).click();
+  assert.equal(await page.getByRole("slider", { name: "Route step" }).inputValue(), "2");
+  assert.equal(await rows.locator(".step-row.previewed .step-title-button").innerText(), guide.steps[2].title);
+  assert.equal(await map.locator(".map-pin.active text").textContent(), "3");
+  assert.equal(await saved(), initial);
+});
 
 test("a saved farm shows its opening standing and target when another character is synced", async t => {
   const page = await browser.newPage();
@@ -111,6 +214,7 @@ test("quest search finds shared objectives and the dungeon run that earns the qu
   const page = await browser.newPage();
   t.after(() => page.close());
   const saved = { ...guide, steps: [
+    { ...guide.steps[0], id:"walk-first", title:"Walk to the inn", kind:"travel" },
     { ...guide.steps[0], kind: "collect", title: "Collect supplies", questId: 4449, questName: "Caught!",
       objectiveRefs: [{questId:4449,index:2,name:"Silk Cloth"},{questId:617,index:1,name:"Akiris Reed"}] },
     { ...guide.steps[1], kind: "dungeon", title: "Run Razorfen Kraul", dungeonId:491,
@@ -122,6 +226,13 @@ test("quest search finds shared objectives and the dungeon run that earns the qu
   await page.getByRole("tab", {name:/^Steps/}).click();
   const rows = page.getByRole("region", {name:"Route steps"});
   const search = page.getByPlaceholder("Find a step or quest…");
+  const numbers = rows.locator(".step-number");
+  assert.deepEqual(await numbers.allInnerTexts(), ["1", "2", "3", "4"]);
+  await page.getByRole("button", {name:"Travel",exact:true}).click();
+  assert.equal(await rows.getByRole("button", {name:"Walk to the inn",exact:true}).count(), 2);
+  assert.deepEqual(await numbers.allInnerTexts(), ["1", "4"], "repeated titles retain their original route positions");
+  await rows.getByRole("button", {name:"Walk to the inn", description:"Step 4", exact:true}).click();
+  assert.equal(await page.getByRole("slider", { name: "Route step" }).inputValue(), "3");
   await page.getByRole("button", {name:"Quests",exact:true}).click();
   await rows.getByText("Run Razorfen Kraul", {exact:true}).waitFor({timeout:5000});
   assert.equal(await rows.getByText("Walk to the inn", {exact:true}).count(), 0);
@@ -129,12 +240,15 @@ test("quest search finds shared objectives and the dungeon run that earns the qu
     await search.fill(lookup);
     await rows.getByText("Collect supplies", {exact:true}).waitFor();
     assert.equal(await rows.getByText("Run Razorfen Kraul", {exact:true}).count(), 0);
+    assert.deepEqual(await numbers.allInnerTexts(), ["2"]);
   }
   await search.fill("Elemental Aid");
   await rows.getByRole("button", {name:"Run Razorfen Kraul",exact:true}).click();
+  assert.deepEqual(await numbers.allInnerTexts(), ["3"]);
+  assert.equal(await page.getByRole("slider", { name: "Route step" }).inputValue(), "2");
 });
 
-for (const width of [1440, 760]) {
+for (const width of [1440, 760, 390]) {
   test(`opening Steps resumes a long guide and Current step returns keyboard focus at ${width}px`, async t => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     t.after(() => page.close());
@@ -153,6 +267,10 @@ for (const width of [1440, 760]) {
     await tab.click();
     const rows = page.getByRole("region", { name: "Route steps" });
     const current = rows.getByRole("button", { name: "Route objective 180", exact: true });
+    assert.equal(await page.getByRole("slider", { name: "Route step" }).inputValue(), "179");
+    assert.equal(await rows.locator(".step-row.current .step-number").innerText(), "180");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      "the steps and replay panes should fit without sideways page scrolling");
     const visibleInList = () => current.evaluate(button => {
       const bounds = button.closest(".step-scroll").getBoundingClientRect();
       const target = button.getBoundingClientRect();
@@ -162,7 +280,7 @@ for (const width of [1440, 760]) {
     assert.ok(await tab.evaluate(button => button === document.activeElement), "opening the tab keeps keyboard focus");
     await rows.evaluate(list => { list.scrollTop = 0; });
     assert.equal(await visibleInList(), false);
-    const banner = page.getByRole("button", { name: /Current step.*Route objective 180/ });
+    const banner = page.getByRole("button", { name: /Current step 180.*Route objective 180/ });
     await banner.focus();
     await banner.press("Enter");
     assert.ok(await visibleInList());
@@ -197,12 +315,11 @@ test("neutral goals and legacy negative starting standings use the actual route 
   assert.equal(await picker.inputValue(), "neutral");
 });
 
-test("Show on map opens the selected replay waypoint with its guide step number", async () => {
+test("Steps maps the preview waypoint and Overview maps the character's current step", async () => {
   const page = await openGuide();
   try {
-    await page.getByRole("tab", { name: "Replay" }).click();
+    await page.getByRole("tab", { name: /^Steps/ }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await page.getByRole("button", { name: "Show on map" }).click();
     const map = page.locator("svg.world-map");
     assert.equal(await map.getAttribute("aria-label"), "Map of Stranglethorn Vale");
     assert.equal(await map.locator(".map-pin.active text").textContent(), "2");
@@ -216,32 +333,6 @@ test("Show on map opens the selected replay waypoint with its guide step number"
   } finally { await page.close(); }
 });
 
-test("replay separates the flight arrival from ground travel to the quest", async t => {
-  const page = await browser.newPage();
-  t.after(() => page.close());
-  const route = { ...guide, steps: [
-    { ...guide.steps[0], kind: "fly", title: "Fly to Gadgetzan", time: 9.303, landingWalkMinutes: 4.375,
-      journeyDestination: { zone: 440, x: 72.79, y: 45.34 } },
-    { ...guide.steps[1], title: "Find OOX-17/TN!", zone: 440, x: 72.79, y: 45.34, time: 52.398 },
-    { ...guide.steps[2], title: "Speak to the flight master", time: 53, travelMinutes: 0.3 },
-    { ...guide.steps[0], id: "old-flight", kind: "fly", title: "Older flight", time: 68,
-      arrival: { zone: 440, x: 51.62, y: 25.52 }, journeyDestination: { zone: 440, x: 72.79, y: 45.34 } },
-  ] };
-  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), route);
-  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + guide.id);
-  await page.getByRole("tab", { name: "Replay" }).click();
-  const card = page.locator(".replay-current");
-  await card.getByText(/at 5m/).waitFor();
-  assert.equal(await card.getByText(/ground travel/).count(), 0);
-  const next = page.getByRole("button", { name: "Next", exact: true });
-  await next.click();
-  await card.getByText(/at 52m.*4m ground travel/).waitFor({ timeout: 4000 });
-  await next.click();
-  await card.getByText(/18s ground travel/).waitFor();
-  await next.click();
-  await card.getByText(/journey ends at 1h 8m/).waitFor();
-});
-
 test("the Steps map follows completed steps and leaves a replay preview when returning to the list", async t => {
   const page = await openGuide();
   t.after(() => page.close());
@@ -253,10 +344,9 @@ test("the Steps map follows completed steps and leaves a replay preview when ret
   await rows.getByRole("button", { name: `Mark ${guide.steps[1].title} done`, exact: true }).click();
   await page.getByRole("button", { name: /Current step.*Report to Kargath/ }).waitFor();
   await page.getByRole("img", { name: "Map of Badlands" }).waitFor({ timeout: 5000 });
-  await page.getByRole("tab", { name: "Replay" }).click();
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await page.getByRole("button", { name: "Show on map" }).click();
   await page.getByRole("img", { name: "Map of Stranglethorn Vale" }).waitFor();
+  await page.getByRole("tab", { name: "Map", exact: true }).click();
   await stepsTab.click();
   await page.getByRole("img", { name: "Map of Badlands" }).waitFor({ timeout: 5000 });
 });
@@ -275,17 +365,17 @@ test("reward cards use the guide character's race and label conditional standing
     await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
     await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
     await page.getByRole("tab", { name: /^Steps/ }).click();
-    const rewards = page.getByRole("region", { name: "Selected quest rewards" });
-    const amounts = rewards.locator(".quest-reward-stats small");
-    await amounts.first().waitFor();
-    assert.deepEqual(await amounts.allTextContents(), [`+25 ${faction}`]);
+    const rewards = await openQuestRewards(page);
+    assert.deepEqual(await reputationLines(rewards), [`+25 ${faction}`]);
+    await page.keyboard.press("Escape");
     await page.getByRole("region", { name: "Route steps" }).getByRole("button", { name: "Recorded rewards", exact: true }).click();
+    await openQuestRewards(page);
     const picker = rewards.getByRole("combobox", { name: "Quest rewards for" });
     await picker.selectOption("10");
     await rewards.getByText("+50 Steamwheedle Cartel (if below Revered at hand-in)", { exact: true }).waitFor();
-    assert.ok((await amounts.allTextContents()).includes("+100 Gadgetzan"));
+    assert.ok((await reputationLines(rewards)).includes("+100 Gadgetzan"));
     await picker.selectOption("96996");
-    assert.deepEqual(await amounts.allTextContents(), [`+25 ${faction}`]);
+    assert.deepEqual(await reputationLines(rewards), [`+25 ${faction}`]);
   }
 });
 
@@ -297,9 +387,8 @@ test("Old Fire-Eye shows whole-point ranges for allied shares and its exact Eart
   await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
   await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
   await page.getByRole("tab", { name: /^Steps/ }).click();
-  const rows = page.getByRole("region", { name: "Selected quest rewards" }).locator(".quest-reward-stats small");
-  await rows.first().waitFor();
-  assert.deepEqual(await rows.allTextContents(), [
+  const rewards = await openQuestRewards(page);
+  assert.deepEqual(await reputationLines(rewards), [
     "+56–57 Horde (if below Revered at hand-in)", "+168–169 Undercity", "+112–113 Orgrimmar",
     "+56–57 Thunder Bluff", "+56–57 Darkspear Trolls", "+150 Earthen Ring",
   ]);
@@ -313,9 +402,9 @@ test("a saved Diplomat rank shows the adjusted Scrimshank payout and the cartel'
   await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
   await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
   await page.getByRole("tab", { name: /^Steps/ }).click();
-  const card = page.getByRole("region", { name: "Selected quest rewards" });
+  const card = await openQuestRewards(page);
   await card.getByText("Reputation · Diplomat +10%", { exact: true }).waitFor();
-  const payouts = await card.locator(".quest-reward-stats small").allTextContents();
+  const payouts = await reputationLines(card);
   assert.ok(payouts.includes("+110 Gadgetzan"));
   assert.ok(payouts.includes("+55 Steamwheedle Cartel (if below Revered at hand-in)"));
 });
@@ -327,25 +416,34 @@ test("shared quest rewards show each quest, its recorded payout, and guaranteed 
     { ...guide.steps[0], kind: "collect", title: "Collect supplies", questId: 4449, questName: "Caught!",
       objectiveRefs: [{ questId: 4449, index: 2, name: "Silk Cloth" }, { questId: 617, index: 1, name: "Akiris Reed" }] },
     { ...guide.steps[1], kind: "dungeon", title: "Run the dungeon", questRewards: [
-      { id: 55, name: "Morbent Fel", xp: 123, money: 7500 },
+      { id: 55, name: "Morbent Fel", xp: 123, money: 17503 },
       { id: 799999, name: "Archived quest", xp: 0, money: -5000 },
     ] },
   ] };
   await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), saved);
   await page.goto(server.resolvedUrls.local[0] + "#/guide/" + saved.id);
   await page.getByRole("tab", { name: /^Steps/ }).click();
-  const rewards = page.getByRole("region", { name: "Selected quest rewards" });
+  const rewards = await openQuestRewards(page);
   const picker = rewards.getByRole("combobox", { name: "Quest rewards for" });
   await picker.selectOption({ label: "Akiris by the Bundle" }, { timeout: 5000 });
   await rewards.getByText("Scorching Sash", { exact: true }).waitFor();
-  await page.getByRole("region", { name: "Route steps" }).getByRole("button", { name: "Run the dungeon", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Next reward", exact: true }).click();
+  assert.equal(await page.getByRole("slider", { name: "Route step" }).inputValue(), "1");
+  assert.equal(await page.locator(".step-row.previewed .step-title-button").innerText(), "Run the dungeon");
+  await openQuestRewards(page);
   await rewards.getByText("123", { exact: true }).waitFor();
-  await rewards.getByText("75s", { exact: true }).waitFor();
-  await rewards.getByRole("group", { name: "Guaranteed items" }).getByText("Torch of Holy Flame").waitFor();
+  await checkCoins(rewards, [["1g", "1 gold"], ["75s", "75 silver"], ["3c", "3 copper"]]);
+  const torch = rewards.getByRole("group", { name: "Guaranteed items" })
+    .getByRole("article", { name: "Torch of Holy Flame", exact: true });
   await rewards.getByRole("group", { name: "Choose one" }).getByText("Sparkmetal Coif").waitFor();
+  await torch.getByText("+5 Spirit", { exact: true }).waitFor();
+  assert.match(await torch.innerText(), /armor of target by 50/i);
   await picker.selectOption({ label: "Archived quest" });
+  assert.equal(await rewards.getByRole("article").count(), 0, "the archived quest must not inherit the previous quest's cards");
   await rewards.getByText("0", { exact: true }).waitFor();
-  await rewards.getByText("-50s", { exact: true }).waitFor();
+  await rewards.getByText("Fee", { exact: true }).waitFor();
+  await checkCoins(rewards, [["-50s", "-50 silver"]]);
   assert.equal(await rewards.getByText("No item rewards.", { exact: true }).count(), 0);
 });
 
@@ -364,38 +462,254 @@ test("a capped character sees zero upcoming quest XP and can inspect an earlier 
   }, route);
   await page.goto(server.resolvedUrls.local[0] + "#/guide/" + route.id);
   await page.getByRole("tab", { name: /^Steps/ }).click();
-  const rewards = page.getByRole("region", { name: "Selected quest rewards" });
+  const rewards = await openQuestRewards(page);
   await rewards.getByText("0", { exact: true }).waitFor({ timeout: 5000 });
+  await page.keyboard.press("Escape");
   await page.getByRole("region", { name: "Route steps" }).getByRole("button", { name: "Earlier hand-in", exact: true }).click();
+  await openQuestRewards(page);
   await rewards.getByText("123", { exact: true }).waitFor();
 });
 
-test("selecting another step in a zoomed zone brings its pin into view at the same zoom", async () => {
+test("same-named Call to Arms hand-ins can be inspected individually on a narrow screen", async t => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 680 }, hasTouch: true, reducedMotion: "reduce" });
+  t.after(() => page.close());
+  const route = { ...guide, steps: [{ ...guide.steps[0], kind: "dungeon", title: "Return to Hammerfall",
+    questRewards: [{ id: 678, name: "Call to Arms", xp: 100 }, { id: 679, name: "Call to Arms", xp: 150, money: 5000 }] }] };
+  await page.addInitScript(g => localStorage.setItem("questrelay.v1.guides", JSON.stringify([g])), route);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/" + route.id);
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const map = page.locator("svg.world-map");
+  await map.waitFor();
+  const mapBefore = await map.boundingBox();
+  const rewards = await openQuestRewards(page);
+  const dialog = page.getByRole("dialog", { name: "Quest hand-in rewards" });
+  const picker = rewards.getByRole("combobox", { name: "Quest rewards for" });
+  assert.deepEqual(await picker.evaluate(select => Array.from(select.options, option => option.label)),
+    ["Call to Arms (#678)", "Call to Arms (#679)"]);
+  assert.equal(await picker.inputValue(), "678");
+  await checkCoins(rewards, []);
+  await picker.focus();
+  await picker.press("End");
+  await picker.press("Enter");
+  assert.equal(await picker.inputValue(), "679");
+  await rewards.getByText("Silent Hunter", { exact: true }).waitFor();
+  await rewards.getByText("Skullsplitter", { exact: true }).waitFor();
+  const art = rewards.getByRole("article").locator(".quest-reward-item-icon");
+  assert.equal(await art.count(), 2, "both Call to Arms reward choices should show their item artwork");
+  const appearances = await art.evaluateAll(async icons => Promise.all(icons.map(async icon => {
+    const style = getComputedStyle(icon);
+    const image = new Image();
+    image.src = /^url\("?(.*?)"?\)$/.exec(style.backgroundImage)?.[1] ?? "";
+    await image.decode();
+    const rect = icon.getBoundingClientRect();
+    if (new URL(image.currentSrc).origin !== location.origin || rect.width === 0 || rect.height === 0) {
+      throw new Error("Expected visible, locally packaged item artwork");
+    }
+    return [image.currentSrc, style.backgroundPosition].join(" ");
+  })));
+  assert.equal(new Set(appearances).size, 2, "Silent Hunter and Skullsplitter should have distinct illustrations");
+  await checkCoins(rewards, [["50s", "50 silver"]]);
+  assert.ok(await dialog.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+  }), "reward details and their Close button should fit on a phone");
+  const mapOpen = await map.boundingBox();
+  assert.ok(Math.abs(mapBefore.height - mapOpen.height) < 0.5, "viewing quest rewards must preserve the map height");
+
+  const dagger = rewards.getByRole("article", { name: "Silent Hunter", exact: true });
+  const axe = rewards.getByRole("article", { name: "Skullsplitter", exact: true });
+  await dagger.getByText("+7 Agility", { exact: true }).waitFor();
+  await axe.getByText("+15 Strength", { exact: true }).waitFor();
+  const first = await dagger.boundingBox(), second = await axe.boundingBox();
+  assert.ok(first.y + first.height <= second.y + 1, "the two item cards should stack on a phone");
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+    "all item stats should fit the width of the mobile popup");
+});
+
+test("opening a hand-in shows complete reward choices side by side, and one Escape closes the popup", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const rewards = await openHandInRewards(page, 679);
+  const choices = rewards.getByRole("group", { name: "Choose one" });
+  const dagger = choices.getByRole("article", { name: "Silent Hunter", exact: true });
+  const axe = choices.getByRole("article", { name: "Skullsplitter", exact: true });
+  await dagger.getByText("+7 Agility", { exact: true }).waitFor({ timeout: 5000 });
+  await axe.getByText("+15 Strength", { exact: true }).waitFor();
+  await axe.getByText("+4 Stamina", { exact: true }).waitFor();
+  assert.match(await dagger.innerText(), /29\s*[-–]\s*54 Damage/i);
+  assert.match(await dagger.innerText(), /Speed 1\.80/);
+  assert.match(await axe.innerText(), /70\s*[-–]\s*105 Damage/i);
+  assert.match(await axe.innerText(), /Speed 2\.90/);
+  const first = await dagger.boundingBox(), second = await axe.boundingBox();
+  assert.ok(Math.abs(first.y - second.y) < 2 && first.x + first.width <= second.x + 1,
+    "both choices should be available in one row on desktop");
+  assert.equal(await choices.getByRole("button").count(), 0, "stats should be readable as content without activating items");
+  await page.keyboard.press("Escape");
+  await rewards.waitFor({ state: "hidden" });
+  assert.ok(await page.getByRole("button", { name: "Quest rewards", exact: true }).evaluate(el => el === document.activeElement));
+});
+
+test("an uncatalogued reward item still shows its item number and stack size", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route("**/quests.json", async request => {
+    const quests = await (await request.fetch()).json();
+    quests.find(quest => quest.id === 679).rewardItems.push({ id: 999999, count: 3, choice: false });
+    await request.fulfill({ json: quests });
+  });
+  const rewards = await openHandInRewards(page, 679);
+  const guaranteed = rewards.getByRole("group", { name: "Guaranteed items" });
+  await guaranteed.getByText("Item 999999", { exact: true }).waitFor();
+  await guaranteed.getByText("×3", { exact: true }).waitFor();
+  assert.equal(await guaranteed.locator("img").count(), 0, "an unknown item should not create a broken image");
+  assert.equal(await guaranteed.getByRole("button").count(), 0);
+});
+
+test("a mount missing from the planner's item catalog shows its name, riding requirement and use effect", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const rewards = await openHandInRewards(page, 96994);
+  const horn = rewards.getByRole("article", { name: "Horn of the Black Wolf", exact: true });
+  await horn.waitFor();
+  assert.match(await horn.innerText(), /Requires\s+Wolf Riding/i);
+  assert.match(await horn.innerText(), /summons and dismisses a rideable black wolf/i);
+});
+
+test("The Darkmoon Faire awards five tickets as currency", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const rewards = await openHandInRewards(page, 7905);
+  const currency = rewards.getByRole("group", { name: "Currency", exact: true });
+  await currency.getByText("Darkmoon Prize Ticket", { exact: true }).waitFor({ timeout: 5000 });
+  await currency.getByText("×5", { exact: true }).waitFor();
+  assert.equal(await rewards.getByRole("group", { name: "Guaranteed items" }).count(), 0);
+  assert.equal(await rewards.getByRole("button", { name: /ticket/i }).count(), 0);
+});
+
+test("Cap of the Scarlet Savant identifies the Classic reference when Forever stats are unverified", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const rewards = await openHandInRewards(page, 5063);
+  const cap = rewards.getByRole("article", { name: "Cap of the Scarlet Savant", exact: true });
+  await cap.getByText(/Classic reference.*Forever stats unverified/i).waitFor();
+  assert.match(await cap.innerText(), /\d+ Armor/i);
+});
+
+test("a long set item's bonuses scroll with the rewards popup on a small screen", async t => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 520 }, reducedMotion: "reduce" });
+  t.after(() => page.close());
+  const rewards = await openHandInRewards(page, 9095);
+  const robe = rewards.getByRole("article", { name: "Frostfire Robe", exact: true });
+  await robe.getByText("138 Armor", { exact: true }).waitFor();
+  const bonus = robe.getByText(/generate no threat/i);
+  await bonus.waitFor();
+  const dialog = page.getByRole("dialog", { name: "Quest hand-in rewards" });
+  const bounds = await dialog.boundingBox();
+  assert.ok((await bonus.boundingBox()).y >= bounds.y + bounds.height, "the last set bonus should require scrolling");
+  await rewards.getByRole("button", { name: "Close", exact: true }).focus();
+  await page.keyboard.press("End");
+  await page.waitForFunction(line => {
+    const box = line.getBoundingClientRect(), popup = line.closest("dialog").getBoundingClientRect();
+    return box.top >= popup.top && box.bottom <= popup.bottom;
+  }, await bonus.elementHandle(), { timeout: 5000 });
+  assert.ok(await robe.evaluate(el => el.scrollHeight <= el.clientHeight + 1), "each item should use the popup's scrollbar");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+});
+
+test("buttons and the mouse wheel reach deep zone zoom with selectable pins aligned to the artwork", async t => {
   const page = await openGuide();
-  try {
-    await page.getByRole("tab", { name: /^Steps/ }).click();
-    await page.getByRole("button", { name: guide.steps[1].title, exact: true }).click();
-    const map = page.getByRole("img", { name: "Map of Stranglethorn Vale" });
-    await map.waitFor();
-    for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Zoom in" }).click();
-    await page.getByRole("button", { name: guide.steps[2].title, exact: true }).click();
-    const pinVisible = () => {
-      const svg = document.querySelector("svg.world-map");
-      const pin = svg.querySelector(".map-pin.active");
-      const point = pin.transform.baseVal.getItem(0).matrix;
-      const r = svg.viewBox.baseVal;
-      return point.e >= r.x && point.e <= r.x + r.width && point.f >= r.y && point.f <= r.y + r.height;
-    };
-    assert.ok(await page.evaluate(pinVisible), "Selected step is outside the zoomed map");
-    assert.equal(await page.locator(".map-zoom-level").textContent(), "400%");
-  } finally { await page.close(); }
+  t.after(() => page.close());
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const rows = page.getByRole("region", { name: "Route steps" });
+  await rows.getByRole("button", { name: guide.steps[1].title, exact: true }).click();
+  const map = page.getByRole("img", { name: "Map of Stranglethorn Vale" });
+  const zoom = page.getByRole("group", { name: "Map zoom" });
+  const zoomIn = zoom.getByRole("button", { name: "Zoom in" });
+  const level = zoom.locator(".map-zoom-level");
+  const fittedWidth = (await map.boundingBox()).width;
+  // The Forever zone spans 6,381.25 world yards. MapUtils allows a 533⅓-yard
+  // terrain tile to occupy 920 pixels at maximum magnification.
+  const expected = Math.round(100 * Math.max(6, 920 * 6381.25 / ((1600 / 3) * fittedWidth)));
+  await zoomIn.click();
+  assert.equal(await level.innerText(), "122%");
+  for (let i = 0; i < 50 && await zoomIn.isEnabled(); i++) await zoomIn.click();
+  const maximum = await level.innerText();
+  assert.equal(maximum, `${expected}%`);
+  assert.ok(await zoomIn.isDisabled(), "zoom-in should stop at the limit");
+
+  await rows.getByRole("button", { name: guide.steps[2].title, exact: true }).click();
+  const pin = map.locator('[data-step-id="finish"] circle');
+  assert.ok(await pin.evaluate(circle => {
+    const rect = circle.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return hit?.closest("[data-step-id]") === circle.parentElement;
+  }), "selecting a distant step should reveal its pin at maximum zoom");
+  assert.equal(await level.innerText(), maximum);
+  await zoom.getByRole("button", { name: "Reset zoom" }).click();
+  assert.equal(await map.locator(".map-terrain-overlay").count(), 0);
+  await rows.getByRole("button", { name: guide.steps[1].title, exact: true }).click();
+  const before = await pin.boundingBox();
+  const x = Math.round(before.x + before.width / 2);
+  const y = Math.round(before.y + before.height / 2);
+  const artwork = map.locator("image").first();
+  const cursorPosition = () => artwork.evaluate((image, p) => {
+    const r = image.getBoundingClientRect();
+    return [(p.x - r.x) / r.width, (p.y - r.y) / r.height];
+  }, { x, y });
+  const beforeWheel = await cursorPosition();
+  await page.mouse.move(x, y);
+  await map.dispatchEvent("wheel", { deltaY: -3, deltaMode: 1, clientX: x, clientY: y });
+  await zoom.getByText("122%", { exact: true }).waitFor();
+  for (let i = 0; i < 50 && await zoomIn.isEnabled(); i++) await page.mouse.wheel(0, -600);
+  await zoom.getByText(maximum, { exact: true }).waitFor({ timeout: 5000 });
+  const tiles = map.locator(".map-terrain-overlay image");
+  assert.ok(await tiles.count() > 0, "Stranglethorn Vale should show original terrain when zoomed in");
+  await tiles.evaluateAll(images => Promise.all(images.map(tile => {
+    const image = new Image();
+    image.src = tile.getAttribute("href");
+    return image.decode();
+  })));
+
+  const after = await pin.boundingBox();
+  assert.ok(Math.abs(after.width - before.width) < 1, "the pin should retain its screen size");
+  const afterWheel = await cursorPosition();
+  assert.ok(beforeWheel.every((value, axis) => Math.abs(value - afterWheel[axis]) < 0.0001),
+    "the map coordinate under the wheel cursor should stay fixed");
+  const artworkPosition = await artwork.evaluate((image, step) => {
+    const r = image.getBoundingClientRect();
+    return { x: r.x + r.width * step.x / 100, y: r.y + r.height * step.y / 100 };
+  }, guide.steps[2]);
+  assert.ok(Math.abs(after.x + after.width / 2 - artworkPosition.x) < 1 &&
+    Math.abs(after.y + after.height / 2 - artworkPosition.y) < 1,
+  "the Booty Bay pin should stay at (27.1%, 77.4%) on the zoomed artwork");
+  await map.locator('[data-step-id="finish"]').click();
+  assert.equal(await page.getByRole("slider", { name: "Route step" }).inputValue(), "2");
+});
+
+test("the atlas can zoom past continent scale over a zone and open its map from the pin", async t => {
+  const page = await openGuide();
+  t.after(() => page.close());
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  await page.getByRole("radio", { name: "Atlas" }).click();
+  const atlas = page.getByRole("img", { name: "Route map of Azeroth" });
+  const circle = atlas.locator(".map-pin[data-zone-id='3'] circle");
+  const before = await circle.boundingBox();
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  for (let i = 0; i < 16; i++) await page.mouse.wheel(0, -100);
+  await page.waitForFunction(() => Number.parseInt(document.querySelector(".map-zoom-level").textContent) > 1200);
+  const after = await circle.boundingBox(), canvas = await atlas.boundingBox();
+  const x = after.x + after.width / 2, y = after.y + after.height / 2;
+  assert.ok(x >= canvas.x && x <= canvas.x + canvas.width && y >= canvas.y && y <= canvas.y + canvas.height);
+  await page.mouse.click(x, y);
+  await page.getByRole("img", { name: "Map of Badlands" }).waitFor();
 });
 
 test("a regenerated guide with the same number of steps opens replay at its own start", async () => {
   const context = await browser.newContext({ reducedMotion: "reduce" });
   try {
     const page = await openGuide(context);
-    await page.getByRole("tab", { name: "Replay" }).click();
+    await page.getByRole("tab", { name: /^Steps/ }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     const cursor = page.getByRole("slider", { name: "Route step" });
     assert.equal(await cursor.inputValue(), "1");
@@ -410,6 +724,6 @@ test("a regenerated guide with the same number of steps opens replay at its own 
     await writer.evaluate(storeGuide, regenerated);
     await page.getByRole("heading", { name: regenerated.name }).waitFor();
     assert.equal(await cursor.inputValue(), "0");
-    assert.match(await page.locator(".replay-current").innerText(), /Route note/);
+    assert.match(await page.locator(".replay-position").innerText(), /Route note/);
   } finally { await context.close(); }
 });

@@ -981,16 +981,7 @@ function QuestRelay:UpdateProfile()
   end
   local debugOk, debug = pcall(function() return self:SkillDebug() end)
   if debugOk then QuestRelaySkillsDebug = debug end
-end
-
-function QuestRelay:PrintProfile()
-  QuestRelay:UpdateProfile()
-  local text = QuestRelayProfileJSON or ""
-  self:Print("Profile JSON follows. Copy it into the app's Addon page, or use the desktop app's automatic sync.")
-  local chunk = 220
-  for index = 1, #text, chunk do
-    DEFAULT_CHAT_FRAME:AddMessage("|cff9dc2ff" .. text:sub(index, index + chunk - 1) .. "|r")
-  end
+  if ok then return value end
 end
 
 function QuestRelay:CreateProfileTicker()

@@ -27,7 +27,7 @@ VENDOR_PACKS = dict.fromkeys((
     117, 159, 414, 422, 1179, 1205, 1708, 2070, 3371, 3372, 4536, 4540,
     4541, 4542, 4604, 4605, 4606, 6887, 8529, 8932, 13724, 17119,
 ), 5)
-VENDOR_PACKS.update({15997: 100, 18042: 100})
+VENDOR_PACKS.update({15997: 100, 18042: 100, 18802: 3})
 
 OFFERS = {
     13724: {"faction": 529, "points": 3000},   # Enriched Manna Biscuit
@@ -39,7 +39,7 @@ OFFERS = {
 
 # Full standard lot price in copper. Forever ItemSparse 71139 (BuyPrice and
 # VendorStackCount) and VMaNGOS item_template agree for these items.
-VENDOR_LOT_COPPER = {159: 25, 2686: 50, 18629: 500000, 18663: 1500000, 18670: 500000}
+VENDOR_LOT_COPPER = {159: 25, 2686: 50, 18629: 500000, 18663: 1500000, 18670: 500000, 18687: 1500000, 18802: 60000}
 
 
 @cache
@@ -52,6 +52,9 @@ def recorded_standing_lots():
 
 
 def apply_item(item, npcs):
+    if item["id"] in (18687, 18802):
+        # Forever ItemSparse: quest-bound stardust and bind-on-pickup disguise.
+        item["auctionRestricted"] = True
     if item["id"] in VENDOR_LOT_COPPER:
         item["vendorLotCopper"] = VENDOR_LOT_COPPER[item["id"]]
     elif offers := recorded_lots().get(item["id"]):

@@ -10,6 +10,8 @@ SUMMONED_NPCS = {314, 1494, 1514, 1946, 2757, 2759}
 # https://www.wowhead.com/forever/quest=254/digging-through-the-dirt
 # https://www.wowhead.com/forever/quest=349/stranglethorn-fever
 # https://www.wowhead.com/forever/quest=410/the-dormant-shade
+# https://www.wowhead.com/forever/quest=409/proving-allegiance#comments
+# https://www.wowhead.com/forever/quest=431/candles-of-beckoning
 # https://www.wowhead.com/forever/quest=619/enticing-negolash
 # https://www.wowhead.com/forever/quest=779/seal-of-the-earth
 # https://www.wowhead.com/forever/quest=795/seal-of-the-earth
@@ -43,6 +45,9 @@ LOOT_FIGHTS = {
 
 def apply_quest(quest, spawns):
     qid = quest["id"]
+    if qid == 431:
+        quest["end"]["instruction"] = "Take a Candle of Beckoning from the crate beside Gunther Arcanus."
+        return
     if qid in ACTIVATIONS:
         quest["end"]["instruction"] = ACTIVATIONS[qid]
         if qid == 619:
@@ -62,7 +67,7 @@ def apply_quest(quest, spawns):
         raise ValueError(f"Missing summon site {anchor} for quest {qid}")
     for obj in quest["objectives"]:
         if qid == 409 and obj["type"] == "creature" and obj["target"] == 1946:
-            obj.update(summonQuest=helper, locations=points,
+            obj.update(summonQuest=helper, requiredTool=3080, supplierQuest=431, locations=points,
                        instruction="Defeat Lillith Nefara when she appears at the table.")
         elif obj["type"] == "item" and obj["target"] in LOOT_FIGHTS:
             npc, name, chance = LOOT_FIGHTS[obj["target"]]

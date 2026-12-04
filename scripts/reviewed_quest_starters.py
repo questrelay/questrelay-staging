@@ -7,7 +7,20 @@ and objective directions follow the corresponding Wowhead Forever quest pages.
 
 def apply(quest, choose_entity, entrances):
     qid = quest["id"]
-    if qid == 8227:
+    if qid == 7785:
+        # Players report showing either Binding to Demitrian. The vessel
+        # starts this quest from the bags and is not loot from killing him.
+        contact = choose_entity([("npc", 14347)], 1377)
+        quest["start"] = dict(type="item", id=19016, name="Vessel of Rebirth", area=1377, zone=1377, x=contact["x"], y=contact["y"],
+            locations=[{**p, "source": "dialogue", "sourceId": 14347} for p in contact["locations"]],
+            itemAction="Show either Binding of the Windseeker to Highlord Demitrian for the Vessel of Rebirth",
+            requiresAnyItem=[18563, 18564])
+    elif qid == 7787:
+        # Demitrian's one-off raid summon follows quest 7786. A past turn-in
+        # cannot establish that the encounter is still present in Silithus.
+        quest["start"].update(locations=[], x=None, y=None,
+            instruction="After freeing Thunderaan, defeat him with your raid and use the Dormant Wind Kissed Blade from his body.")
+    elif qid == 8227:
         # Vanilla's server item template has StartQuest=8227, but Forever's
         # client item has StartQuestID=0. Both editions offer it at the box.
         quest.pop("alternateStarterItems", None)

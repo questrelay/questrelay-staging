@@ -10,12 +10,15 @@ function contactLocation(data: Dataset, contact: EntityRef | null): string | und
   const place = contact.zone != null ? zoneName(data, contact.zone) : undefined;
   const coords = contact.x != null && contact.y != null && [contact.x, contact.y].every(n => n >= 0 && n <= 100)
     ? ` (${contact.x.toFixed(1)}, ${contact.y.toFixed(1)})` : "";
-  return place ? `${contact.name} · ${place}${coords}` : contact.name;
+  const label = place ? `${contact.name} · ${place}${coords}` : contact.name;
+  return !coords && contact.instruction ? `${label} · ${contact.instruction}` : label;
 }
 
 function questContacts(data: Dataset, quest: Quest) {
   const start = contactLocation(data, quest.start), end = contactLocation(data, quest.end);
-  const turnIn = end && `Turn-in · ${end}`;
+  let turnIn = end && `Turn-in · ${end}`;
+  if (!end && quest.requiredParcel && quest.objectivesText && !quest.objectivesText.includes("$"))
+    turnIn = `Quest instructions · ${quest.objectivesText}`;
   if (quest.sourceItem || quest.start?.type === "item") {
     const item = (quest.sourceItem ? data.items[quest.sourceItem]?.name : undefined) ??
       (quest.start?.type === "item" ? quest.start.name : undefined);
@@ -42,7 +45,8 @@ export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character
   const standings = startingReputation(data, player);
   const name = (key: number) => `${data.questById.get(key)?.name ?? "Quest"} (#${key})`;
   function status(q: Quest): string {
-    if (held.has(q.id)) return ["Already in the quest log at the start of this guide.", q.liveTurnIn].filter(Boolean).join(" ");
+    if (held.has(q.id)) return ["Already in the quest log at the start of this guide.", q.liveTurnIn,
+      ...(q.unresolvedRequirements ?? [])].filter(Boolean).join(" ");
     const repeat = data.repeatables.find(r => r.id === q.id);
     const canRepeat = repeat ? repeat.schedule !== "once" : q.repeatableExchange;
     if (done.has(q.id) && !canRepeat) return "The starting quest history records a previous turn-in.";
@@ -88,6 +92,7 @@ export function catalogQuestMatches(data: Dataset, guide: Pick<Guide, "character
         `At guide start, ${remaining} more prerequisite ${remaining === 1 ? "turn-in was" : "turn-ins were"} needed from ${missing.join(", ")}.`;
     }
     if (q.routeRestriction) return q.routeRestriction;
+    if (q.unresolvedRequirements?.length) return q.unresolvedRequirements.join(" ");
     if (done.has(q.id)) return repeat?.schedule === "daily"
       ? "This exchange resets daily. The starting quest history records an earlier turn-in."
       : "This exchange is repeatable. The starting quest history records an earlier turn-in.";

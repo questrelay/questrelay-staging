@@ -4,7 +4,8 @@ import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { decodeGuide, encodeGuide } from "./addon";
 import { eligibleCombatLocations, eligibleItemLocations } from "./combat";
-import { planRoute } from "./planner";
+import { inspectQuestCandidate, planRoute } from "./planner";
+import { catalogQuestMatches } from "./questLookup";
 import type { Dataset } from "./types";
 
 let data: Dataset;
@@ -99,11 +100,25 @@ it("starts in Deadwind Pass and collects a missing Buzzard Wing there", async ()
   expect(guide.steps.some(s => s.questId === q.id && s.kind === "turnin")).toBe(true);
 });
 
-it("keeps the offshore South Seas island coordinates off the Tanaris map", () => {
+it("shows the offshore directions for both island quests without pinning the dirt on the Tanaris map", async () => {
   const handin = data.questById.get(8597)!.end!;
   expect(handin).toMatchObject({ id: 180652, zone: null, x: null, y: null, locations: [],
     instruction: expect.stringMatching(/southernmost island.*fatigue crossing.*Meridith/i) });
-  expect(data.questById.get(8598)!.start).toEqual(handin);
+  const quests = [8597, 8598].map(id => data.questById.get(id)!);
+  expect(quests[1].start).toEqual(handin);
+  const scope = { ...data, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
+  const config = { character: { ...emptyCharacter(6, 1, 60), zone: 440, questsDone: [8576],
+    reputations: [{ id: 910, name: "Brood of Nozdormu", value: 0, min: 0, max: 3000, standing: 4 }] },
+    preferences: defaultPreferences(60) };
+  const directions = /Freshly Dug Dirt.*southernmost island.*Meridith/i;
+  expect(catalogQuestMatches(scope, config, "#8597")[0].turnIn).toMatch(directions);
+  expect(catalogQuestMatches(scope, config, "#8598")[0].pickup).toMatch(directions);
+  const checks = new Map<number, string[]>();
+  const guide = await planRoute(scope, config, { onLevelingComplete: state => {
+    for (const q of quests) checks.set(q.id, inspectQuestCandidate(state, q.id));
+  } });
+  for (const q of quests) expect(checks.get(q.id)).toEqual(expect.arrayContaining([expect.stringMatching(directions)]));
+  expect(guide.steps.some(s => quests.some(q => q.id === s.questId))).toBe(false);
 });
 
 it("farms the Ashenvale Nightmare fragment at Bough Shadow when the rogue starts at the old Orgrimmar sighting", async () => {

@@ -11,6 +11,20 @@ beforeAll(async () => {
   try { data = await loadDataset(); } finally { vi.unstubAllGlobals(); }
 });
 
+it("pays the Darkmoon voucher in tickets from the currency tab", () => {
+  expect(data.questById.get(7905)).toMatchObject({
+    rewardItems: [],
+    rewardCurrencies: [{ id: 515, name: "Darkmoon Prize Ticket", count: 5 }],
+  });
+});
+
+it("preserves the reviewed base rewards for optional, encounter and retired quests", () => {
+  for (const [id, xp] of [[912, 230], [5122, 0], [5125, 21900], [7562, 625], [7621, 0], [7641, 650],
+    [7645, 650], [7666, 0], [7703, 22200], [7785, 0]]) expect(data.questById.get(id)?.xp, String(id)).toBe(xp);
+  expect(data.questById.get(7962)?.reputationRewards).toEqual([{ faction: 72, amount: 150 }]);
+  expect(data.questById.get(9123)?.reputationRewards).toEqual([{ faction: 529, amount: 200 }]);
+});
+
 it.each([
   [7064, 51, 11900], // Maraudon, Princess Theradras already slain.
   [7064, 56, 9520], // Five levels above the quest.

@@ -13,6 +13,8 @@ import { readGuideFile } from "./guideFile";
 const PRINT_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789()";
 const PRINT_INDEX = new Map([...PRINT_ALPHABET].map((char, index) => [char, index]));
 const COMPRESSED_PREFIX = "QRZ1:";
+const PROFILE_PREFIX = "QRPZ1:";
+const MAX_PROFILE_BYTES = 4 * 1024 * 1024;
 
 /** LibDeflate's EncodeForPrint: 3 bytes as 4 characters of 6 bits, low bits first. */
 export function encodeForPrint(bytes: Uint8Array): string {
@@ -73,6 +75,10 @@ export function decodeForPrint(text: string): Uint8Array {
     bits -= 8;
   }
   return Uint8Array.from(out);
+}
+
+function inflatePrintable(text: string, out?: Uint8Array): Uint8Array {
+  return inflateSync(decodeForPrint(text.replace(/\s+/g, "")), { out });
 }
 
 /** The guide as compressed, printable text the addon decodes with LibDeflate. */
@@ -251,7 +257,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
   const compressed = [COMPRESSED_PREFIX, "WAYZ1:"].find(prefix => value.startsWith(prefix));
   if (compressed) {
     try {
-      value = strFromU8(inflateSync(decodeForPrint(value.slice(compressed.length).replace(/\s+/g, ""))));
+      value = strFromU8(inflatePrintable(value.slice(compressed.length)));
     } catch {
       throw new Error("This guide string is damaged or incomplete.");
     }
@@ -460,7 +466,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.66";
+export const GUIDE_ADDON_VERSION = "0.0.68";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide
@@ -527,13 +533,32 @@ function conflictingLegacyQuestId(dataset: Dataset, entry: QuestLogEntry, owner:
   return entry.questId;
 }
 
-/** Parse the SavedVariables JSON string the addon writes, or a pasted profile JSON. */
+/** Read the compressed, printable character snapshot from the in-game copy window. */
+export function parseProfileExport(text: string, dataset: Dataset): CharacterProfile {
+  const value = text.trim();
+  if (!value.startsWith(PROFILE_PREFIX)) throw new Error("Paste the character profile copied from /qr profile.");
+  try {
+    const payload = value.slice(PROFILE_PREFIX.length);
+    if (!payload || payload.length > MAX_PROFILE_BYTES * 2) throw new Error();
+    // A manual paste must not expand into an unbounded allocation on the UI thread.
+    const bytes = inflatePrintable(payload, new Uint8Array(MAX_PROFILE_BYTES + 1));
+    if (bytes.length > MAX_PROFILE_BYTES) throw new Error();
+    return profileFromJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes), dataset);
+  } catch {
+    throw new Error("This profile string is damaged or incomplete. Copy the whole /qr profile export again.");
+  }
+}
+
+/** Read raw profile JSON or the Lua assignment returned by desktop SavedVariables sync. */
 export function parseProfile(text: string, dataset: Dataset): CharacterProfile {
-  let value = text.trim();
+  const value = text.trim();
   const match = value.match(/^\s*[A-Za-z_]\w*ProfileJSON\s*=\s*"((?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*)"\s*$/m);
-  if (match) value = unescapeLua(match[1]);
-  value = value.replace(/^(?:QRPROFILE|WAYPROFILE):/, "");
+  return profileFromJson(match ? unescapeLua(match[1]) : value, dataset);
+}
+
+function profileFromJson(value: string, dataset: Dataset): CharacterProfile {
   const parsed = JSON.parse(value) as Omit<Partial<CharacterProfile>, "questsDone"> & { questsDone?: (number | string)[] };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Expected a character profile.");
   const questsDone = new Set<number>();
   const uncertain = new Set(parsed.ambiguousCompletedQuestIds ?? []);
   const sharedCompletions: number[][] = [];

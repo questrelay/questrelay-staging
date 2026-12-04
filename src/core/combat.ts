@@ -160,7 +160,8 @@ export function questStarterObjective(quest: Quest, stock?: ReadonlyMap<number, 
     return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null,
       locations: canOpen ? start.locations : lock.locations, itemAction: start.instruction };
   }
-  return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null, locations: start.locations,
+  const locations = start.requiresAnyItem && !start.requiresAnyItem.some(id => stock?.has(id)) ? [] : start.locations;
+  return { i: 0, type: "item", target: itemId, name: start.name, amount: 1, text: null, locations,
     itemAction: start.afterDungeonEncounter ?? start.itemAction };
 }
 
@@ -186,10 +187,13 @@ export function canLootNpc(dataset: Dataset, id: number | null | undefined, leve
 
 function usableItemSource(dataset: Dataset, source: string | undefined, id: number | undefined, stock: number | undefined,
   amount: number, level: number, mode: CombatMode, questLevel: number, race: number, reputations?: readonly ReputationState[],
-  professions?: readonly ProfessionState[], scriptedEncounter = false, fishingSkill = 1, character?: LootCharacter): boolean {
+  professions?: readonly ProfessionState[], scriptedEncounter = false, fishingSkill = 1, character?: LootCharacter,
+  disguisedVendor?: number): boolean {
   if (source === "vendor" || source === "dialogue") {
     const faction = raceInfo(dataset, race)?.faction[0];
-    return Boolean(id != null && faction && dataset.npcs[id]?.friendly?.includes(faction)) && (stock == null || stock >= amount);
+    const friendly = id != null && faction && (dataset.npcs[id]?.friendly?.includes(faction) ||
+      (source === "vendor" && id === disguisedVendor));
+    return Boolean(friendly) && (stock == null || stock >= amount);
   }
   if (source === "npc" || source === "fight") {
     return canLootNpc(dataset, id, level, mode, questLevel, race, reputations, scriptedEncounter);
@@ -270,7 +274,7 @@ export function eligibleItemLocations(dataset: Dataset, objective: QuestObjectiv
           camp.entries.some(id => !canLootNpc(dataset, id, playerLevel, at, questLevel, race, reputations))) return false;
       }
     }
-    return usableItemSource(dataset, point.source, point.sourceId, stock, point.source === "vendor" ? vendorPurchaseUnits(item, objective.amount) : objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill, character);
+    return usableItemSource(dataset, point.source, point.sourceId, stock, point.source === "vendor" ? vendorPurchaseUnits(item, objective.amount) : objective.amount, playerLevel, at, questLevel, race, reputations, professions, scriptedEncounter, point.fishingSkill, character, objective.disguisedVendor);
   }
   // An older objective pin can omit a profession restriction carried by its
   // catalog source. Apply that restriction before admitting the pin.

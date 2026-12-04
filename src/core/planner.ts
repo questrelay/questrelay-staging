@@ -131,6 +131,7 @@ interface PlannerState {
   initialHearthReadyMinutes: number;
   /** Starting purse plus modeled quest payouts, less hand-in fees. */
   moneyCopper: number;
+  jaedenarDisguiseUntil?: number;
   /** Paid bookings on the candidate route. Keep quest funds separate until
    * the final sequence can reserve all required purchases and hand-ins. */
   spentOnFlights: number;
@@ -2484,11 +2485,63 @@ function reserveBagPickups(state: PlannerState, stock: Map<number, number>, ques
   return needsLoot ? reserveObjectiveLoot(state, after, quest) : after;
 }
 
+function hasContactItem(state: PlannerState, item: number): boolean {
+  return state.bagItems.has(item) || !!state.character.equippedTrinkets?.includes(item) || state.wornExchangeItems.has(item);
+}
+
+const SHADOWY_POTION = 18802;
+const SHADOW_HOLD = { zone: 361, x: 35.4, y: 58.9 };
+
+function shadowHoldPotionPoint(state: PlannerState, from: Point): Location {
+  return located(from) && from.zone === SHADOW_HOLD.zone && journeyMinutes(state, from, SHADOW_HOLD) < 3
+    ? from : SHADOW_HOLD;
+}
+
+/** A resumed trip to the hold may need a refill. Delivering stardust already
+ * in the bag to Gorzeeki takes place entirely outside the hold. */
+function shadowHoldSupply(state: PlannerState, quest: Quest) {
+  if (!quest.jaedenarDisguise || (quest.id === 7625 && state.inLog.has(quest.id) &&
+      (state.ready.has(quest.id) || state.bagItems.has(18687)))) return;
+  if (state.jaedenarDisguiseUntil && state.jaedenarDisguiseUntil >
+      state.minutes + journeyMinutes(state, state.position, SHADOW_HOLD) + 5) return;
+  const item = state.dataset.items[SHADOWY_POTION];
+  const vendor = state.dataset.npcs[14437];
+  const point = vendor?.locations.find(p => located(p) && !state.prefs.excludedZones.includes(p.zone));
+  const held = state.bagItems.has(SHADOWY_POTION);
+  const copper = held ? 0 : vendorPurchaseCopper(item, 1, 14437);
+  const quantity = vendorPurchaseUnits(item, 1);
+  if (state.prefs.excludedZones.includes(SHADOW_HOLD.zone) || copper == null ||
+      (!held && (!point || state.moneyCopper < copper || !state.bagSpace.fitsAddition(state.bagItems, SHADOWY_POTION, quantity)))) return null;
+  return { item, vendor, point, copper, quantity };
+}
+
+function prepareShadowHoldVisit(state: PlannerState, quest: Quest): boolean {
+  const supply = shadowHoldSupply(state, quest);
+  if (supply == null) return supply !== null;
+  if (supply.copper && supply.point) {
+    moveTo(state, supply.point, "Travel to Gorzeeki Wildeyes");
+    state.minutes += AUCTION_PURCHASE_MINUTES;
+    addStep(state, { kind: "collect", title: `Buy ${supply.item.name} ×${supply.quantity} from ${supply.vendor.name}`,
+      zone: supply.point.zone, x: supply.point.x, y: supply.point.y, npcId: supply.vendor.id,
+      questId: quest.id, questName: quest.name, vendorCopper: supply.copper,
+      shoppingItem: { id: SHADOWY_POTION, quantity: supply.quantity, bagTarget: supply.quantity } });
+    state.bagItems.set(SHADOWY_POTION, supply.quantity);
+  }
+  const at = shadowHoldPotionPoint(state, state.position);
+  moveTo(state, at, "Travel to Shadow Hold");
+  addStep(state, { kind: "use", title: "Drink a Shadowy Potion for the Jaedenar disguise",
+    detail: "Keep Taint of Shadow active while speaking to the inhabitants of Shadow Hold.",
+    zone: at.zone, x: at.x, y: at.y, sourceItem: SHADOWY_POTION, questId: quest.id, questName: quest.name });
+  spendBagItem(state, SHADOWY_POTION, 1);
+  state.jaedenarDisguiseUntil = state.minutes + 20;
+  return true;
+}
+
 function canPickUpQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon): boolean {
   if (state.character.bagFreeSlots != null && !state.inLog.has(quest.id) &&
       (quest.itemOnAccept || quest.sourceItem || quest.alternateStarterItems?.length) && !pickupBagStock(state, quest, level)) return false;
   if (quest.requiredWrit && !state.bagItems.has(quest.requiredWrit)) return false;
-  if (quest.requiredContactItem && !state.bagItems.has(quest.requiredContactItem)) return false;
+  if (quest.requiredContactItem && !hasContactItem(state, quest.requiredContactItem)) return false;
   if (quest.starterEncounter && state.inLog.has(quest.id) && !state.ready.has(quest.id) && !state.bagItems.has(quest.sourceItem!))
     return planStarterEncounter(state, quest, state.position, level) != null;
   return state.inLog.has(quest.id) || !quest.sourceItem || plannedQuestStart(state, quest, state.position, level, mode, dungeon) != null;
@@ -2675,6 +2728,8 @@ function questWork(state: PlannerState, quest: Quest, level = state.level, mode 
 }
 
 function canWorkQuest(state: PlannerState, quest: Quest, level = state.level, mode = outdoorCombat(state), dungeon?: Dungeon, withSummons = false): boolean {
+  const disguise = quest.jaedenarDisguise && shadowHoldSupply(state, quest);
+  if (disguise === null) return false;
   if (quest.turnInHelpers?.length && !withSummons) return false;
   if (quest.activeParent && state.character.bagFreeSlots != null && state.dataset.questById.get(quest.activeParent)?.suppliedBundle) {
     // The Warsong couriers check room for their signed replies before taking
@@ -2694,7 +2749,8 @@ function canWorkQuest(state: PlannerState, quest: Quest, level = state.level, mo
   if (!canPickUpQuest(state, quest, level, mode, dungeon)) return false;
   const objectives = questWork(state, quest, level, mode, dungeon);
   if (!objectives) return false;
-  let remainingCopper = state.moneyCopper;
+  // The first quest's normal use objective already includes the potion lot.
+  let remainingCopper = state.moneyCopper - (disguise && quest.id !== 7623 ? disguise.copper : 0);
   return objectives.every(o => {
     if (o.type === "talk" && !canSpeakToNpc(state, o.target)) return false;
     if (o.supplierQuest && o.exchangeInput && (state.bagItems.get(o.exchangeInput.id) ?? 0) < Math.ceil(o.amount * o.exchangeInput.perItem)) return false;
@@ -3167,6 +3223,7 @@ function farmInputLocations(state: PlannerState, quest: Quest, record: Repeatabl
 }
 
 function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInputs = false, record = state.repSources.get(quest.id), summoning = false): boolean {
+  if (quest.jaedenarDisguise && shadowHoldSupply(state, quest) === null) return false;
   if (state.inLog.has(quest.id) && (state.unmeasuredTimers.has(quest.id) ||
     (state.importedDeadlines.get(quest.id) ?? Infinity) <= state.minutes)) return false;
   if (quest.liveTurnIn) return false;
@@ -3175,7 +3232,7 @@ function reputationQuestAllowed(state: PlannerState, quest: Quest, acquiringInpu
   // Offers and hand-ins require at least a Neutral reaction on both sides.
   // The actual contact can be neutral even when the faction paying the reward hates the player.
   if (quest.requiredContactItem) {
-    if (!state.bagItems.has(quest.requiredContactItem)) return false;
+    if (!hasContactItem(state, quest.requiredContactItem)) return false;
   } else {
     if (quest.end?.type === "npc" && !canSpeakToNpc(state, quest.end.id)) return false;
     if (!state.inLog.has(quest.id) && !quest.sourceItem && !carriedStarter(state, quest) &&
@@ -4494,6 +4551,18 @@ function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: n
   if (baseRegion != null) regions.add(baseRegion);
   let minutes = 0;
   let cursor: Point = state.position;
+  if (quest.jaedenarDisguise && quest.id !== 7623) {
+    const supply = shadowHoldSupply(state, quest);
+    if (supply) {
+      if (supply.copper && supply.point) {
+        minutes += journeyMinutes(state, cursor, supply.point) + AUCTION_PURCHASE_MINUTES;
+        cursor = supply.point;
+      }
+      const at = shadowHoldPotionPoint(state, cursor);
+      minutes += journeyMinutes(state, cursor, at);
+      cursor = at;
+    }
+  }
   if (!alreadyAccepted || recovery) {
     minutes += pickupTripMinutes(state, quest, cursor, start);
     cursor = start;
@@ -4642,13 +4711,21 @@ export function inspectQuestCandidate(state: PlannerState, id: number): string[]
   if (q.replacesStarterFor) reasons.push(`Replacement for missing starter of quest ${q.replacesStarterFor}`);
   if (!held && state.character.bagFreeSlots != null && (q.itemOnAccept || q.sourceItem || q.alternateStarterItems?.length) &&
       !pickupBagStock(state, q, state.level)) reasons.push("Make room in your bags for the item needed at quest pickup");
-  if (!held && !plannedQuestStart(state, q)) reasons.push("No usable pickup contact or starter in this snapshot");
-  if (!deliveryLocation(state, q.end)) reasons.push("No mapped hand-in contact");
+  if (!held && !plannedQuestStart(state, q)) {
+    reasons.push(q.start?.instruction && !bestLocation(q.start) ? contactDirections("Unmapped pickup at", q.start)
+      : "No usable pickup contact or starter in this snapshot");
+  }
+  if (!deliveryLocation(state, q.end)) {
+    reasons.push(q.end?.instruction && !bestLocation(q.end) ? contactDirections("Unmapped hand-in at", q.end)
+      : "No mapped hand-in contact");
+  }
   if (q.rewardMoney < -state.moneyCopper) reasons.push("Insufficient money for the hand-in fee");
   if (q.dungeonVendorKit && dungeonKitPurchase(state, q) === null)
     reasons.push("The personal ritual kit is incomplete and its missing tools cannot be purchased with this character snapshot");
+  if (q.jaedenarDisguise && shadowHoldSupply(state, q) === null)
+    reasons.push("A Shadowy Potion is needed for Shadow Hold and this character cannot obtain the refill from Gorzeeki");
   if (q.requiredWrit && !state.bagItems.has(q.requiredWrit)) reasons.push("Required Craftsman's Writ is absent");
-  if (q.requiredContactItem && !state.bagItems.has(q.requiredContactItem)) reasons.push("Missing the disguise required to speak to the quest contact");
+  if (q.requiredContactItem && !hasContactItem(state, q.requiredContactItem)) reasons.push(q.start?.instruction ?? "Missing the item required to speak to the quest contact");
   if (q.requiredParcel && held && !state.bagItems.has(q.requiredParcel) && !state.wornExchangeItems.has(q.requiredParcel)) reasons.push("Required courier item is absent from the bags and equipment");
   if (!pickupPrerequisitesMet(state, q)) reasons.push("Prerequisite turn-ins missing");
   if (conflictsWithLog(state, q)) reasons.push("Closed by quest history, an active alternative or an owned starter");
@@ -5751,13 +5828,13 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
   }
   if (state.ready.has(quest.id) || !quest.objectives.some(o => o.supplierQuest || o.summonQuest)) return;
   const supplies = quest.objectives.flatMap(o => {
-    const item = o.exchangeInput?.id ?? o.target;
-    const count = Math.ceil((o.exchangeInput?.perItem ?? 1) * o.amount);
+    const item = o.exchangeInput?.id ?? o.requiredTool ?? o.target;
+    const count = o.requiredTool && !o.exchangeInput ? 1 : Math.ceil((o.exchangeInput?.perItem ?? 1) * o.amount);
     return o.supplierQuest && item != null && (state.bagItems.get(item) ?? 0) < count ? [{ objective: o, item, count }] : [];
   });
   const missing = supplies.map(s => s.objective);
   const suppliers = [...new Set(missing.map(o => o.supplierQuest!))].map(id => state.dataset.questById.get(id));
-  if (suppliers.some(s => !s || state.done.has(s.id) || !state.index.eligibleQuestIds.has(s.id))) return;
+  if (suppliers.some(s => !s || (!state.index.summonHelpers.has(s.id) && !state.index.eligibleQuestIds.has(s.id)))) return;
   const funded = new Map(state.bagItems);
   for (const { item, count } of supplies) funded.set(item, count);
   if (!state.inLog.has(quest.id)) applyPickupItems(funded, quest, carriedStarter(state, quest) ?? quest.sourceItem,
@@ -5769,7 +5846,7 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
     const start = plannedQuestStart(trial, quest);
     if (!start || trial.index.dungeonAt(start) || trial.prefs.excludedZones.includes(start.zone) ||
       slotsForPickup(trial, quest) > freeQuestSlots(trial)) return;
-    const instructions = [...missing, ...work.filter(o => o.summonQuest)].map(o => o.instruction).filter(Boolean);
+    const instructions = [...new Set([...missing, ...work.filter(o => o.summonQuest)].map(o => o.instruction).filter(Boolean))];
     addPickup(trial, quest, dungeon, instructions.join(" ") || (missing.length ? "Collect the required quest rewards while this quest is in your log." : "Prepare for the encounter while the quest is in your log."));
   }
   if (quest.suppliedBundle) {
@@ -5778,7 +5855,8 @@ function planSuppliedQuest(state: PlannerState, quest: Quest, dungeon?: Dungeon)
     if (!openQuestBundle(trial, quest, contents)) return;
   }
   for (const supplier of suppliers) {
-    if (!supplier || !isQuestAvailable(trial, supplier, true) || !canWorkQuest(trial, supplier)) return;
+    if (!supplier || !isQuestAvailable(trial, supplier, true, state.index.summonHelpers.has(supplier.id)) || !canWorkQuest(trial, supplier)) return;
+    if (trial.done.has(supplier.id)) trial.xpCounted.add(supplier.id);
     addQuest(trial, supplier);
     if (!completedQuestInTime(trial, supplier)) return;
   }
@@ -5894,7 +5972,8 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       kind,
       title,
       detail: shop
-        ? `${shop}${stock}${craftAlternative}${purchase?.unverifiedPrice ? " · Confirm the price at this vendor" : ""} · Quest: ${quest.name}`
+        ? [`${shop}${stock}${craftAlternative}${purchase?.unverifiedPrice ? " · Confirm the price at this vendor" : ""}`,
+          objective.disguisedVendor && objective.instruction, `Quest: ${quest.name}`].filter(Boolean).join(" · ")
         : [objective.picksUpReusableTool && !objective.instruction && location.sourceId && state.dataset.npcs[location.sourceId]
           ? `Speak with ${state.dataset.npcs[location.sourceId].name}`
           : kind === "collect" && !objective.itemAction ? itemSourceHint(state.dataset, location) : null,
@@ -5915,12 +5994,15 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
       objectiveIndex: objective.i,
       shoppingItem,
+      ...(quest.jaedenarDisguise && objective.type === "use" && objective.target === SHADOWY_POTION ? { sourceItem: SHADOWY_POTION } : {}),
       ...(purchase?.kind === "auction" && { auctionPurchase: true }),
       ...(ridingFee != null ? { ridingFee } : {}),
       ...(purchase?.copper != null ? { vendorCopper: purchase.copper, vendorStanding: purchase.standing } : {}),
       objectiveRefs: (objective.containerContents ?? [objective]).map(o => ({ questId: quest.id, index: o.i, name: objective.componentOf ?? o.name ?? undefined })),
       optional: isProfessionQuest(quest),
     });
+    if (quest.jaedenarDisguise && objective.type === "use" && objective.target === SHADOWY_POTION)
+      state.jaedenarDisguiseUntil = state.minutes + 20;
     if (objective.picksUpReusableTool && objective.target != null) state.bagItems.set(objective.target, 1);
     const startingXp = state.xpTotal;
     if (objective.summonQuest && location.source === "fight" && location.sourceId != null) {
@@ -5951,6 +6033,7 @@ function addQuest(state: PlannerState, quest: Quest, withSummons = false): void 
     return;
   }
   if (quest.pickupChoice) acceptOfferedPath(state, quest);
+  if (quest.jaedenarDisguise && (quest.id !== 7623 || readyToTurnIn) && !prepareShadowHoldVisit(state, quest)) return;
   const alreadyAccepted = quest.instantTurnIn || state.inLog.has(quest.id);
   const objectives = readyToTurnIn ? [] : questWork(state, quest)!;
   const current: Location = {
@@ -6579,6 +6662,7 @@ function estimateDungeonRoute(
 
 /** Accept work from a nearby giver without awarding its completion rewards. */
 function addPickup(state: PlannerState, quest: Quest, dungeon?: Dungeon, work?: string): void {
+  if (quest.jaedenarDisguise && quest.start?.zone === SHADOW_HOLD.zone && !prepareShadowHoldVisit(state, quest)) return;
   const start = plannedQuestStart(state, quest);
   if (!start) return;
   if (start.encounterPlan) performStarterEncounter(state, quest, start.encounterPlan);
@@ -6644,6 +6728,7 @@ function finishDeferredQuests(state: PlannerState, deficits?: ReadonlyMap<number
 /** Return the actual XP granted so the dungeon card can list its rewards. */
 function addTurnIn(state: PlannerState, quest: Quest, run?: Dungeon): number | undefined {
   if (!reputationQuestAllowed(state, quest)) return;
+  if (quest.jaedenarDisguise && quest.end?.zone === SHADOW_HOLD.zone && !prepareShadowHoldVisit(state, quest)) return;
   if (quest.pickupChoice) acceptOfferedPath(state, quest);
   const end = deliveryLocation(state, quest.end);
   if (!end) return;

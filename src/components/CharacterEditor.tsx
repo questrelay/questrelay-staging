@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { CharacterProfile } from "../core/types";
 import { classInfo, raceClassAllowed, raceInfo } from "../core/data";
-import { parseProfile } from "../core/addon";
+import { parseProfileExport } from "../core/addon";
 import { emptyCharacter, groundTravelPace } from "../core/guide";
 import { useApp } from "../state";
 import { Badge, Button, Field, Stepper, TextInput } from "./ui";
@@ -49,7 +49,7 @@ export function CharacterEditor({
 
   const importPaste = async () => {
     try {
-      const parsed = parseProfile(paste, dataset);
+      const parsed = parseProfileExport(paste, dataset);
       const result = await setProfile(parsed);
       if (!result) return;
       onChange({ ...result.character });
@@ -57,7 +57,7 @@ export function CharacterEditor({
       setPaste("");
       if (result.saved) notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
     } catch (error) {
-      notify(`Could not read that profile: ${String(error)}`, "error");
+      notify(error instanceof Error ? error.message : "Could not read that profile.", "error");
     }
   };
 
@@ -103,8 +103,9 @@ export function CharacterEditor({
 
       {pasting && (
         <div className="inline-import">
-          <p className="muted small">In game, type <code>/qr profile</code> and paste the text here. Visit dry outdoor ground once to record your usable mounts.</p>
-          <textarea className="text-area" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPROFILE:{...}" />
+          <label className="muted small" htmlFor="character-profile-paste">Type <code>/qr profile</code> in game, copy the profile string, and paste it here.</label>
+          <textarea className="text-area" id="character-profile-paste" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPZ1:…" spellCheck={false} />
+          <p className="muted small">Visit dry outdoor ground once to record your usable mounts.</p>
           <div className="row end">
             <Button size="sm" variant="ghost" onClick={() => setPasting(false)}>Cancel</Button>
             <Button size="sm" variant="primary" onClick={importPaste} disabled={!paste.trim()}>Import profile</Button>

@@ -65,6 +65,14 @@ def apply_quest(q):
             if objective["type"] == "creature" and objective["target"] == 9518:
                 objective.update(locations=[waypoint(SHADOW_HOLD)],
                                  instruction="Enter Shadow Hold at 35.4, 58.9. Continue past the equipment room to Rakaiah (38.3, 50.5).")
+    elif q["id"] in (7624, 7625):
+        # The same interior mesh gap blocks both Ulathek and Ur'dan. Keep the
+        # real NPC in the objective and direct the player from the last mapped tunnel.
+        npc = 14523 if q["id"] == 7624 else 14522
+        for objective in q["objectives"]:
+            for point in objective["locations"]:
+                if point.get("sourceId") == npc:
+                    point.update({k: v for k, v in waypoint(SHADOW_HOLD).items() if k != "source"})
     elif q["id"] == 7761:
         q["start"]["instruction"] = "Take the right-hand hallway as you face the Blackrock Spire entrance inside Blackrock Mountain."
 

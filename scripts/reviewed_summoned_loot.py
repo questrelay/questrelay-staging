@@ -247,7 +247,13 @@ def apply(quest, row, spawns):
         hunt = next(o for o in quest["objectives"] if o["target"] == 16143)
         # The invasion changes zones independently of the character's quest
         # log. Only recorded objective completion establishes this kill.
-        hunt["manualAction"] = "During an active Scourge Invasion, weaken the necrotic crystal and use Necrotic Runes to challenge a cultist at its circle."
+        hunt["manualAction"] = ("During an active Scourge Invasion, kill the defenders until the Necrotic Shard is damaged. "
+                                "Spend 8 Necrotic Runes at a summoning circle to challenge a cultist, then kill the Shadow of Doom.")
+        quest["liveTurnIn"] = hunt["manualAction"] + " Return to Commander Thomas Helleran at Light's Hope Chapel."
+    if qid == 9364:
+        clones = next(o for o in quest["objectives"] if o["target"] == 16479)
+        clones["instruction"] = ("With the Prismatic Shell in your bags, cast Polymorph on a Spitelash naga in Azshara. "
+                                 "Wait for the sheep to split, then kill the fleeing clones. Repeat until you have killed 50.")
     if qid == 434:
         # Forever extra.trigger_end is the observation spot. The conversation
         # must finish before either NPC is attacked.

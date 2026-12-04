@@ -146,6 +146,13 @@ local function wrap(text, width)
   return table.concat(lines, "\n")
 end
 
+local function compressedCopy(prefix, text)
+  local deflate = getDeflate()
+  if not (deflate and deflate.CompressDeflate and deflate.EncodeForPrint) then return end
+  local ok, packed = pcall(deflate.CompressDeflate, deflate, text, { level = 1 })
+  if ok and packed then return wrap(prefix .. deflate:EncodeForPrint(packed), 200) end
+end
+
 local function bundleField(rows)
   if not rows then return "" end
   local out = {}
@@ -232,14 +239,7 @@ function QuestRelay:EncodeGuide()
   local guide = self:GetGuide()
   if not guide then return nil end
   local text = self:EncodeGuideText(guide)
-  local deflate = getDeflate()
-  if deflate and deflate.CompressDeflate and deflate.EncodeForPrint then
-    local ok, packed = pcall(deflate.CompressDeflate, deflate, text, { level = 1 })
-    if ok and packed then
-      return wrap("QRZ1:" .. deflate:EncodeForPrint(packed), 200)
-    end
-  end
-  return text
+  return compressedCopy("QRZ1:", text) or text
 end
 
 local function selectGuide(relay, key, imported)
@@ -470,8 +470,10 @@ function QuestRelay:PrintTextChunks(text)
     return
   end
   local chunk = 220
-  for index = 1, #text, chunk do
-    DEFAULT_CHAT_FRAME:AddMessage("|cff9dc2ff" .. text:sub(index, index + chunk - 1) .. "|r")
+  for line in text:gmatch("[^\r\n]+") do
+    for index = 1, #line, chunk do
+      DEFAULT_CHAT_FRAME:AddMessage("|cff9dc2ff" .. line:sub(index, index + chunk - 1) .. "|r")
+    end
   end
 end
 
@@ -554,8 +556,12 @@ function QuestRelay:CreateTextWindow()
   refresh:SetText("Refresh")
   refresh:SetScript("OnClick", function()
     if frame.refresh then
-      local text = frame.refresh()
+      local text, reason = frame.refresh()
       edit:SetText(text or "")
+      if not text then
+        frame.status:SetText(reason or "Could not refresh. Try again.")
+        return
+      end
       edit:SetFocus()
       edit:HighlightText()
       frame.status:SetText("Refreshed and selected. Press Ctrl+C.")
@@ -599,18 +605,30 @@ function QuestRelay:ShowTextWindow(title, text, hint, refresh)
   frame.edit:HighlightText()
 end
 
+local function profileCopy(json)
+  if not json or json == "" then return nil, "Could not build the profile yet. Log in completely and try again." end
+  local text = compressedCopy("QRPZ1:", json)
+  if not text then return nil, "Could not compress the profile. Check the Quest Relay addon installation." end
+  return text
+end
+
 function QuestRelay:ShowProfileWindow()
-  local text = self:ProfileJSON()
-  if not text or text == "" then
-    self:Print("Could not build the profile yet. Log in completely and try again.")
-    return
-  end
+  local function currentCopy() return profileCopy(self:ProfileJSON()) end
+  local text, reason = currentCopy()
+  if not text then self:Print(reason) return end
   self:ShowTextWindow(
     "Character profile",
     text,
     "Paste this on the Addon page under Character profile. Visit dry outdoor ground once to record usable mounts.",
-    function() return QuestRelay:ProfileJSON() end
+    currentCopy
   )
+end
+
+function QuestRelay:PrintProfile()
+  local text, reason = profileCopy(self:UpdateProfile())
+  if not text then self:Print(reason) return end
+  self:Print("Profile string follows. Copy all lines into the app's Character profile field.")
+  self:PrintTextChunks(text)
 end
 
 function QuestRelay:ShowExportWindow()

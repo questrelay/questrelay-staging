@@ -175,7 +175,12 @@ export function* catalogCases(data, hasRace, hasClass, applyOverrides, onlyIds) 
       if (unfit) yield { ...context, race: unfit.id, cls: unfit.classes[0], probe: "wrong race", profile };
       const untrained = data.meta.races.find(r => r.id === race).classes.find(id => !hasClass(quest, id));
       if (untrained) yield { ...context, cls: untrained, probe: "wrong class", profile };
-      if ((!record || record.schedule === "once") && !quest.replacesStarterFor &&
+      const repeatableSummonSupply = quest.repeatableExchange && parent?.objectives.some(o => o.summonQuest && o.supplierQuest === quest.id);
+      if (repeatableSummonSupply) {
+        // The crate can restore a spent candle while Proving Allegiance is active.
+        // Once the parent has been turned in, the exchange really is closed.
+        yield { ...context, probe: "completed", profile: { ...profile, questLog: [], questsDone: [...done, quest.id, parent.id] } };
+      } else if ((!record || record.schedule === "once") && !quest.replacesStarterFor &&
         !catalog.quests.some(q => q.turnInHelpers?.includes(quest.id) || q.objectives.some(o => o.summonQuest === quest.id)))
         yield { ...context, probe: "completed", profile: { ...profile, questsDone: [...done, quest.id] } };
       yield { ...context, probe: "excluded", profile };

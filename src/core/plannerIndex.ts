@@ -1,4 +1,5 @@
 import { minimumCrystalKills, sharedCampAt } from "./lootTiming";
+import { summonQuestParents } from "./guide";
 import { questOfferRelations } from "./questOfferRelations";
 import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
 import { canDoUnmappedInstanceObjective, canPickChestLock, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
@@ -34,7 +35,7 @@ export class PlannerQuestIndex {
   readonly requiredItemsByQuest = new Map<number, Set<number>>();
   readonly questMaterials = new Set<number>();
   readonly gateSpells = new Set<number>();
-  readonly summonHelpers = new Set<number>();
+  readonly summonHelpers: Set<number>;
 
   objectivesFor(quest: Quest): PlannedObjective[] {
     return this.logObjectives.get(quest.id) ?? quest.objectives;
@@ -211,6 +212,7 @@ export class PlannerQuestIndex {
 
   constructor(private readonly dataset: Dataset, private readonly request: PlanRequest) {
     const { character, preferences } = request;
+    this.summonHelpers = new Set(summonQuestParents(dataset.quests).keys());
     const relations = questOfferRelations(dataset);
     this.exclusiveWith = relations.exclusiveWith;
     this.heldConflicts = relations.heldConflicts;
@@ -225,7 +227,6 @@ export class PlannerQuestIndex {
       for (const objective of quest.objectives) {
         if (objective.type === "item" && objective.target && dataset.items[objective.target]?.vendorRequirements)
           this.standingPricedQuests.add(quest.id);
-        if (objective.summonQuest) this.summonHelpers.add(objective.summonQuest);
         for (const id of objective.assemblyParts ?? []) required.add(id);
         for (const id of objective.summonReagents ?? []) required.add(id);
         if (objective.exchangeInput) required.add(objective.exchangeInput.id);

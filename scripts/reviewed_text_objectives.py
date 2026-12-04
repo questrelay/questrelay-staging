@@ -9,7 +9,6 @@ import json
 # pickups and return visits whose only gameplay action is speaking to the NPC.
 UNRESOLVED = {
     3912: "Use the Videre Elixir at the Gadgetzan graveyard and reach Gaeriyan as a ghost.",
-    7623: "Obtain the Shadowy Potion and reach Lord Banehollow in disguise.",
     92521: "Spy on the imp at the tower. The location that awards credit is unverified.",
     93122: "Investigate both centaur camps and maintain Gelkis standing. The required standing is unverified.",
     94901: "Collect Gustjumper frogs. The required quantity and source are unverified.",
@@ -59,7 +58,45 @@ def apply(quest, row, spawns, choose_entity, starter_items):
     if qid in UNRESOLVED:
         quest.setdefault("unresolvedRequirements", []).append(UNRESOLVED[qid])
     if qid == 5640:
-        quest["liveTurnIn"] = "The referral names Rohan in Stormwind, but his recorded location is Ironforge. The current recipient is unconfirmed."
+        # The objective names Rohan in Stormwind. The Darnassus dwarf priest's
+        # report and quest 5640's Questie end relation agree on the cathedral.
+        assert quest["end"]["id"] == 376
+        quest["objectivesText"] = "Speak with High Priestess Laurena in the Cathedral of Light in Stormwind."
+    if qid in (7623, 7624, 7625):
+        # Taint of Shadow grants access to the Jaedenar contacts for 20 minutes.
+        # Gorzeeki and the final delivery of the stardust are outside the hold.
+        quest["jaedenarDisguise"] = True
+        quest["orderedObjectives"] = True
+    if qid == 7623:
+        # Wowhead quest 7623 and item 18802: Gorzeeki sells the disguise in
+        # the Burning Steppes; drink it before entering Shadow Hold in Felwood.
+        quest["objectives"].append({"i": 1, "type": "use", "target": 18802, "amount": 1,
+            "name": "Shadowy Potion", "text": None, "actionTitle": "Drink a Shadowy Potion at the entrance to Shadow Hold",
+            "instruction": "Enter the hold in disguise and follow the tunnels to Lord Banehollow.",
+            "locations": [waypoint(361, 35.4, 58.9)],
+            "exchangeInput": {"id": 18802, "perItem": 1, "locations": [
+                {**p, "source": "vendor", "sourceId": 14437} for p in quest["start"]["locations"]]}})
+    elif qid == 7624:
+        for obj in quest["objectives"]:
+            if obj.get("target") == 18719:
+                obj["instruction"] = "In disguise, speak to Ulathek across the bridge in Shadow Hold. Defeat him once he turns hostile and take his heart."
+    elif qid == 7625:
+        dust, = quest["objectives"]
+        assert dust["target"] == 18687
+        dust["disguisedVendor"] = 14522
+        dust["instruction"] = "While disguised, buy the stardust from Ur'dan beside Lord Banehollow. The base price is 150 gold; personal discounts may apply."
+    elif qid in (7621, 7622):
+        quest["requiredContactItem"] = 18646
+        quest["start"]["instruction"] = "Equip the Eye of Divinity to see Eris Havenfire."
+        quest["end"]["instruction"] = "Equip the Eye of Divinity to see Eris Havenfire."
+        if qid == 7622:
+            obj, = quest["objectives"]
+            obj.update(name="Fleeing peasants", actionTitle="Save 50 peasants before 15 die",
+                       instruction="Cure disease and heal the peasants as they flee the cave toward Eris. Check the Death Post for casualties.",
+                       locations=quest["start"]["locations"])
+    elif qid == 7636:
+        for obj in quest["objectives"]:
+            obj["instruction"] = "Find the demon's disguised patrol, speak to reveal its true form, then defeat it without help or a pet."
     if qid in (96339, 96383):
         quest["liveOffer"] = "The innkeeper must have this character's legacy reward package."
     if qid in (78307, 78699):
@@ -68,6 +105,10 @@ def apply(quest, row, spawns, choose_entity, starter_items):
         quest["liveOffer"] = "Find the fallen Night Watch guard. The available spawn varies."
     if qid in (93173, 94898):
         quest["routeRestriction"] = f"The Forever quest record labels this quest {('unused' if qid == 93173 else 'temporarily disabled')}."
+    if qid == 92454:
+        # The voucher's three companion choices and zero XP agree across five
+        # Forever builds. No observed collector links the quest to an NPC ID.
+        quest.update(xp=0, rewardItems=[{"id": item, "count": 1, "choice": True} for item in (13584, 13583, 13582)])
     if qid in FOREVER_PARCELS:
         parcel = row["source_item_id"] or quest.get("sourceItem")
         if not parcel:
@@ -76,10 +117,11 @@ def apply(quest, row, spawns, choose_entity, starter_items):
             quest["sourceItem"] = None
         quest["requiredParcel"] = quest["itemOnAccept"] = parcel
 
-    if qid in (3801, 3802):
-        quest["liveOffer"] = "Speak to Franclorn Forgewright at his tomb in Blackrock Mountain while in ghost form."
     if qid == 3801:
-        quest["liveTurnIn"] = "Franclorn can only be contacted in ghost form."
+        quest["liveOffer"] = "In ghost form, cross the chain to the central tomb in Blackrock Mountain. Go downstairs to Franclorn Forgewright and listen to his story."
+        quest["liveTurnIn"] = "In ghost form, listen to Franclorn's whole story, then speak to him again for the follow-up."
+    if qid == 3802:
+        quest["liveOffer"] = "Speak to Franclorn Forgewright at his tomb in Blackrock Mountain while in ghost form."
 
     if qid == 8240:
         # m_quest.extra.required_source_items lists the nine colors as alternatives.

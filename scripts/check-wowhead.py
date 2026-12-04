@@ -24,7 +24,7 @@ CHECKS = {"mixed_npc_drop_evidence", "no_mapped_objective_source", "no_mapped_st
 API = "https://nether.wowhead.com/forever/tooltip/"
 
 
-def download(key, cache):
+def download(key, cache, *, api=API):
     kind, identity = key
     file = cache / f"{kind}-{identity}.json"
     if file.exists():
@@ -32,7 +32,7 @@ def download(key, cache):
     for attempt in range(3):
         try:
             time.sleep(0.22)
-            with urlopen(f"{API}{kind}/{identity}", timeout=14) as response:
+            with urlopen(f"{api}{kind}/{identity}", timeout=14) as response:
                 data = json.load(response)
             break
         except HTTPError as error:

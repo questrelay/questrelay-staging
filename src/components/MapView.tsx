@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CharacterProfile, Dataset, GuideStep, Zone } from "../core/types";
 import { activeWalkingLeg, hasMapPosition, mapLegs, nearbyWalkingPaths, projectPoint, projectWalk, type MapOrigin } from "./mapWalks";
-import { panMapViewport, zoomMapViewport, type MapViewport } from "../core/mapViewport";
+import { atlasZoomLimit, MAP_ZOOM_STEP, panMapViewport, zoneZoomLimit, zoomMapViewport, type MapViewport } from "../core/mapViewport";
 import { useApp } from "../state";
+import { MapTerrainOverlay } from "./MapTerrainOverlay";
 import { Segmented } from "./ui";
 import { Map as MapIcon, Minus, Plus, RotateCcw } from "lucide-react";
 
@@ -12,10 +13,11 @@ const MAP_ROOT = `${import.meta.env.BASE_URL}data/forever/maps`;
  * Wheel/drag navigation for an SVG map, in the same spirit as the WoW world map:
  * the cursor is the zoom focus, and dragging pans while zoomed in.
  */
-function useMapViewport(baseW: number, baseH: number) {
+function useMapViewport(baseW: number, baseH: number, limitAt: (fittedWidth: number, x: number, y: number) => number) {
   const [view, setView] = useState<MapViewport>({ x: 0, y: 0, w: baseW, h: baseH });
   const [dragging, setDragging] = useState(false);
-  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [svg, setSvg] = useState<SVGSVGElement | null>(null);
+  const [fittedWidth, setFittedWidth] = useState(0);
   const drag = useRef<{
     pointerId: number;
     startX: number;
@@ -26,6 +28,26 @@ function useMapViewport(baseW: number, baseH: number) {
     moved: boolean;
   } | null>(null);
   const dragged = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!svg) return;
+    let previousWidth = 0;
+    const measure = () => {
+      const width = svg.getBoundingClientRect().width;
+      if (!width || width === previousWidth) return;
+      previousWidth = width;
+      setFittedWidth(width);
+      setView(current => {
+        const scale = baseW / current.w;
+        const limit = limitAt(width, current.x + current.w / 2, current.y + current.h / 2);
+        return scale > limit ? zoomMapViewport(current, baseW, baseH, limit / scale, 0.5, 0.5, limit) : current;
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [svg, baseW, baseH, limitAt]);
 
   const reset = useCallback(() => setView({ x: 0, y: 0, w: baseW, h: baseH }), [baseW, baseH]);
   const reveal = useCallback((x: number, y: number) => {
@@ -41,9 +63,12 @@ function useMapViewport(baseW: number, baseH: number) {
 
   const zoomAt = useCallback(
     (factor: number, px = 0.5, py = 0.5) => {
-      setView((current) => zoomMapViewport(current, baseW, baseH, factor, px, py));
+      setView(current => {
+        const limit = limitAt(fittedWidth, current.x + px * current.w, current.y + py * current.h);
+        return zoomMapViewport(current, baseW, baseH, factor, px, py, limit);
+      });
     },
-    [baseW, baseH],
+    [baseW, baseH, fittedWidth, limitAt],
   );
 
   useEffect(() => {
@@ -51,21 +76,24 @@ function useMapViewport(baseW: number, baseH: number) {
   }, [reset]);
 
   useEffect(() => {
-    const element = svgRef.current;
-    if (!element) return;
+    if (!svg) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      const rect = element.getBoundingClientRect();
+      const rect = svg.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
+      // Wheel events use pixels, lines or pages. Keep fractional trackpad movement.
+      const unitsPerNotch = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 100
+        : event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 3 : 1;
+      const ticks = -event.deltaY / unitsPerNotch;
       zoomAt(
-        Math.exp(-event.deltaY * 0.0015),
+        MAP_ZOOM_STEP ** ticks,
         (event.clientX - rect.left) / rect.width,
         (event.clientY - rect.top) / rect.height,
       );
     };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [svg, zoomAt]);
 
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -120,15 +148,19 @@ function useMapViewport(baseW: number, baseH: number) {
   /** A drag must not also select the zone underneath the pointer. */
   const consumeClick = () => dragged.current;
 
+  const zoom = baseW / view.w;
   return {
     view,
-    svgRef,
+    svgRef: setSvg,
+    fittedWidth,
+    zoom,
     // Keep the SVG's hit area exactly on the artwork. Wheel zoom and drag
     // can then use its bounding rectangle even in a tall or wide map panel.
     canvasStyle: { width: `min(100cqw, ${100 * baseW / baseH}cqh)` },
     dragging,
-    zoomed: view.w < baseW - 0.5,
-    percent: Math.round((baseW / view.w) * 100),
+    zoomed: zoom > 1,
+    atMaxZoom: zoom >= limitAt(fittedWidth, view.x + view.w / 2, view.y + view.h / 2) * (1 - 1e-9),
+    percent: Math.round(zoom * 100),
     /** Inverse zoom, used to keep pins and route lines screen-sized. */
     markerScale: view.w / baseW,
     onPointerDown,
@@ -136,8 +168,8 @@ function useMapViewport(baseW: number, baseH: number) {
     finishPointer,
     onDoubleClick,
     consumeClick,
-    zoomIn: () => zoomAt(1.5),
-    zoomOut: () => zoomAt(1 / 1.5),
+    zoomIn: () => zoomAt(MAP_ZOOM_STEP),
+    zoomOut: () => zoomAt(1 / MAP_ZOOM_STEP),
     reset,
     reveal,
   };
@@ -146,12 +178,14 @@ function useMapViewport(baseW: number, baseH: number) {
 function MapZoomControls({
   percent,
   zoomed,
+  atMaxZoom,
   onZoomIn,
   onZoomOut,
   onReset,
 }: {
   percent: number;
   zoomed: boolean;
+  atMaxZoom: boolean;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
@@ -162,7 +196,7 @@ function MapZoomControls({
         <Minus size={14} />
       </button>
       <span className="map-zoom-level">{percent}%</span>
-      <button type="button" className="map-zoom-btn" onClick={onZoomIn} aria-label="Zoom in" title="Zoom in">
+      <button type="button" className="map-zoom-btn" onClick={onZoomIn} disabled={atMaxZoom} aria-label="Zoom in" title="Zoom in">
         <Plus size={14} />
       </button>
       <button
@@ -362,7 +396,10 @@ export function AtlasMap({
   const lastPanel = panels.at(-1);
   const atlasWidth = lastPanel ? lastPanel.offset + lastPanel.width : 1;
   const atlasHeight = Math.max(1, ...panels.map(panel => panel.height));
-  const viewport = useMapViewport(atlasWidth, atlasHeight);
+  const limitAt = useCallback((width: number, x: number, y: number) =>
+    atlasZoomLimit(panels, dataset?.zones ?? [], atlasWidth, atlasHeight, width, x, y),
+  [panels, dataset, atlasWidth, atlasHeight]);
+  const viewport = useMapViewport(atlasWidth, atlasHeight, limitAt);
 
   const zonePoints = useMemo(() => {
     const out = new Map<number, ZonePoint>();
@@ -438,6 +475,7 @@ export function AtlasMap({
         {panels.map((panel) => (
           <g key={panel.id} transform={`translate(${panel.offset}, 0)`}>
             <image href={mapUrl(panel.file)} x={0} y={0} width={panel.width} height={panel.height} preserveAspectRatio="xMidYMid slice" />
+            <MapTerrainOverlay surface={panel} view={viewport.view} zoom={viewport.zoom} offsetX={panel.offset} screenWidth={viewport.fittedWidth} />
             <rect x={0} y={0} width={panel.width} height={panel.height} fill="#0a0e18" opacity={0.25} />
             {dataset.zones
               .filter((z) => z.map?.parent === panel.id && z.map.shape)
@@ -529,6 +567,7 @@ export function AtlasMap({
       <MapZoomControls
         percent={viewport.percent}
         zoomed={viewport.zoomed}
+        atMaxZoom={viewport.atMaxZoom}
         onZoomIn={viewport.zoomIn}
         onZoomOut={viewport.zoomOut}
         onReset={viewport.reset}
@@ -564,7 +603,10 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
   const zone = dataset?.zoneById.get(zoneId);
   const width = zone?.map?.width ?? 1002;
   const height = zone?.map?.height ?? 668;
-  const viewport = useMapViewport(width, height);
+  const bounds = zone?.map?.bounds;
+  const worldWidth = bounds ? bounds.maxY - bounds.minY : 0;
+  const limitAt = useCallback((fittedWidth: number) => zoneZoomLimit(worldWidth, fittedWidth), [worldWidth]);
+  const viewport = useMapViewport(width, height, limitAt);
   const pins = useMemo(() => steps.flatMap((step, index) => {
     if (step.zone !== zoneId || !hasMapPosition(step)) return [];
     return [{
@@ -643,6 +685,7 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
         })}
       >
         <image href={mapUrl(zone.map.file)} x={0} y={0} width={width} height={height} />
+        {bounds && <MapTerrainOverlay surface={zone.map} view={viewport.view} zoom={viewport.zoom} screenWidth={viewport.fittedWidth} />}
         <rect x={0} y={0} width={width} height={height} fill="#0a0e18" opacity={0.18} />
         {orderLines.map((leg, index) => (
             <line
@@ -674,6 +717,7 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
       <MapZoomControls
         percent={viewport.percent}
         zoomed={viewport.zoomed}
+        atMaxZoom={viewport.atMaxZoom}
         onZoomIn={viewport.zoomIn}
         onZoomOut={viewport.zoomOut}
         onReset={viewport.reset}
@@ -694,7 +738,10 @@ export function ZoneMap({ zoneId, steps, activeStepId, profile, origin, fill = f
   );
 }
 
-export function GuideMapCard({ steps, activeStepId, profile, origin, title = "Route map", height, fill = false, defaultMode = "atlas" }: { steps: GuideStep[]; activeStepId?: string | null; profile?: CharacterProfile | null; origin?: MapOrigin; title?: string; height?: number; fill?: boolean; defaultMode?: "atlas" | "zone" }) {
+export function GuideMapCard({ steps, activeStepId, profile, origin, title = "Route map", height, fill = false, defaultMode = "atlas", onStepSelect }: {
+  steps: GuideStep[]; activeStepId?: string | null; profile?: CharacterProfile | null; origin?: MapOrigin;
+  title?: string; height?: number; fill?: boolean; defaultMode?: "atlas" | "zone"; onStepSelect?: (id: string) => void;
+}) {
   const { dataset } = useApp();
   const [mode, setMode] = useState<"atlas" | "zone">(defaultMode);
   const zones = useMemo(() => {
@@ -748,7 +795,8 @@ export function GuideMapCard({ steps, activeStepId, profile, origin, title = "Ro
       {mode === "atlas" ? (
         <AtlasMap steps={steps} activeStepId={activeStepId} profile={profile} origin={origin} height={height} fill={fill} onZoneSelect={(id) => { setSelected(id); setMode("zone"); }} />
       ) : (
-        <ZoneMap key={zone} zoneId={zone} steps={steps} stepOffset={0} activeStepId={activeStepId} followSelection profile={profile} origin={origin} fill={fill} />
+        <ZoneMap key={zone} zoneId={zone} steps={steps} stepOffset={0} activeStepId={activeStepId} onStepSelect={onStepSelect}
+          followSelection profile={profile} origin={origin} fill={fill} />
       )}
     </div>
   );

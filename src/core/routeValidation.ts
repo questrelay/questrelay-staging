@@ -41,6 +41,8 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
   const held = new Set<number>();
   const importedReady = new Set<number>();
   const stock = openingBagItems(player, world);
+  let shadowyPotions = stock.get(18802) ?? 0;
+  let disguiseUntil = -1;
   const bags = player.bagItems != null ? stock : undefined;
   const equipped = new Set(player.equippedGear);
   const unknownCountdown = new Set<number>();
@@ -169,6 +171,20 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       if (misplaced) return problem(misplaced);
     }
     if (!q) continue;
+    if (q.jaedenarDisguise) {
+      if (s.shoppingItem?.id === 18802 && s.kind === "collect") {
+        if (s.npcId !== 14437 || s.vendorCopper == null || !s.shoppingItem.quantity)
+          return problem("Shadowy Potions require Gorzeeki's purchase lot");
+        shadowyPotions += s.shoppingItem.quantity;
+      }
+      if (s.kind === "use" && s.sourceItem === 18802) {
+        if (s.zone !== 361 || shadowyPotions < 1) return problem("a Shadowy Potion is required in Shadow Hold");
+        shadowyPotions--;
+        disguiseUntil = clock + 20;
+      }
+      if (s.zone === 361 && (s.kind === "accept" || s.kind === "turnin" || s.npcId === 14522 || s.npcId === 14523) &&
+          clock >= disguiseUntil) return problem("the Jaedenar contact requires an active disguise");
+    }
     if (q.dungeonVendorKit && s.kind === "collect" && s.shoppingItem && q.dungeonVendorKit.items.includes(s.shoppingItem.id)) {
       if (!held.has(q.id) || s.npcId !== q.dungeonVendorKit.vendor || s.vendorCopper == null)
         return problem("ritual vendor stock or price is unavailable");

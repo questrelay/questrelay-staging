@@ -25,6 +25,15 @@ FIELDS = ("quest", "name", "level", "previous", "xp", "tier", "table_base", "mul
 # These quests have individual investigations of their materials, gold costs and XP.
 LIBRAMS = {4463, 4481, 4482, 4483, 4484, 5103, 7483, 7484, 7485}
 
+# Previous estimate and reviewed base XP. These optional quests have packet
+# reward tiers and independent quest records, but no observed player payout.
+# See docs/quest-hand-in-review.csv for the individual sources and limits.
+REVIEWED_BASE_XP = {
+    912: (225, 230), 5122: (6600, 0), 5125: (9950, 21900), 7562: (620, 625), 7621: (6600, 0),
+    7641: (660, 650), 7645: (660, 650), 7666: (6600, 0),
+    7703: (8300, 22200), 7785: (6600, 0),
+}
+
 
 def load():
     with EVIDENCE.open(encoding="utf-8", newline="") as f:
@@ -32,6 +41,10 @@ def load():
 
 
 def apply(quest, observed, tables, evidence):
+    reviewed = REVIEWED_BASE_XP.get(quest["id"])
+    if reviewed and not observed and quest["xp"] == reviewed[0]:
+        quest["xp"] = reviewed[1]
+        return
     row = evidence.get(quest["id"])
     if observed or not row or (quest["name"], quest["level"], quest["xp"]) != (
         row["name"], int(row["level"]), int(row["previous"])

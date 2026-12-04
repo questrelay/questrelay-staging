@@ -21,6 +21,7 @@ WAR_EFFORT_SUPPLIES = {8492, 8493, 8494, 8495, 8499, 8500, 8503, 8504, 8505, 850
 # Include completed-phase reward NPCs separately from first-phase officers.
 WAR_EFFORT_COLLECTION = WAR_EFFORT_SUPPLIES | set(range(8792, 8798)) | set(range(8846, 8856))
 WAR_EFFORT_OFFICERS = set(range(8811, 8827)) | set(range(8830, 8846))
+WAR_EFFORT_EXCHANGES = WAR_EFFORT_SUPPLIES | WAR_EFFORT_OFFICERS | set(range(8846, 8856))
 INVASION_ONLY = {9085, 9153, 9154, 9260, 9261, 9262, 9263, 9264, 9265, 9292, 9295, 9299, 9300, 9301, 9302, 9304, 9310}
 INVASION_REWARDS = {9094, 9317, 9318, 9320, 9321, 9333, 9334, 9335, 9336, 9337, 9341, 9343}
 
@@ -113,6 +114,11 @@ def apply(q, row):
         q["excludedArtisanSkills"] = [skill for skill, rank in extra["required_ranks"] if rank == -4]
     if qid in WAR_EFFORT_SUPPLIES:
         q["liveOffer"] = "The Ahn'Qiraj war effort must still need this material on your realm."
+    if qid in WAR_EFFORT_EXCHANGES and not row["xp"]:
+        # The material, signet and supply-box exchanges list items/standing
+        # only. Recorded Forever quests use QuestXP difficulty 0 and Classic
+        # has zero XP-conversion money for all 102. Keep future positive data.
+        q["xp"] = 0
     if qid in WAR_EFFORT_COLLECTION:
         q["liveTurnIn"] = "The Ahn'Qiraj war effort collection officer must be present on your realm."
     if qid in WAR_EFFORT_OFFICERS:
@@ -122,6 +128,30 @@ def apply(q, row):
         q["liveTurnIn"] = q["liveOffer"]
     if qid in INVASION_ONLY:
         q["liveTurnIn"] = "The Scourge Invasion must be active for this hand-in contact to appear."
+    if qid in (9085, 9153, 9154, 9292, 9310) and not row["xp"]:
+        # Four or five Forever builds per ID report level 60, XP tier 0
+        # and multiplier 1; QuestXP[60][0] is zero. The crystal deliveries
+        # also have observed zero XP in m_quest. Suppress the generic fallback.
+        q["xp"] = 0
+    if 9260 <= qid <= 9265:
+        circle = next(o for o in q["objectives"] if o["type"] == "trigger")
+        stones = next(o for o in q["objectives"] if o["target"] == 22892)
+        # Each city's quest packet names its own exposed circles and the camp
+        # around them. Reuse carried stones from any source.
+        zones = {p["zone"] for p in circle["locations"]}
+        local_farms = [p for p in stones["locations"] if p["zone"] in zones]
+        if not local_farms:
+            raise ValueError(f"Missing matching Scourge circle and stone farm for quest {qid}")
+        stones["locations"] = local_farms
+        circle["instruction"] = "Step inside one of the glowing runic circles at the invading Scourge camp."
+        q["liveTurnIn"] = f"Collect three Dim Necrotic Stones from the camp and step inside a glowing circle. Return to {q['end']['name']} during the Scourge Invasion."
+    if qid in (9292, 9310):
+        # PallidHorrorAI::JustDied summons the crystal where the boss fell.
+        # A recorded corpse in another capital is not a permanent pickup.
+        start = q["start"]
+        q["liveOffer"] = f"During the Scourge Invasion, speak to the {start['name']} left where a Pallid Horror died."
+        start.update(zone=None, area=None, x=None, y=None, locations=[], instruction=q["liveOffer"])
+        q["liveTurnIn"] = f"Bring the {start['name']} to {q['end']['name']} during the Scourge Invasion."
     if qid in INVASION_REWARDS:
         q["liveTurnIn"] = "The Argent outfitter or quartermaster must be present in the invasion or its reward phase."
     if qid in (7905, 7907, 7927, 7928, 7929):
@@ -132,11 +162,14 @@ def apply(q, row):
     if qid == 215:
         q["start"]["instruction"] = "Follow Private Thorsen from the Rebel Camp and save him from the Kurzen ambush. Speak to him before he returns to camp."
     if qid == 5122:
-        q["start"]["instruction"] = "Visit Aurius in the chapel before the medallion encounter has been triggered in this instance."
-        q["liveOffer"] = "Aurius must still be in the chapel before the medallion encounter in this Stratholme run."
+        q["liveOffer"] = "Aurius must still be in the chapel by the Stratholme service entrance for this run."
+        q["start"]["instruction"] = q["liveOffer"]
+        q["liveTurnIn"] = "Get the medallion from Malor's Strongbox in the Scarlet Bastion. Give it to Aurius while he is still in the chapel by the service entrance."
+        for objective in q["objectives"]:
+            if objective.get("target") == 12845:
+                objective["instruction"] = "Open Malor's Strongbox beside Malor the Zealous in the western Scarlet Bastion."
     if qid == 5125:
         q["liveOffer"] = "Someone must give Aurius the Medallion of Faith. Defeat Baron Rivendare with him, then speak to him on the floor."
-    if qid in (5122, 5125):
         q["liveTurnIn"] = q["liveOffer"]
     if qid == 3450:
         # Classic's condition accepts either taken or rewarded. Forever also lists 3449 as this quest's parent.

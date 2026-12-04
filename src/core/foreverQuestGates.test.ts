@@ -41,10 +41,20 @@ it("explains quest-log windows, one-time encounters and repeatable exchanges in 
   expect(lookup(339, { questLog: [{ questId: 338, title: "The Green Hills of Stranglethorn" }] })).not.toContain("must be in");
   expect(lookup(3450, { questsDone: [3448] })).toContain("Start Arcane Runes (#3449)");
   expect(lookup(1194, { questsDone: [1190] })).toContain("during the hand-in for Keeping Pace (#1190)");
-  expect(lookup(3801)).toContain("ghost form");
-  expect(lookup(5122, { questLog: [{ questId: 5122, title: "The Medallion of Faith" }] })).toContain("chapel");
+  expect(lookup(3801)).toMatch(/ghost form.*Franclorn.*story/);
+  expect(lookup(3801, { questLog: [{ questId: 3801, title: "Dark Iron Legacy" }] })).toMatch(/story.*speak to him again/);
+  expect(lookup(5122)).toMatch(/Aurius.*chapel.*service entrance/);
+  expect(lookup(5122, { questLog: [{ questId: 5122, title: "The Medallion of Faith" }] })).toMatch(/Malor's Strongbox.*Aurius.*chapel/);
   expect(lookup(2749, { questsDone: [2741, 2749] })).toContain("repeatable");
   expect(lookup(5525, { questsDone: [5525] })).toBe("The starting quest history records a previous turn-in.");
+});
+
+it("shows the voucher's written destination and explains incomplete Zephras Isle objectives", () => {
+  const guide = { character: emptyCharacter(1, 1, 12), preferences: defaultPreferences(20) };
+  const find = (id: number) => catalogQuestMatches(world, guide, String(id))[0];
+  expect(find(92454).turnIn).toMatch(/Thendal Grove Gift Voucher.*Dalia Windbreeze/);
+  expect(find(94901).reason).toMatch(/Gustjumper frogs.*quantity/);
+  expect(find(94902).reason).toMatch(/grapes.*quantity/);
 });
 
 it("keeps Tallow open after unrelated Hammerfall work for every eligible Horde class and closes it for the first hunt", async () => {
@@ -121,6 +131,31 @@ it("ties manuscript chapters and the warrior cauldron to the quest requesting th
   for (const chapter of [339, 340, 341, 342]) expect(world.questById.get(chapter)?.pickupWhileActive).toBe(338);
   expect(world.questById.get(1714)).toMatchObject({ activeParent: 1712, instantTurnIn: true, xp: 0 });
   expect(world.questById.get(1712)?.objectives.find(o => o.target === 6851)?.supplierQuest).toBe(1714);
+});
+
+it("locates each invasion investigation at its own city's camp and keeps event offers conditional", () => {
+  for (const id of [9085, 9153, 9154, 9292, 9310]) {
+    const q = world.questById.get(id)!;
+    expect(q.xp, String(id)).toBe(0);
+    expect(q.liveTurnIn, String(id)).toContain("Scourge Invasion");
+  }
+  for (const [id, zone] of [[9260, 12], [9261, 1], [9262, 141], [9263, 14], [9264, 215], [9265, 85]]) {
+    const quest = world.questById.get(id)!;
+    const circle = quest.objectives.find(o => o.type === "trigger")!;
+    const stones = quest.objectives.find(o => o.target === 22892)!;
+    expect(circle.locations.length).toBeGreaterThan(0);
+    expect(stones.locations.length).toBeGreaterThan(0);
+    expect([...circle.locations, ...stones.locations].every(p => p.zone === zone)).toBe(true);
+    expect(quest.liveTurnIn).toMatch(/circle.*Scourge Invasion/);
+  }
+  for (const id of [9292, 9310]) {
+    const q = world.questById.get(id)!;
+    expect(q.start?.x).toBeNull();
+    expect(q.liveOffer).toContain("Pallid Horror");
+    expect(q.liveTurnIn).toContain(q.end!.name);
+  }
+  expect(world.questById.get(9085)?.liveTurnIn).toContain("8 Necrotic Runes");
+  expect(world.questById.get(9364)?.objectives[0].instruction).toMatch(/Polymorph.*Spitelash.*clones/);
 });
 
 it.each([[719, 1198, 1200, 27], [1337, 2398, 2240, 40]])(

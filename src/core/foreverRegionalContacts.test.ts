@@ -17,6 +17,26 @@ const scoped = (id: number) => {
     repeatables: [], mobReputation: [] };
 };
 
+it("keeps each commendation exchange at its listed officer and preserves the event checks", () => {
+  const officers = [
+    [8811, 15731], [8812, 15733], [8813, 15734], [8814, 15735], [8815, 15736], [8816, 15737], [8817, 15738], [8818, 15739],
+    [8819, 15731], [8820, 15733], [8821, 15734], [8822, 15735], [8823, 15736], [8824, 15737], [8825, 15739], [8826, 15738],
+    [8830, 15762], [8831, 15762], [8832, 15768], [8833, 15768], [8834, 15764], [8835, 15764], [8836, 15766], [8837, 15766],
+    [8838, 15763], [8839, 15763], [8840, 15765], [8841, 15765], [8842, 15767], [8843, 15767], [8844, 15761], [8845, 15761],
+  ];
+  for (const [id, npc] of officers) {
+    const quest = world.questById.get(id)!;
+    expect(quest.start?.id, String(id)).toBe(npc);
+    expect(quest.end, String(id)).toEqual(quest.start);
+    expect(quest.zone, String(id)).toBe(quest.end?.zone);
+    expect(quest.liveTurnIn, String(id)).toContain("officer");
+    expect(quest.xp, String(id)).toBe(0);
+  }
+  expect(world.questById.get(8837)?.alternateOfferNpcs).toEqual([15766, 15763]);
+  for (const id of [8492, 8493, 8532, 8533, 8846, 8855]) expect(world.questById.get(id)?.xp, String(id)).toBe(0);
+  expect(world.questById.get(8792)?.xp).toBeGreaterThan(0);
+});
+
 it("offers both factions The Islander through their own warrior trainers, even in the other capital", async () => {
   const id = 1718;
   for (const [race, zone, side] of [[1, 1638, "A"], [2, 1519, "H"]] as const) {

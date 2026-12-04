@@ -103,10 +103,26 @@ local function interruptedFollower(self, step)
   return true
 end
 
+local TAINT_OF_SHADOW = 23179
+local function hasDisguiseForVisit(self, step)
+  if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and GetTime) then return false end
+  local ok, expires = pcall(function()
+    local aura = C_UnitAuras.GetPlayerAuraBySpellID(TAINT_OF_SHADOW)
+    return aura and aura.expirationTime
+  end)
+  -- Match the planner's five-minute margin when resuming a visit with an existing disguise.
+  return ok and not (issecretvalue and issecretvalue(expires)) and type(expires) == "number"
+    and expires > GetTime() + 300 and self:IsNear(step, 100)
+end
+
 function QuestRelay:CheckCurrentObjectives(bagsSettled)
   if self:IsBrowsing() then return end
   local step = self:CurrentStep()
   if not step or interruptedFollower(self, step) then return end
+  if self:IsShadowyPotionStep(step) then
+    if hasDisguiseForVisit(self, step) then self:MarkDone(step.id, true) end
+    return
+  end
   local sample = testedSample(step)
   if sample then checkTestedSample(step, sample, bagsSettled); return end
   if step.reputationTarget then
@@ -1198,6 +1214,7 @@ pcall(frame.RegisterEvent, frame, "NEW_MOUNT_ADDED")
 frame:RegisterEvent("QUEST_ACCEPTED")
 frame:RegisterEvent("QUEST_TURNED_IN")
 frame:RegisterEvent("QUEST_LOG_UPDATE")
+pcall(frame.RegisterEvent, frame, "UNIT_SPELLCAST_SUCCEEDED")
 frame:RegisterEvent("UPDATE_FACTION")
 pcall(frame.RegisterEvent, frame, "FACTION_STANDING_CHANGED")
 frame:RegisterEvent("BAG_UPDATE")
@@ -1225,7 +1242,7 @@ frame:RegisterEvent("MERCHANT_SHOW")
 frame:RegisterEvent("MERCHANT_CLOSED")
 frame:RegisterEvent("PLAYER_MONEY")
 
-frame:SetScript("OnEvent", function(_, event, arg1, arg2)
+frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   if event == "ADDON_LOADED" then
     if arg1 == "QuestRelay_Guide" then
       QuestRelay:Init()
@@ -1266,6 +1283,12 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
     if QuestRelay.Frame and type(id) == "number" and id > 0 then
       if event == "QUEST_ACCEPTED" then QuestRelay:OnQuestAccepted(id) else QuestRelay:OnQuestTurnedIn(id) end
+    end
+  elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+    if QuestRelay.Frame and publicValue(arg1) == "player" and publicValue(arg3) == TAINT_OF_SHADOW
+      and not QuestRelay:IsBrowsing() then
+      local step = QuestRelay:CurrentStep()
+      if QuestRelay:IsShadowyPotionStep(step) then QuestRelay:MarkDone(step.id, true) end
     end
   elseif event == "UPDATE_FACTION" or event == "FACTION_STANDING_CHANGED" then
     local step = QuestRelay.Frame and QuestRelay:CurrentStep()

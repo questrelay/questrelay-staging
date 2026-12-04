@@ -1061,11 +1061,14 @@ def main() -> None:
             elif not existing["chance"]:
                 existing["observedLoot"] = True
 
-    for item, name in ((266424, "Twilight Page"), (265821, "Twilight Key")):
+    for item, name in ((266424, "Twilight Page"), (265821, "Twilight Key"), (18802, "Shadowy Potion"),
+                       (211816, "Warsong Battle Drum")):
         items[item] = {"id": item, "name": name, "item_level": 1, "required_level": None, "start_quest": None}
         item_names[item] = name
     item_sources[266424].append({"type": "object", "id": 623246, "chance": 1.0, "observedLoot": True})
     item_sources[265821].append({"type": "npc", "id": 256799, "chance": 0.4358, "observedLoot": True})
+    item_sources[18802].append({"type": "vendor", "id": 14437, "chance": 0})
+    item_sources[19016] = [s for s in item_sources[19016] if (s["type"], s["id"]) != ("npc", 14347)]
     # Both a recorded loot window and an independent player identify this
     # Neophyte. The small sample cannot establish an eligible player's rate.
     item_sources[266427].append({"type": "npc", "id": 256798, "chance": 0, "observedLoot": True})
@@ -1278,7 +1281,7 @@ def main() -> None:
         if not text.lower().startswith(("traverse ", "scout ", "locate ", "explore ", "fully explore ", "survey ", "visit ",
                                         "enter ", "find a corrupt furbolg camp", "find the source of the strange blue aura",
                                         "find where ", "find magus rimtori's camp", "search for the temple ", "search the altar ",
-                                        "discover darkwhisper gorge", "investigate cave ", "find a way into ")):
+                                        "discover darkwhisper gorge", "investigate cave ", "investigate a circle", "find a way into ")):
             return []
         extras = json.loads(quest_extra or "{}")
         end = extras.get("trigger_end") if isinstance(extras, dict) else None
@@ -1809,6 +1812,11 @@ def main() -> None:
             "objectivesText": (r["objectives_text"] or "").replace("Fras Siabi", "Ezra Grimm").replace("Siabi's", "Grimm's") if qid == 5214 else r["objectives_text"],
             "reputationRewards": rep_rewards,
         }
+        if qid == 7905:
+            # The Forever quest response pays currency 515. Classic used bag item 19182.
+            # https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf/1.60.1.71139/quests.enUS.json
+            q["rewardItems"] = [item for item in q["rewardItems"] if item["id"] != 19182]
+            q["rewardCurrencies"] = [{"id": 515, "name": "Darkmoon Prize Ticket", "count": 5}]
         later = LATER_QUEST_LOCKS.get(qid)
         reviewed_interactions.apply(q, spawns)
         reviewed_class_actions.apply(q, r, items, npcs, spawns)
@@ -2559,6 +2567,8 @@ def main() -> None:
                 item_ids.add(o["requiredTool"])
         if kit := q.get("dungeonVendorKit"):
             item_ids.update(kit["items"])
+        if q.get("requiredContactItem"):
+            item_ids.add(q["requiredContactItem"])
         if q.get("itemOnAccept"):
             item_ids.add(q["itemOnAccept"])
         if q["sourceItem"]:
