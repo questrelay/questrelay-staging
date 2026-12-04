@@ -285,7 +285,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
               <Sparkles size={18} />
               <div>
                 <strong>Starting mid-journey?</strong>
-                <p className="muted small">Use “From addon” or paste a profile. The guide skips quests you have finished and starts from your position.</p>
+                <p className="muted small">Paste <code>/qr profile</code> to plan from your current position and quest log. Paste <code>/qr export</code> to continue your existing route.</p>
               </div>
             </Card>
           </aside>

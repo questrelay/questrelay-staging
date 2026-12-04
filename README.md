@@ -143,6 +143,8 @@ Use `/qr` or `/questrelay` to open the guide.
 
 In WoW, type `/qr export` and copy the guide string. In Quest Relay, open
 **My guides → Import from addon**, paste the string and choose **Import guide**.
+From **Create my first guide**, you can also choose **Paste profile or guide**
+and paste the same string.
 The new library entry keeps your step order, current step and completion marks.
 You can refresh the browser and continue from the same place.
 

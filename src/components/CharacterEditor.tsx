@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { CharacterProfile } from "../core/types";
 import { classInfo, raceClassAllowed, raceInfo } from "../core/data";
-import { parseProfileExport } from "../core/addon";
+import { isDesktop } from "../core/desktop";
 import { emptyCharacter, groundTravelPace } from "../core/guide";
 import { useApp } from "../state";
 import { Badge, Button, Field, Stepper, TextInput } from "./ui";
 import { CharacterSelect } from "./CharacterSelect";
+import { AddonPaste } from "./AddonPaste";
 import { Download, RefreshCw, RotateCcw, UserRound } from "lucide-react";
 
 export function CharacterEditor({
@@ -15,6 +16,7 @@ export function CharacterEditor({
   onTargetChange,
   showTarget = true,
   compact = false,
+  onGuideOpened,
 }: {
   character: CharacterProfile;
   onChange: (character: CharacterProfile) => void;
@@ -22,10 +24,10 @@ export function CharacterEditor({
   onTargetChange: (level: number) => void;
   showTarget?: boolean;
   compact?: boolean;
+  onGuideOpened?: () => void;
 }) {
-  const { dataset, syncProfile, setProfile, notify, characterLocation } = useApp();
+  const { dataset, syncProfile, notify, characterLocation } = useApp();
   const [pasting, setPasting] = useState(false);
-  const [paste, setPaste] = useState("");
   const [syncing, setSyncing] = useState(false);
   if (!dataset) return null;
   const cls = classInfo(dataset, character.class);
@@ -48,20 +50,6 @@ export function CharacterEditor({
     changeIdentity(character.name, id, nextClass);
   };
 
-  const importPaste = async () => {
-    try {
-      const parsed = parseProfileExport(paste, dataset);
-      const result = await setProfile(parsed);
-      if (!result) return;
-      onChange({ ...result.character });
-      setPasting(false);
-      setPaste("");
-      if (result.saved) notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not read that profile.", "error");
-    }
-  };
-
   const importAddon = async () => {
     setSyncing(true);
     try {
@@ -74,7 +62,7 @@ export function CharacterEditor({
 
   const resetCharacter = () => {
     onChange({ ...emptyCharacter(character.race, character.class, 1), name: "" });
-    notify("Character cleared. Use “From addon” to load your character again.", "info");
+    notify("Character cleared.", "info");
   };
 
   return (
@@ -90,12 +78,12 @@ export function CharacterEditor({
           <span className="muted small">{race?.faction ?? "Forever"} · level {character.level} to {targetLevel}</span>
         </div>
         <div className="character-editor-actions">
-          <Button size="sm" variant="ghost" icon={<Download size={15} />} onClick={() => setPasting((v) => !v)}>
-            Paste profile
+          <Button size="sm" variant="ghost" icon={<Download size={15} />} aria-expanded={pasting} onClick={() => setPasting((v) => !v)}>
+            Paste profile or guide
           </Button>
-          <Button size="sm" variant="secondary" icon={<RefreshCw size={15} />} onClick={importAddon} disabled={syncing}>
+          {isDesktop() && <Button size="sm" variant="secondary" icon={<RefreshCw size={15} />} onClick={importAddon} disabled={syncing}>
             {syncing ? "Syncing…" : "From addon"}
-          </Button>
+          </Button>}
           <Button size="sm" variant="ghost" icon={<RotateCcw size={15} />} onClick={resetCharacter}>
             Reset
           </Button>
@@ -104,13 +92,8 @@ export function CharacterEditor({
 
       {pasting && (
         <div className="inline-import">
-          <label className="muted small" htmlFor="character-profile-paste">Type <code>/qr profile</code> in game, copy the profile string, and paste it here.</label>
-          <textarea className="text-area" id="character-profile-paste" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPZ1:…" spellCheck={false} />
-          <p className="muted small">Visit dry outdoor ground once to record your usable mounts.</p>
-          <div className="row end">
-            <Button size="sm" variant="ghost" onClick={() => setPasting(false)}>Cancel</Button>
-            <Button size="sm" variant="primary" onClick={importPaste} disabled={!paste.trim()}>Import profile</Button>
-          </div>
+          <AddonPaste id="character-profile-paste" onCancel={() => setPasting(false)} onGuideOpened={onGuideOpened}
+            onProfile={profile => { onChange({ ...profile }); setPasting(false); }} />
         </div>
       )}
 

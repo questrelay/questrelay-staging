@@ -10,7 +10,8 @@ import {
   pickWowFolder,
   saveTextFile,
 } from "../core/desktop";
-import { DATA_ADDON_TOC, GUIDE_ADDON_VERSION, crlf, guideToLua, parseProfileExport } from "../core/addon";
+import { DATA_ADDON_TOC, GUIDE_ADDON_VERSION, crlf, guideToLua } from "../core/addon";
+import { AddonPaste } from "../components/AddonPaste";
 import { groundTravelPace } from "../core/guide";
 import { prepareAddonGuides } from "../core/addonWalks";
 import { questItemRequirements } from "../core/questItems";
@@ -19,8 +20,7 @@ import { SourceCodeLink } from "../components/SourceCodeLink";
 import { Clipboard, Download, FolderOpen, Gamepad2, PlugZap, RefreshCw, Star, Upload, UserRound } from "lucide-react";
 
 export function AddonPage() {
-  const { dataset, settings, setSettings, addon, addonBusy, refreshAddon, syncAddon, syncProfile, profile, characterLocation, setProfile, guides, activeGuide, activeId, progressMap, notify, navigate } = useApp();
-  const [paste, setPaste] = useState("");
+  const { dataset, settings, setSettings, addon, addonBusy, refreshAddon, syncAddon, syncProfile, profile, characterLocation, guides, activeGuide, activeId, progressMap, notify, navigate } = useApp();
   const [section, setSection] = useState<"connection" | "profile" | "help">("connection");
   const [busy, setBusy] = useState(false);
   const desktop = isDesktop();
@@ -74,18 +74,6 @@ export function AddonPage() {
   const downloadAddon = async () => {
     downloadAddonZip();
     notify("Downloaded the addon zip. Extract both folders into Interface/AddOns.", "success");
-  };
-
-  const importPaste = async () => {
-    try {
-      const parsed = parseProfileExport(paste, dataset);
-      const result = await setProfile(parsed);
-      if (!result) return;
-      setPaste("");
-      if (result.saved) notify(`Imported ${parsed.name} · level ${parsed.level}.`, "success");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not read that profile.", "error");
-    }
   };
 
   const openFolder = async () => {
@@ -210,13 +198,7 @@ export function AddonPage() {
               <p className="muted small">The app reads <code>WTF/Account/.../SavedVariables/QuestRelay_Guide.lua</code> every 45 seconds while it is open.</p>
             </>
           ) : (
-            <>
-              <label className="muted small" htmlFor="addon-profile-paste">Type <code>/qr profile</code> in game, copy the profile string, and paste it here.</label>
-              <textarea className="text-area" id="addon-profile-paste" rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="QRPZ1:…" spellCheck={false} />
-              <div className="row end">
-                <Button variant="primary" onClick={importPaste} disabled={!paste.trim()} icon={<Upload size={15} />}>Import profile</Button>
-              </div>
-            </>
+            <AddonPaste id="addon-profile-paste" />
           )}
           {profile && (
             <div className="profile-facts">

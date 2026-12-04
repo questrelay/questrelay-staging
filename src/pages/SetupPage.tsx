@@ -175,7 +175,8 @@ export function SetupPage() {
               <span className="eyebrow"><UserRound size={14} /> Character</span>
               <h2>Who is leveling?</h2>
               <p className="muted">Set the character you want to plan for. If you already have one in game, import it and the route starts from its level, quests and location.</p>
-              <CharacterEditor character={character} onChange={setCharacter} targetLevel={targetLevel} onTargetChange={setTargetLevel} />
+              <CharacterEditor character={character} onChange={setCharacter} targetLevel={targetLevel} onTargetChange={setTargetLevel}
+                onGuideOpened={() => update({ onboardingDone: true })} />
             </div>
           )}
 

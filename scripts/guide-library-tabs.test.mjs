@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { firefox } from "playwright";
@@ -24,6 +25,60 @@ const guide = {
     estimatedMinutes: 15, zones: [], dungeons: 0, classQuests: 0, professions: [], reputations: [], levelCurve: [],
     xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } },
 };
+
+test("Create my first guide imports a compressed addon route from the character paste field", async t => {
+  const exported = { ...guide, name: "First saved route", preferences: {
+    ...guide.preferences, dungeons: [209], mandatoryDungeons: [209], reputationGoals: [{ factionId: 21, target: "exalted" }],
+  } };
+  const header = ["QR1", exported.name, 46, 47, 2, JSON.stringify(exported)].join("~");
+  const rows = exported.steps.map(step => [step.id, step.kind, step.zone, step.zoneName, "", "", 0, "", step.title, ""].join("~"));
+  const encoded = execFileSync("luajit", ["-e", `
+    time = os.time; SlashCmdList = {}
+    LibDeflate = dofile("addon/QuestRelay_Guide/Libs/LibDeflate/LibDeflate.lua")
+    dofile("addon/QuestRelay_Guide/Core.lua"); dofile("addon/QuestRelay_Guide/Profile.lua"); dofile("addon/QuestRelay_Guide/Commands.lua")
+    function QuestRelay:Print() end; function QuestRelay:RefreshAll() end
+    QuestRelay:InitDB()
+    assert(QuestRelay:ImportGuideString(io.read("*a")))
+    local state = QuestRelay:State(); state.done["0"] = true; state.current = "1"
+    function QuestRelay:ShowTextWindow(_, text) io.write(text) end
+    SlashCmdList.QUESTRELAY("export")
+  `], { input: [header, ...rows].join("\n"), encoding: "utf8", cwd: new URL("../", import.meta.url) });
+  assert.match(encoded, /^QRZ1:/);
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(message, ...args) {
+      if (message.type === "start") sessionStorage.setItem("routeRegenerated", "1");
+      return post.call(this, message, ...args);
+    };
+  });
+  await page.goto(server.resolvedUrls.local[0] + "#/dashboard");
+  await page.getByRole("button", { name: "Create my first guide", exact: true }).click();
+  await page.getByRole("button", { name: /Paste.*(profile|guide|addon)/i }).click();
+  const input = page.locator("textarea");
+  const apply = page.getByRole("button", { name: "Import guide", exact: true });
+  await input.fill(encoded.slice(0, Math.floor(encoded.length / 2)));
+  await apply.click({ timeout: 3000 });
+  await page.locator('[role="alert"], .toast.error').filter({ hasText: /guide|export/i }).first().waitFor();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides") || "[]").length), 0);
+  await input.fill(encoded);
+  await apply.click();
+  await page.getByRole("heading", { name: exported.name }).waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: exported.name }).waitFor();
+  assert.match(await page.locator(".focus-step").innerText(), /Return to Booty Bay/);
+  const state = await page.evaluate(() => {
+    const [saved] = JSON.parse(localStorage.getItem("questrelay.v1.guides"));
+    return { saved, progress: JSON.parse(localStorage.getItem("questrelay.v1.progress"))[saved.id],
+      regenerated: sessionStorage.getItem("routeRegenerated") };
+  });
+  assert.deepEqual(state.saved.steps, exported.steps);
+  assert.deepEqual(state.saved.preferences, exported.preferences);
+  assert.deepEqual(state.progress.completed, ["0"]);
+  assert.equal(state.progress.currentStepId, "1");
+  assert.equal(state.regenerated, null);
+});
 
 test("an addon route opens at its saved step and keeps its generation options after refresh", async t => {
   const page = await browser.newPage();

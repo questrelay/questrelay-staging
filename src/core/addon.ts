@@ -271,6 +271,11 @@ export function readAddonRoute(text: string) {
   return restoreAddonRoute(parseAddonGuide(text, MAX_ROUTE_BYTES));
 }
 
+/** Recognize the envelope without unpacking a large route on each keystroke. */
+export function isAddonGuideString(text: string): boolean {
+  return /^\s*(?:QRZ1:|QR1~|WAYZ1:|WAY1~)/.test(text);
+}
+
 function parseAddonGuide(text: string, maxBytes?: number) {
   let value = text.trim();
   if (maxBytes && value.length > maxBytes * 2) throw new Error("The guide string is too large to import.");
