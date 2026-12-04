@@ -150,6 +150,28 @@ local function questTimeLeft(questId, index, byId, bySlot)
   end
 end
 
+-- Boarding can separate an escort or spend a timed quest's remaining window.
+local function activeTravelRestriction(self)
+  local byId, bySlot = questTimers()
+  if next(byId) or next(bySlot) then return true end
+  for index = 1, self:QuestLogCount() do
+    local info = self:QuestLogInfo(index)
+    if info and not info.isHeader and not self:QuestFailed(info, index) then
+      local id = info.questID
+      if not id or id <= 0 then return true end
+      if questTimeLeft(id, index, byId, bySlot) then return true end
+      local restriction = self.FlightShortcutRestrictions and self.FlightShortcutRestrictions[id]
+      if restriction == "timed" or (restriction == "escort" and not self:QuestReadyForTurnIn(id, info, index)) then return true end
+    end
+  end
+  return false
+end
+
+function QuestRelay:HasActiveTravelRestriction()
+  if self.flightTravelRestricted == nil then self.flightTravelRestricted = activeTravelRestriction(self) end
+  return self.flightTravelRestricted
+end
+
 function QuestRelay:QuestLog()
   local out = {}
   local byId, bySlot = questTimers()

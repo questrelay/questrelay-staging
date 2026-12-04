@@ -1,6 +1,7 @@
 -- Run from the project root with luajit tests/addon/map-pins.lua.
 dofile("tests/addon/frames.lua")
 QuestRelay = {MapPinsHooked = true}
+dofile("addon/QuestRelay_Guide/Core.lua")
 dofile("addon/QuestRelay_Guide/Compass.lua")
 
 QuestRelayDB = { settings = { mapPins = true, mapRoute = false } }

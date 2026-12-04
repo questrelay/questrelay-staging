@@ -135,7 +135,7 @@ local function search(self,instance,b,map,pn,pw,goals)
   return nil,"No connected outdoor walk was found. Try another road or a flight closer to your route."
 end
 
-local function targets(self,step,path,b,pn,pw,instance)
+local function targets(self,step,path,b,pn,pw,instance,allowApproach)
   local list, byId = {},{}
   local function add(n,w,index,fraction)
     local r,c = grid(n),grid(w)
@@ -171,6 +171,18 @@ local function targets(self,step,path,b,pn,pw,instance)
     end
     if not n or not w then return nil,"This objective has no known outdoor position." end
     add(n,w)
+    local row,col = grid(n),grid(w)
+    local _,canAttach = self:RejoinCell(instance,row,col)
+    if allowApproach and not canAttach then
+      -- A master can stand on a platform with ambiguous elevation. End the
+      -- outdoor trail nearby and keep the exact pin for the final approach.
+      for r=row-1,row+1 do
+        for c=col-1,col+1 do
+          local cn,cw = center(r),center(c)
+          if (n-cn)^2 + (w-cw)^2 <= 12^2 then add(cn,cw) end
+        end
+      end
+    end
   end
   table.sort(list,function(a,z) return byId[a].dist < byId[z].dist end)
   local goals = {}
@@ -186,8 +198,9 @@ local function targets(self,step,path,b,pn,pw,instance)
   return goals
 end
 
-function QuestRelay:RejoinRoute()
-  local function fail(reason) self:Print(reason); return false end
+function QuestRelay:RejoinRoute(quiet)
+  local function report(message) if not quiet then self:Print(message) end end
+  local function fail(reason) report(reason); return false end
   self.rejoinJob = nil
   local step = self:CurrentStep()
   if not step then return fail("Select an active guide step first.") end
@@ -206,7 +219,9 @@ function QuestRelay:RejoinRoute()
   local b = map and self:WalkMapBounds(map)
   if not pn or not pw or not b then return fail("Outdoor position unavailable. Try again outside.") end
   local path = self:RejoinLeg(step,instance)
-  local goals,reason = targets(self,step,path,b,pn,pw,instance)
+  local destination = self:NavigationStep(step)
+  if destination ~= step then path = nil end
+  local goals,reason = targets(self,destination,path,b,pn,pw,instance,step.kind == "travel")
   if not goals then return fail(reason) end
   local _,canAttach = self:RejoinCell(instance,grid(pn),grid(pw))
   if not canAttach then return fail("Move onto open ground or a nearby road, then select Rejoin route.") end
@@ -214,7 +229,7 @@ function QuestRelay:RejoinRoute()
   if not (C_Timer and C_Timer.After) then return fail("Rejoin route requires the in-game timer.") end
   local job = coroutine.create(function() return search(self,instance,b,map,pn,pw,goals) end)
   self.rejoinJob = job
-  self:Print("Finding a walk back to your route...")
+  report("Finding a walk back to your route...")
   local function tick()
     if self.rejoinJob ~= job then return end
     if self:CurrentStep() ~= step then self.rejoinJob = nil; return end
@@ -232,7 +247,7 @@ function QuestRelay:RejoinRoute()
     local current = self.walkNavigation
     if not current or current.step ~= step then return end
     current.rejoin = {map=map,points=result,destination=dest}
-    self:Print("Follow the gold trail to rejoin your current objective.")
+    report("Follow the gold trail to rejoin your current objective.")
     self:RefreshAll()
   end
   C_Timer.After(0,tick)

@@ -200,3 +200,12 @@ old.importSignature = nil
 assert(QuestRelay:ImportGuideString(priceText))
 assert(QuestRelay:State().done.fee and QuestRelay:GetGuide().steps[1].routePaymentCopper == 300000,
   "refreshing prices on the same itinerary preserves its progress")
+
+local restricted = QuestRelay:EncodeGuideText({name="Escort",steps={{id="walk",kind="travel",title="Walk with the courier",walkOnly=true}}})
+assert(QuestRelay:ImportGuideString(restricted) and QuestRelay:GetGuide().steps[1].walkOnly,
+  "a required walk must survive a clipboard round trip")
+local restrictedGuide = QuestRelay:GetGuide()
+QuestRelay:State().done.walk = true
+restrictedGuide.steps[1].walkOnly, restrictedGuide.importSignature = nil, nil
+assert(QuestRelay:ImportGuideString(restricted) and QuestRelay:State().done.walk and restrictedGuide.steps[1].walkOnly,
+  "an updated walking restriction must preserve progress for the same itinerary")

@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.68"
+QuestRelay.VERSION = "0.0.69"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -509,7 +509,15 @@ function QuestRelay:StepXpAllowance(step)
   if current and maximum and maximum > 0 then return math.max(0, maximum - current) end
 end
 
+-- Only navigation and display use the suggested flight. Quest progress and
+-- proximity continue to refer to the actual walking destination.
+function QuestRelay:NavigationStep(step)
+  local flight = self.nearbyFlight
+  return flight and flight.step == step and not self:IsBrowsing() and flight.card or step
+end
+
 function QuestRelay:DisplayStepDetail(step, xpLimit)
+  step = self:NavigationStep(step)
   local detail = step.detail or ""
   if step.kind == "turnin" and xpLimit ~= nil then
     local raw, tail = detail:match("^Reward: (%d[%d,]*) XP(.*)$")
@@ -522,6 +530,7 @@ function QuestRelay:DisplayStepDetail(step, xpLimit)
 end
 
 function QuestRelay:DisplayStepTitle(step, fallback)
+  step = self:NavigationStep(step)
   local title = step.title or fallback
   if step.kind == "reputation" and title and title:find(" → ", 1, true) then
     return (title:gsub(" → ", " to "))

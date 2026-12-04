@@ -243,6 +243,7 @@ export function encodeGuideText(guide: Guide): string {
       step.kind === "fly" && step.observedFare ? "" : routePayment(step) ?? "",
       deliveryCount(step.kind, step.questId, step.deliveryCount) ?? "",
       step.shoppingItem?.bundleItems?.map(row => [row.id, row.count, row.result].filter(n => n != null).join(":")).join(",") ?? "",
+      step.kind === "travel" && step.walkOnly ? "1" : "",
     ];
     while (fields.length > 20 && fields.at(-1) === "") fields.pop();
     return fields.join("~");
@@ -323,6 +324,7 @@ export function decodeGuide(text: string): { name: string; startLevel: number; t
         killTargets: killTargets.length ? killTargets : undefined,
         killGroups: decodeKillGroups(fields[23]),
         walkPath: checkedWalkPath(fields[24]),
+        ...(kind === "travel" && fields[34] === "1" && { walkOnly: true }),
         arrivalPath: checkedWalkPath(fields[25]),
         farmInfo: checkedFarmInfo(fields[26]),
         questRewards: kind === "dungeon" ? decodeDungeonRewards(fields[27]) : undefined,
@@ -421,7 +423,7 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
       const landing = (step.kind === "transport" || step.kind === "fly") && checkedLanding(step.arrival);
       const quoteField = step.kind === "fly" && step.observedFare && step.fareCopper != null ? `quotedFare=${luaNumber(step.fareCopper)}, ` : "";
       const landingField = quoteField + (landing ? `arrival={zone=${landing.zone},mapID=${landing.mapID},x=${landing.x},y=${landing.y}}, ` : "");
-      const walkFields = landingField + (["walkPath", "arrivalPath"] as const).map(key => {
+      const walkFields = landingField + (step.kind === "travel" && step.walkOnly ? "walkOnly=true, " : "") + (["walkPath", "arrivalPath"] as const).map(key => {
         const path = checkedWalkPath(step[key]);
         return path ? `${key}=${luaString(path)}, ` : "";
       }).join("") + (checkedFarmInfo(step.farmInfo) ? `farmInfo=${luaString(step.farmInfo!)}, ` : "");
@@ -466,7 +468,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.68";
+export const GUIDE_ADDON_VERSION = "0.0.69";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide
@@ -482,6 +484,7 @@ export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Libs\\LibStub\\LibStub.lua
 Libs\\LibDeflate\\LibDeflate.lua
 LootWaypoints.lua
+Handins.lua
 Core.lua
 Walking.lua
 RejoinTerrain.lua
@@ -500,6 +503,7 @@ DungeonWindow.lua
 UI.lua
 Compass.lua
 Profile.lua
+TaxiFares.lua
 Gear.lua
 Automation.lua
 Commands.lua

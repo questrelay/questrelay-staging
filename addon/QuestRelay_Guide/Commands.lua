@@ -174,7 +174,7 @@ local function parseBundle(field, item, target)
   if rows[1] and rows[1].id == item and rows[1].count == target and bundleField(rows) == field then return rows end
 end
 
-function QuestRelay:EncodeGuideText(guide, omitPayments)
+function QuestRelay:EncodeGuideText(guide, compareItinerary)
   local lines = {
     table.concat({ "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60),
       tostring(#(guide.steps or {})) }, "~"),
@@ -225,9 +225,10 @@ function QuestRelay:EncodeGuideText(guide, omitPayments)
         and table.concat({step.arrival.zone,step.arrival.mapID,step.arrival.x,step.arrival.y}, ":") or "",
       shopping and shopping.perObjectiveCredit or "",
       step.kind == "fly" and step.quotedFare or "",
-      not omitPayments and not (step.kind == "fly" and step.quotedFare) and step.routePaymentCopper or "",
+      not compareItinerary and not (step.kind == "fly" and step.quotedFare) and step.routePaymentCopper or "",
       self:DeliveryCount(step) or "",
       bundleField(self:BundleItems(step)),
+      not compareItinerary and step.kind == "travel" and step.walkOnly and "1" or "",
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -362,6 +363,7 @@ function QuestRelay:ImportGuideString(text)
         killTargets = #killTargets > 0 and killTargets or nil,
         killGroups = decodeKillGroups(fields[24]),
         walkPath = walkField(self, fields[25]),
+        walkOnly = fields[2] == "travel" and fields[35] == "1" or nil,
         arrivalPath = walkField(self, fields[26]),
         farmInfo = self.DecodeFarmInfo and self:DecodeFarmInfo(fields[27]) and fields[27] or nil,
         rewards = fields[2] == "dungeon" and decodeDungeonRewards(fields[28]) or nil,
@@ -395,11 +397,12 @@ function QuestRelay:ImportGuideString(text)
   local same = previous and self:GuideMatchesPlayer(previous) and ((signature and signature == previous.importSignature) or
       self:EncodeGuideText(previous, true) == self:EncodeGuideText(guide, true))
   if same then
-    -- Adding a price to an unchanged itinerary must keep its completion marks.
+    -- Refresh metadata on matching steps while keeping the player's completion marks.
     for i, step in ipairs(guide.steps) do
       if step.routePaymentCopper ~= nil then previous.steps[i].routePaymentCopper = step.routePaymentCopper end
       if step.shoppingItem and step.shoppingItem.bundleItems then previous.steps[i].shoppingItem.bundleItems = step.shoppingItem.bundleItems end
       if step.deliveryCount then previous.steps[i].deliveryCount = step.deliveryCount end
+      if step.walkOnly then previous.steps[i].walkOnly = true end
     end
     previous.importSignature = signature
   else

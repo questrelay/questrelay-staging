@@ -215,9 +215,11 @@ local function atLanding(self, step, landing)
 end
 
 function QuestRelay:CheckTravel()
-  if self:IsBrowsing() then return end
   local step = self:CurrentStep()
-  if not step then return end
+  if self.UpdateTravelShortcut and (self.nearbyFlight or self.shortcutLanding or self.checkedShortcutMenu or (step and step.kind == "travel")) then
+    self:UpdateTravelShortcut(step)
+  end
+  if not step or self:IsBrowsing() then return end
   if step.kind == "transport" then
     -- The step pin is the departure. Older imports without a landing stay manual.
     if atLanding(self, step, step.arrival) then self:MarkDone(step.id, true) end
@@ -390,6 +392,7 @@ function QuestRelay:OnFlightMapOpened()
   local nodes = self:TaxiNodes()
   local current = self:ObserveFlightMap(nodes)
   local step = self:CurrentStep()
+  if self.CheckShortcutMenu then self:CheckShortcutMenu(step, nodes, current) end
   if current and step and step.kind == "talk" and tonumber(step.flightTo or 0) > 0 and not self:IsBrowsing() then
     local name = step.title and step.title:match("^Learn flight point: (.+)$")
     if current.id == step.flightTo or (not current.id and name and current.name and current.name:match("^[^,]+") == name) then
@@ -1254,6 +1257,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   elseif event == "PLAYER_LOGIN" then
     if not QuestRelay.Frame then QuestRelay:Init() end
   elseif event == "PLAYER_ENTERING_WORLD" then
+    QuestRelay.flightTravelRestricted = nil
     if QuestRelay.Frame then
       QuestRelay:ResumeProgress()
       checkReputationFarms(QuestRelay:CurrentStep())
@@ -1274,6 +1278,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
       QuestRelay:CheckTravel()
     end
   elseif event == "QUEST_ACCEPTED" or event == "QUEST_TURNED_IN" then
+    QuestRelay.flightTravelRestricted = nil
     -- Classic supplies a log index before the accepted quest ID, modern clients just the ID.
     local id = arg1
     if event == "QUEST_ACCEPTED" and type(arg2) ~= "nil" then id = arg2 end
@@ -1306,6 +1311,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
       if QuestRelay.Compass and QuestRelay.Compass:IsVisible() then QuestRelay:RefreshCompass() end
     end
   elseif event == "QUEST_LOG_UPDATE" then
+    QuestRelay.flightTravelRestricted = nil
     if QuestRelay.Frame then
       QuestRelay:CheckCurrentObjectives()
       QuestRelay:CheckTravel()

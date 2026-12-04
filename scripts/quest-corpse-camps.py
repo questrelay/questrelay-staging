@@ -7,6 +7,7 @@ import re
 import sqlite3
 from collections import defaultdict
 from pathlib import Path
+from reviewed_local_loot import CORPSE_WAYPOINTS, corpse_locations
 
 
 def main():
@@ -81,10 +82,19 @@ def main():
                             continue
                         witnessed += 1
                         record, source = npcs.get(str(npc), {}), sources.get((iid, npc))
-                        if (not source or npc not in eligible[qid, iid] or record.get("rank") not in (0, 1) or
+                        if (npc not in eligible[qid, iid] or record.get("rank") not in (0, 1) or
                                 record.get("requiresSummon") or record.get("eventControlledRespawn")):
                             continue
-                        existing = [p for p in source["locations"] if p["zone"] == zid and p.get("area", zid) == zid]
+                        # A quest-only drop can have a witnessed source without a global loot table.
+                        # Base NPC pins carry a sighting count. Excluding appended corpse alternatives
+                        # keeps the result reproducible when run against an already enriched catalog.
+                        if source:
+                            pins = source["locations"]
+                        else:
+                            pins = [p for p in record["locations"] if p.get("count")]
+                            if (iid, npc) in CORPSE_WAYPOINTS:
+                                pins += corpse_locations(CORPSE_WAYPOINTS[iid, npc])
+                        existing = [p for p in pins if p["zone"] == zid and p.get("area", zid) == zid]
                         if not existing or not mapped[npc, zid]:
                             continue
                         lx, ly = round(x*100, 2), round(y*100, 2)

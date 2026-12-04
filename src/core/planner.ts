@@ -71,6 +71,7 @@ import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes, LEARN_FLIGHT_MINUTES, transitFare } from "./flightRoutes";
 import { verifiedTaxiMenu } from "./taxiMenu";
+import { CLASS_TRAVEL_SPELLS } from "./classTravel";
 import { sameMapPosition } from "./mapWalks";
 import { sourcesBeforeAuction, supportedAuctionPoints } from "./auctionStandings";
 import { combineAuctionTrips, isAuctionPurchase } from "./shoppingTrips";
@@ -2324,9 +2325,12 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
     state.pendingWalkMinutes = (state.pendingWalkMinutes ?? 0) + minutes;
     return;
   }
+  const groundAction = estimate.travelSpell ? `Use ${CLASS_TRAVEL_SPELLS[estimate.travelSpell].name} to reach`
+    : estimate.usesGroundMount ? "Ride to" : "Walk to";
   addStep(state, {
     kind: "travel",
-    title: estimate.zoneChanged ? `Travel to ${destination}` : title ?? `Travel to ${destination}`,
+    title: estimate.zoneChanged ? `${groundAction} ${destination}` : title ?? `${groundAction} ${destination}`,
+    ...(location.walkOnly && { walkOnly: true }),
     ...(estimate.usesGroundMount && { rideApproach: true }),
     ...(estimate.travelSpell && { travelSpell: estimate.travelSpell }),
     detail: estimate.zoneChanged
@@ -2335,6 +2339,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
     zone: location.zone,
     x: location.x,
     y: location.y,
+    z: location.z,
     journeyDestination: location,
     walkFrom: origin,
   });
@@ -2916,6 +2921,28 @@ function farmXp(state: PlannerState, mobLevel: number, kills: number): number {
   return Math.round(earned);
 }
 
+/** An unmapped sighting can look artificially cheap when the planner has to price
+ * its approach in a straight line. For one corpse, use a nearby witnessed site
+ * for the same drop when the journey to it is mapped. Keep a mob already in reach. */
+function hasMappedLootAlternative(state: PlannerState, objective: QuestObjective, from: Point, point: Location): boolean {
+  if (!state.dataset.terrain || !located(from) || objective.amount !== 1 || objective.locations.length < 2 ||
+      point.source !== "npc" || !point.sourceId || point.instanceEntrance || point.skinningSkill) return false;
+  const nearby = objective.locations.filter(other => other !== point && other.source === "npc" && other.observedLoot &&
+    other.sourceId === point.sourceId && other.zone === point.zone && other.area === point.area &&
+    !other.instanceEntrance && !other.skinningSkill && (other.chance ?? 0) >= (point.chance ?? 0) &&
+    zoneDistance(state.dataset, point.zone, point, other) <= 420);
+  if (!nearby.length || terrainWalkDistance(state.dataset, point, point) !== undefined ||
+      sameQuestCamp(state.dataset, from, point)) return false;
+  return nearby.some(other => {
+    const journey = chooseJourney(state, from, other);
+    if (!Number.isFinite(journey.minutes)) return false;
+    const legs = journey.legs;
+    return legs ? Number.isFinite(terrainWalkDistance(state.dataset, from, legs[0].from)) &&
+      Number.isFinite(terrainWalkDistance(state.dataset, legs[legs.length - 1].to, other))
+      : Number.isFinite(journey.walk.terrainYards);
+  });
+}
+
 function objectiveDestination(state: PlannerState, objective: QuestObjective, from: Point, quest: Quest, remainingCopper = state.moneyCopper): ObjectiveDestination {
   const questLevel = quest.level;
   if (objective.leadFollower && state.inLog.has(quest.id) &&
@@ -2995,6 +3022,7 @@ function objectiveDestination(state: PlannerState, objective: QuestObjective, fr
       consider(point, AUCTION_PURCHASE_MINUTES, { kind: "vendor", name, maxCount, copper, standing, unverifiedPrice });
     } else {
       if (MARKET_CRAFTS.has(objective.target) && !hasLootEvidence(point)) continue;
+      if (hasMappedLootAlternative(state, objective, from, point)) continue;
       consider(point, sourceWorkMinutes(state, questLevel, objective.amount, point, objective.target));
     }
   }

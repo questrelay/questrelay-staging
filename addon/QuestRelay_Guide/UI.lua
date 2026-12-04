@@ -352,7 +352,7 @@ function QuestRelay:CreateMinimapButton()
     local step = QuestRelay:CurrentStep()
     if step then
       GameTooltip:AddLine(QuestRelay:DisplayStepTitle(step, "Current step"), 1, 1, 1, true)
-      GameTooltip:AddLine(step.zoneName or "", 0.7, 0.76, 0.86)
+      GameTooltip:AddLine(QuestRelay:NavigationStep(step).zoneName or "", 0.7, 0.76, 0.86)
     else
       GameTooltip:AddLine("Click to open the guide", 0.7, 0.76, 0.86)
     end
@@ -486,7 +486,7 @@ local function trackerData(self, guide, step)
     data.kind, data.title = "DONE", "Guide complete"
     return data
   end
-  data.kind = string.upper(step.kind or "step") .. (step.optional and "  ·  optional" or "")
+  data.kind = string.upper(self:NavigationStep(step).kind or "step") .. (step.optional and "  ·  optional" or "")
   local needed, actual = self:CombatLevelWait(step)
   if needed then data.kind = string.format("Level %d needed  ·  You are level %d", needed, actual) end
   local logNotice = self:PickupLogNotice(step)
@@ -774,7 +774,7 @@ function QuestRelay:RefreshUI()
     self.ProgressBar:SetValue(done)
     local index = step and (self:StepIndex(step.id) or done + 1) or total
     self.CounterText:SetText(string.format("step %d / %d", index, total))
-    self.ZoneText:SetText(step and ((step.zoneName or "Azeroth") .. (step.level and ("  ·  planned level " .. step.level) or "")) or "Guide complete")
+    self.ZoneText:SetText(step and ((self:NavigationStep(step).zoneName or "Azeroth") .. (step.level and ("  ·  planned level " .. step.level) or "")) or "Guide complete")
   else
     self.ZoneText:SetText("No guide loaded")
     self.CounterText:SetText("")

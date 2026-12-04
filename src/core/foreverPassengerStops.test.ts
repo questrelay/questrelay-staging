@@ -85,7 +85,7 @@ it("prices a confirmed flight-point discovery before choosing which ready quest 
   expect(connections.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([773, 1115]);
 
   const known = await run([23], otherStops, byMaster);
-  expect(known.steps[0].title).toBe("Travel to Mulgore");
+  expect(known.steps[0].title).toBe("Walk to Mulgore");
   const cityOnly = await run([], stops, {});
   expect(cityOnly.steps[0].title).toMatch(/zeppelin to Grom'gol/);
   expect(cityOnly.steps[0].walkFrom).toBeUndefined();

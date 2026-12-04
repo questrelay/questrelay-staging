@@ -288,6 +288,7 @@ local function needsOutdoorContact(self, step)
 end
 
 local function updateBearing(self, step)
+  local destination = self:NavigationStep(step)
   local point, index, points, status, phase
   local turn, distance, bearing, reason, exitPortal
   if self:IsBagPickupStep(step) then
@@ -305,7 +306,7 @@ local function updateBearing(self, step)
       exitPortal = true
     end
   elseif not status then
-    turn, distance, bearing, reason = self:BearingTo(step)
+    turn, distance, bearing, reason = self:BearingTo(destination)
   end
   self.CompassDistance:SetText(distance and self:FormatDistance(distance) or status or "Position unavailable")
   if exitPortal then
@@ -313,11 +314,11 @@ local function updateBearing(self, step)
   elseif not distance then
     self.CompassDirection:SetText(reason or "")
   elseif point and phase == "rejoin" then
-    self.CompassDirection:SetText("Rejoin route")
+    self.CompassDirection:SetText(destination ~= step and "Flight master" or "Rejoin route")
   elseif point and index < #points and turn then
     self.CompassDirection:SetText("Next turn")
   elseif distance <= 5 then
-    local boarding = phase ~= "arrival" and (step.kind == "fly" or step.kind == "transport")
+    local boarding = phase ~= "arrival" and (destination.kind == "fly" or destination.kind == "transport")
     self.CompassDirection:SetText(boarding and "At boarding point" or "Arrived")
   else
     self.CompassDirection:SetText(directionName(bearing))
@@ -464,7 +465,7 @@ end
 -- Generated details mix directions with estimates and planning notes, separated by middots.
 -- Keep a useful action or source on the compass. The guide panel keeps the full text.
 local directionWords = { From = true, To = true, Walk = true, Ride = true, Follow = true, Loot = true,
-  Gather = true, Use = true, Buy = true, Kill = true, Craft = true }
+  Gather = true, Use = true, Buy = true, Kill = true, Craft = true, Speak = true }
 
 local function compassHint(step)
   if QuestRelay:IsLiftConnection(step) then return "Select Done on the destination platform" end
@@ -513,8 +514,9 @@ function QuestRelay:RefreshCompass()
 
   local focused, other, quests = self:CompassObjectives(step)
   local multiple = #quests > 1
-  local boarding = step.kind == "fly" or step.kind == "transport"
-  local context = step.zoneName or ""
+  local destination = self:NavigationStep(step)
+  local boarding = destination.kind == "fly" or destination.kind == "transport"
+  local context = destination.zoneName or ""
   if boarding and context ~= "" then context = "Board in " .. context end
   if #quests == 1 and quests[1].name then
     context = quests[1].name .. (context ~= "" and " · " .. context or "")
@@ -561,7 +563,7 @@ function QuestRelay:RefreshCompass()
     if step.shoppingItem then
       detail = self:ShoppingProgressText(step)
     elseif #focused == 0 and not detail then
-      detail = compassHint(step)
+      detail = compassHint(destination)
     end
   end
 
@@ -662,7 +664,8 @@ function QuestRelay:SetWaypoint(step, point, status, resolved)
     self:ClearNavigationWaypoint()
     return false
   end
-  local same = self.lastWaypoint == step and self.lastTurn == point
+  local destination = self:NavigationStep(step)
+  local same = self.lastWaypoint == destination and self.lastTurn == point
   local playerMap = point and C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
   if same and self.waypointPlayerMap == playerMap then
     if self.waypointPlaced then return true end
@@ -674,8 +677,8 @@ function QuestRelay:SetWaypoint(step, point, status, resolved)
     local ok, zone, zx, zy = pcall(turnOnPlayerMap, point, playerMap)
     if ok and zone then map, x, y = zone, zx, zy end
   else
-    x, y = stepCoordinates(step)
-    if x then map = self:MapForZone(step.zoneName, step.zone) end
+    x, y = stepCoordinates(destination)
+    if x then map = self:MapForZone(destination.zoneName, destination.zone) end
   end
   -- Crossing between two zones outside the turn can leave it on the same
   -- continent map. Keep the existing pin until its actual map changes.
@@ -685,7 +688,7 @@ function QuestRelay:SetWaypoint(step, point, status, resolved)
   end
   self:ClearNavigationWaypoint()
   if not map then return false end
-  self.lastWaypoint, self.lastTurn = step, point
+  self.lastWaypoint, self.lastTurn = destination, point
   self.waypointPlayerMap, self.waypointMap = playerMap, map
   if TomTom and TomTom.AddWaypoint then
     local ok, uid = pcall(TomTom.AddWaypoint, TomTom, map, x, y, { title = self:DisplayStepTitle(step, "Quest Relay") })
@@ -733,6 +736,7 @@ end
 
 -- Where a step sits (0-1) on the map currently open, or nil when it is not on it.
 function QuestRelay:StepPositionOnMap(step, mapID)
+  step = self:NavigationStep(step)
   local x, y = stepCoordinates(step)
   if not x then return nil end
   local stepMap = self:MapForZone(step.zoneName, step.zone)
@@ -773,7 +777,8 @@ function QuestRelay:CreateMapPin()
     if detail ~= "" then
       GameTooltip:AddLine(detail, 0.8, 0.85, 0.95, true)
     end
-    if self.step.zoneName then GameTooltip:AddLine(self.step.zoneName, 0.55, 0.62, 0.74) end
+    local zone = QuestRelay:NavigationStep(self.step).zoneName
+    if zone then GameTooltip:AddLine(zone, 0.55, 0.62, 0.74) end
     GameTooltip:Show()
   end)
   pin:SetScript("OnLeave", function() GameTooltip:Hide() end)

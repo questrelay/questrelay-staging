@@ -39,6 +39,7 @@ const ADDON_FILES: &[(&str, &str)] = &[
     ("UI.lua", include_str!("../../addon/QuestRelay_Guide/UI.lua")),
     ("Compass.lua", include_str!("../../addon/QuestRelay_Guide/Compass.lua")),
     ("Profile.lua", include_str!("../../addon/QuestRelay_Guide/Profile.lua")),
+    ("TaxiFares.lua", include_str!("../../addon/QuestRelay_Guide/TaxiFares.lua")),
     ("Gear.lua", include_str!("../../addon/QuestRelay_Guide/Gear.lua")),
     ("Automation.lua", include_str!("../../addon/QuestRelay_Guide/Automation.lua")),
     ("Commands.lua", include_str!("../../addon/QuestRelay_Guide/Commands.lua")),
@@ -390,6 +391,9 @@ mod tests {
         let arrow = dir.join("Media").join("Arrow.tga");
         write("first route");
         assert_eq!(fs::read_to_string(&toc).unwrap(), ADDON_TOC);
+        for entry in ADDON_TOC.lines().map(str::trim).filter(|line| line.ends_with(".lua")) {
+            assert!(dir.join(entry.replace('\\', "/")).is_file(), "Missing addon module {entry}");
+        }
         let bundled_ui = fs::read(&ui).unwrap();
         let bundled_arrow = fs::read(&arrow).unwrap();
         let floor = dir.join("Media/DungeonFloors/230.blp");

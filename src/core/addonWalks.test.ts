@@ -57,6 +57,14 @@ it("detects an interrupted clipboard copy before treating the remaining steps as
   expect(decodeGuide("QR1~Old~1~60\r\n" + first).steps.map(s => s.id)).toEqual(["a"]);
 });
 
+it("preserves compulsory ground travel in clipboard and desktop addon exports", () => {
+  const itinerary = guide([step("walk", { kind: "travel", walkOnly: true }), step("unrestricted", { kind: "travel" })]);
+  const [walk, unrestricted] = decodeGuide(encodeGuide(itinerary)).steps;
+  expect(walk.walkOnly).toBe(true);
+  expect(unrestricted.walkOnly).toBeUndefined();
+  expect(guideToLua([itinerary], null).match(/walkOnly=true/g)).toHaveLength(1);
+});
+
 it("round-trips independent approach and arrival terrain trails through both addon exports", () => {
   const walkPath = "1414:0,100000;10000,40000;30000,40000";
   const arrivalPath = "1415:65000,40000;65000,80000";

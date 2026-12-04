@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
-import { loadDataset } from "./data";
+import { loadDataset, travelEstimate, worldDistance } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { decodeGuide, encodeGuide } from "./addon";
+import { prepareAddonGuides } from "./addonWalks";
 import { eligibleCombatLocations, eligibleItemLocations } from "./combat";
 import { inspectQuestCandidate, planRoute } from "./planner";
 import { catalogQuestMatches } from "./questLookup";
@@ -23,6 +24,58 @@ async function fromGround(id: number, level: number, zone: number, x: number, y:
     questsDone: [...quest.preAll, ...quest.preAny], moneyCopper: 100_000 };
   return (await planRoute(world, { character, preferences: { ...defaultPreferences(Math.min(60, level + 1)), allowGroupQuests: true } })).steps;
 }
+
+it("prices the Hillsbrad trip from the synced position and points at the boarding master when flying wins", async () => {
+  const original = data.questById.get(79677)!;
+  const haunch = original.objectives.find(o => o.target === 213526)!;
+  const west = haunch.locations.find(p => p.x === 78.7)!;
+  const east = haunch.locations.find(p => p.x === 87.3);
+  const skonk = { zone: 45, x: 57.4, y: 74.4 };
+  const hammerfall = { zone: 45, x: 73.7, y: 30.2 };
+  async function approach(start: typeof skonk, locations: typeof haunch.locations, known = [17, 13], copper = 423962) {
+    const quest = { ...original, objectives: [{ ...haunch, locations }] };
+    const world = { ...data, quests: [quest], questById: new Map([[quest.id, quest]]), children: new Map(),
+      dungeons: [], repeatables: [], mobReputation: [], inns: [] };
+    const guide = await planRoute(world, { character: { ...emptyCharacter(6, 1, 49), source: "addon", ...start,
+      flightPoints: { known, unavailable: known.includes(13) ? [] : [13] }, moneyCopper: copper,
+      questLog: [{ questId: quest.id, title: quest.name }] }, preferences: defaultPreferences(50) });
+    const [exported] = await prepareAddonGuides([guide], world);
+    const collect = exported.steps.findIndex(s => s.kind === "collect" && s.questId === quest.id);
+    expect(collect).toBeGreaterThanOrEqual(0);
+    return { travel: exported.steps.slice(0, collect), target: exported.steps[collect] };
+  }
+  const flight = (await approach(hammerfall, [west])).travel.find(s => s.kind === "fly");
+  const board = data.flightById.get(17)!, land = data.flightById.get(13)!;
+  expect(flight).toMatchObject({ flightTo: 13, x: board.x, y: board.y, walkFrom: hammerfall,
+    arrival: { x: land.x, y: land.y }, journeyDestination: { x: west.x, y: west.y } });
+  const ride = data.flightEdges.get(17)!.find(edge => edge.to === 13)!.rideMinutes!;
+  const stationWalk = (a: typeof skonk, b: typeof skonk) =>
+    Math.max(0.3, (data.terrain?.distance(a, b) ?? worldDistance(data, a, b)!) / 420);
+  const byTaxi = (start: typeof skonk, target: typeof west) => stationWalk(start, board) + 1 + ride + stationWalk(land, target);
+  expect(flight?.time).toBeCloseTo(byTaxi(hammerfall, west));
+  expect(byTaxi(hammerfall, west)).toBeLessThan(travelEstimate(data, hammerfall, west).minutes);
+  expect(byTaxi(skonk, west)).toBeGreaterThan(travelEstimate(data, skonk, west).minutes);
+  for (const route of [await approach(skonk, [west]), await approach(hammerfall, [west], [17]),
+    await approach(hammerfall, [west], [17, 13], 0)]) {
+    expect(route.travel.some(s => s.kind === "fly")).toBe(false);
+    expect(route.travel.find(s => s.kind === "travel")?.title).toBe("Walk to Hillsbrad Foothills");
+  }
+  const onFoot = await approach(hammerfall, [{ ...west, walkOnly: true }]);
+  expect(onFoot.travel.find(s => s.kind === "travel")).toMatchObject({ walkOnly: true, title: "Walk to Hillsbrad Foothills" });
+  expect(onFoot.travel.some(s => s.kind === "fly")).toBe(false);
+  expect(east).toMatchObject({ y: 41.7, z: 81, sourceId: 2347, observedLoot: true });
+  for (const start of [skonk, hammerfall]) {
+    const route = await approach(start, haunch.locations);
+    expect(route.target).toMatchObject({ x: east!.x, y: east!.y });
+    expect(route.travel.some(s => s.kind === "fly")).toBe(false);
+    expect(route.travel.find(s => s.kind === "travel")).toMatchObject({
+      z: east!.z, walkPath: expect.stringMatching(/^1415:/),
+    });
+    expect(byTaxi(start, east!)).toBeGreaterThan(travelEstimate(data, start, east!).minutes);
+  }
+  const alreadyThere = await approach(west, haunch.locations);
+  expect(alreadyThere.target).toMatchObject({ x: west.x, y: west.y });
+});
 
 it("can walk from Goldshire to Theocritus and from Auberdine's town path to the dock and wanted poster", async () => {
   for (const [id, level, zone, x, y] of [[94, 21, 12, 42.1, 65.9], [963, 16, 148, 37.32, 43.64], [4740, 18, 148, 37.32, 43.64]]) {
