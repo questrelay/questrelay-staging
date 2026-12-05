@@ -154,7 +154,7 @@ code {
   z-index: 20;
 }
 
-.sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.sidebar-content { display: contents; }
 .sidebar-toggle { display: none; }
 .brand { display: flex; align-items: center; gap: 11px; background: none; border: 0; color: var(--text); text-align: left; padding: 0 8px; }
 .brand-mark {
@@ -1169,17 +1169,22 @@ code {
 
 /* Responsive ------------------------------------------------------------- */
 @media (min-width: 1024px) {
-  .sidebar { gap: 12px; padding: 16px 10px 10px; overflow-y: auto; }
-  .sidebar-heading .brand { min-width: 0; padding-inline: 0; gap: 8px; }
+  .sidebar { gap: 0; padding: 0; }
+  .sidebar-content {
+    display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 12px;
+    padding: 16px 10px 10px; overflow-y: auto;
+  }
+  .sidebar .brand { align-self: flex-start; padding-inline: 0; gap: 8px; }
   .sidebar-toggle {
-    display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0;
+    display: grid; place-items: center; align-self: flex-start; flex: none;
+    width: 32px; height: 32px; margin: 2px 0 10px 16px; padding: 0;
     border: 1px solid var(--border-soft); border-radius: 8px; background: transparent; color: var(--text-soft);
   }
   .sidebar-toggle:hover { background: var(--panel-2); color: var(--text); border-color: var(--border); }
   .nav-item { padding: 8px 10px; }
   .shell.compact { --sidebar-width: 64px; }
-  .shell.compact .sidebar { padding-inline: 6px; align-items: center; }
-  .shell.compact .sidebar-heading { flex-direction: column; gap: 8px; }
+  .shell.compact .sidebar-content { padding-inline: 6px; align-items: center; }
+  .shell.compact .brand { align-self: center; }
   .shell.compact .brand, .shell.compact .nav-item { justify-content: center; padding-inline: 0; }
   .shell.compact .nav { align-self: stretch; }
   .shell.compact .edition-pill { padding: 6px; }

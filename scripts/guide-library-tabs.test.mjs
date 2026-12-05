@@ -13,7 +13,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-test("the desktop sidebar toggle shares the saved compact setting and stays keyboard accessible", async t => {
+test("the desktop sidebar toggle stays at the bottom, remembers its setting and supports the keyboard", async t => {
   const desktop = { width: 1280, height: 800 };
   const page = await browser.newPage({ viewport: desktop });
   t.after(() => page.close());
@@ -22,11 +22,24 @@ test("the desktop sidebar toggle shares the saved compact setting and stays keyb
   const width = async () => (await sidebar.boundingBox()).width;
   const collapse = page.getByRole("button", { name: "Collapse sidebar", exact: true });
   const expand = page.getByRole("button", { name: "Expand sidebar", exact: true });
+  async function assertToggleAtBottom(toggle) {
+    for (const viewport of [desktop, { width: 1024, height: 480 }]) {
+      await page.setViewportSize(viewport);
+      const rail = await sidebar.boundingBox();
+      const button = await toggle.boundingBox();
+      const bottom = button.y + button.height;
+      const gap = rail.y + rail.height - bottom;
+      assert.ok(gap >= 0 && gap <= 24 && bottom <= viewport.height,
+        `At ${viewport.width}×${viewport.height}, toggle ends at ${bottom}px with ${gap}px below it in the sidebar`);
+    }
+    await page.setViewportSize(desktop);
+  }
   const navigation = sidebar.getByRole("navigation", { name: "Main navigation" });
   await navigation.waitFor();
   assert.ok(await collapse.isVisible(), "the expanded desktop sidebar offers a collapse button");
   assert.equal(await collapse.getAttribute("aria-expanded"), "true");
   const expandedWidth = await width();
+  await assertToggleAtBottom(collapse);
 
   await collapse.focus();
   await page.keyboard.press("Tab");
@@ -38,6 +51,7 @@ test("the desktop sidebar toggle shares the saved compact setting and stays keyb
   assert.equal(await expand.getAttribute("aria-expanded"), "false");
   const compactWidth = await width();
   assert.ok(compactWidth < expandedWidth);
+  await assertToggleAtBottom(expand);
   assert.ok(await navigation.getByRole("button", { name: "My guides", exact: true }).isVisible());
 
   await page.reload();
