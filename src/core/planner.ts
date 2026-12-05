@@ -2258,7 +2258,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
             ...(index === 0 && boardingMode && { rideApproach: boardingMode.usesGroundMount, travelSpell: boardingMode.travelSpell }),
             flightTo: end.id,
             ...(leg.observedFare && { observedFare: true }),
-            ...(Number.isFinite(fare) && state.flights.forcedItinerary(legs, index, last) && { fareCopper: fare }),
+            ...(Number.isFinite(fare) && (leg.recordedItinerary || state.flights.forcedItinerary(legs, index, last)) && { fareCopper: fare }),
             arrival: walkOrigin(end),
             journeyDestination: last === legs.length - 1 ? location : undefined,
           });

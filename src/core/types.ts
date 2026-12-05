@@ -643,6 +643,8 @@ export interface Dataset {
   flightById: Map<number, FlightPoint>;
   flightByZone: Map<number, FlightPoint[]>;
   druidFlights?: boolean;
+  /** Native single-ticket itineraries grouped by departure, including both endpoints. */
+  throughFlights?: Map<number, number[][]>;
   flightEdges: Map<number, { to: number; cost: number; rideMinutes?: number | null; access?: FlightAccess }[]>;
   flightTransports: Map<number, FlightTransport[]>;
   innByZone: Map<number, Inn[]>;

@@ -51,6 +51,8 @@ interface TravelLeg {
   /** Undiscounted copper for this taxi edge. Older catalogs can lack a quote. */
   fareCopper?: number;
   observedFare?: true;
+  /** First edge of a through ticket whose stops were recorded on a Forever taxi map. */
+  recordedItinerary?: true;
 }
 
 interface Connection {
@@ -93,7 +95,7 @@ export function transitFare(legs: readonly TravelLeg[]): number {
 }
 
 type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTransports" | "terrain" | "groundMountBonus"> &
-  Partial<Pick<Dataset, "zoneById" | "druidFlights">>;
+  Partial<Pick<Dataset, "zoneById" | "druidFlights" | "throughFlights">>;
 
 /** Each variation uses the same faction-filtered network. Search once per
  * departure station, including unreachable destinations, and reuse the legs. */
@@ -123,8 +125,8 @@ export class FlightRoutes {
     return !this.unavailable.has(to) && !this.blocked.get(from)?.has(to);
   }
 
-  /** A taxi-map click specifies only the destination. Only quote the sum for
-   * a through ticket when the flight network forces those same intermediate stops. */
+  /** Without a recorded itinerary, price a destination click only when every
+   * usable taxi route from the boarding master goes through the planned edges. */
   forcedItinerary(legs: readonly TravelLeg[], first: number, last: number): boolean {
     if (first === last) return true;
     const start = legs[first].from.id, end = legs[last].to.id;
@@ -137,14 +139,16 @@ export class FlightRoutes {
       const queue = [start], visited = new Set(queue);
       for (let j = 0; j < queue.length; j++) {
         const id = queue[j];
-        for (const edge of this.dataset.flightEdges.get(id) ?? []) {
-          if ((id === omitted.from.id && edge.to === omitted.to.id) || visited.has(edge.to)) continue;
-          if (edge.to === end) {
+        for (const edge of this.outgoing(id)) {
+          const to = edge.to.id;
+          if (edge.kind !== "taxi" || (id === omitted.from.id && to === omitted.to.id) || visited.has(to) ||
+              !this.canBook(start, to)) continue;
+          if (to === end) {
             this.forcedConnections.set(key, false);
             return false;
           }
-          visited.add(edge.to);
-          queue.push(edge.to);
+          visited.add(to);
+          queue.push(to);
         }
       }
     }
@@ -265,10 +269,23 @@ export class FlightRoutes {
     return results;
   }
 
-  /** All destinations that can be bought with one click at this origin.
-   * Every prefix must itself be bookable. A quoted multi-stop ticket must
-   * follow the unique native itinerary; this restriction is independent of
-   * the fare the player happens to carry. */
+  /** A native taxi map records the full sequence selected by one destination click.
+   * Recheck each hop against this character's network and sum the base fares.
+   * A discount seen by another player does not carry over. */
+  private recordedTicket(stops: number[]): Connection | undefined {
+    const legs: TravelLeg[] = [];
+    for (let i = 1; i < stops.length; i++) {
+      const to = stops[i];
+      if (!this.canBook(stops[0], to)) return;
+      const edge = this.outgoing(stops[i - 1]).find(leg => leg.kind === "taxi" && leg.to.id === to);
+      if (!edge) return;
+      legs.push(i === 1 ? { ...edge, recordedItinerary: true } : edge);
+    }
+    return { legs, minutes: legs.reduce((sum, leg) => sum + leg.minutes, 0), fare: transitFare(legs) };
+  }
+
+  /** A priced through ticket needs a recorded or unambiguous itinerary. A player
+   * can still choose a different route by buying separate tickets at a transfer. */
   private bookableConnections(from: number, search: FlightSearch): Connection[] {
     const { priced, connections } = search;
     const cached = connections.get(from);
@@ -295,6 +312,10 @@ export class FlightRoutes {
         tickets.set(leg.to.id, [...options.filter(p => priced && (p.minutes < minutes || p.fare < fare)), next]);
         queue.push(next);
       }
+    }
+    for (const stops of this.dataset.throughFlights?.get(from) ?? []) {
+      const ticket = this.recordedTicket(stops);
+      if (ticket) tickets.set(stops[stops.length - 1], [ticket]);
     }
     const result = [...tickets.values()].flat().concat(publicRides);
     connections.set(from, result);

@@ -183,6 +183,47 @@ it("books the two cheaper flights separately for Ironband's Progress Report", as
   expect(await route(330)).toEqual([[6, 330]]);
 });
 
+it.each([
+  { blocked: false, tickets: [[3203, 1260]] },
+  { blocked: true, tickets: [[21, 630], [3203, 630]] },
+])("books Report to Rog'mar from Thorium Point with the captured Horde network (destination blocked: $blocked)", async ({ blocked, tickets }) => {
+  const quest = data.questById.get(95141)!, start = data.flightById.get(75)!;
+  const scope = { ...data, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character: CharacterProfile = { ...emptyCharacter(6, 1, 50), source: "addon", zone: start.zone, x: start.x, y: start.y,
+    moneyCopper: 555938, questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }],
+    flightPoints: { known: [10, 11, 13, 17, 18, 20, 21, 22, 23, 25, 29, 30, 38, 40, 55, 58, 61, 70, 75, 76, 77, 80, 3203],
+      unavailable: [42, 44, 48, 53, 56, 68, 69, 72, 79, 559, 3242], unavailableFrom: blocked ? [[75, 3203]] : [] } };
+  const guide = await planRoute(scope, { character, preferences: defaultPreferences(51) });
+  const flights = guide.steps.filter(s => s.kind === "fly");
+  expect(flights.map(s => [s.flightTo, s.fareCopper])).toEqual(tickets);
+  expect(flights[0]).toMatchObject({ zone: start.zone, x: start.x, y: start.y });
+  expect(flights.at(-1)?.arrival).toMatchObject({ zone: 16591, x: 59.61, y: 45.06 });
+  if (!blocked) {
+    expect(flights[0].title).toBe("Fly to Rog'mar");
+    expect(flights[0].detail).toContain("From Thorium Point via Kargath");
+    expect(flights[0].observedFare).toBeUndefined();
+    const exported = decodeGuide(encodeGuide(guide)).steps[0];
+    expect(exported).toMatchObject({ flightTo: 3203, arrival: expect.objectContaining({ zone: 16591 }) });
+    expect(exported.detail).toContain("Base fare 12s 60c");
+  }
+  expect(guide.steps.at(-1)).toMatchObject({ kind: "turnin", questId: quest.id });
+});
+
+it("books Lakeshire to Booty Bay via Darkshire, or transfers at Sentinel Hill on a smaller budget", async () => {
+  const quest = data.questById.get(210)!, start = data.flightById.get(5)!; // Krazek's Cookery
+  const scope = { ...data, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const character = { ...emptyCharacter(1, 1, 45), zone: start.zone, x: start.x, y: start.y,
+    bagItems: { 4085: 1 }, questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }] };
+  async function flights(moneyCopper: number) {
+    const guide = await planRoute(scope, { character: { ...character, moneyCopper }, preferences: defaultPreferences(46) });
+    expect(guide.steps.at(-1)).toMatchObject({ kind: "turnin", questId: quest.id });
+    return guide.steps.filter(s => s.kind === "fly").map(s => [s.flightTo, s.fareCopper]);
+  }
+  expect(await flights(960)).toEqual([[19, 960]]);
+  expect(await flights(959)).toEqual([[4, 110], [19, 630]]);
+  expect(await flights(739)).toEqual([]);
+});
+
 it.each([[6, 23, 40, 2864, 730, 7.945], [1, 64, 32, 1132, 630, 5.023]] as const)(
   "uses a faster single booking for race %i from station %i to %i", async (race, from, to, id, fare, elapsed) => {
     const q = data.questById.get(id)!, start = data.flightById.get(from)!;

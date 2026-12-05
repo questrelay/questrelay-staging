@@ -20,6 +20,7 @@ import type {
 } from "./types";
 import { applyCommonQuestOverrides } from "./foreverData";
 import { TerrainRouter, terrainWorldPoint } from "./terrain";
+import recordedTaxiItineraries from "./recordedTaxiItineraries.json";
 
 const DATA_ROOT = `${import.meta.env.BASE_URL}data/forever`;
 
@@ -154,6 +155,13 @@ export async function loadDataset(onProgress?: CatalogProgress): Promise<Dataset
       fetchJson<import("./types").Inn[]>("inns.json"),
       track("terrain.bin", loadWalkingTerrain(zoneData)),
     ]);
+    const throughFlights = new Map<number, number[][]>();
+    for (const itinerary of recordedTaxiItineraries) {
+      const origin = itinerary[0];
+      const tickets = throughFlights.get(origin) ?? [];
+      tickets.push(itinerary);
+      throughFlights.set(origin, tickets);
+    }
     const dataset: Dataset = {
       terrain,
       meta,
@@ -176,6 +184,7 @@ export async function loadDataset(onProgress?: CatalogProgress): Promise<Dataset
       flightById: new Map(flight.points.map((p) => [p.id, p])),
       flightByZone: flightZones(flight.points),
       flightEdges: flightEdges(flight.links),
+      throughFlights,
       flightTransports: transportsByFrom(flight.transports),
       inns,
       innByZone: innZones(inns),
