@@ -56,6 +56,16 @@ it("requires an identified quest on hand-ins and checks every objective at a sha
   expect(replay([step(617, "collect", 1, { objectiveRefs: [{ questId: 9999999, index: 1 }] })])).toMatch(/9999999/i);
 });
 
+it("matches a dungeon run's objective references to its own quest and log line", () => {
+  const profile = { questLog: [{ questId: 1838, title: "Brutal Armor" }, { questId: 617, title: "Akiris by the Bundle" }] };
+  const run = step(491, "dungeon", 1, { questId: undefined, dungeonId: 491,
+    questRewards: [{ id: 1838, name: "Brutal Armor", xp: 0, money: 0 }] });
+  const check = (questId: number, index: number) => replay([{ ...run, objectiveRefs: [{ questId, index }] }], profile);
+  expect(check(1838, 4)).toBeUndefined();
+  expect(check(1838, 5)).toMatch(/unknown dungeon objective 1838\/5/);
+  expect(check(617, 1)).toMatch(/unknown dungeon objective 617\/1/);
+});
+
 it("replays real client offer gates and preserves a quest already taken while the event was available", () => {
   expect(replay([step(808, "accept")], { questLog: [{ questId: 805, title: "Report to Sen'jin Village" }] })).toMatch(/active quest/i);
   expect(replay([step(3802, "accept")])).toMatch(/live offer/i);

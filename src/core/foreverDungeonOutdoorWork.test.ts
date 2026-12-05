@@ -41,6 +41,25 @@ it("fills Nagmara's vial in Un'Goro and returns to Blackrock Depths, respecting 
   expect(steps[2].zone).toBe(51);
 });
 
+it.each([[1701, 1], [1838, 2]])("exports the vial as the exact Razorfen Kraul work for quest %i", async (id, race) => {
+  const quest = catalog.questById.get(id)!;
+  const steps = await route(id, 491, 32, { race, questsDone: [...quest.preAny, ...quest.preAll] });
+  const run = steps.findIndex(s => s.kind === "dungeon");
+  expect(steps[run]?.questRewards?.map(q => q.id)).toEqual([id]);
+  expect(steps[run].objectiveRefs).toEqual([{ questId: id, index: 4, name: "Vial of Phlogiston" }]);
+  const outside = steps.slice(run + 1).flatMap(s => s.objectiveRefs ?? []);
+  expect(outside.map(o => o.index).sort()).toEqual([1, 2, 3]);
+});
+
+it("keeps earlier material credit on the run when the guide omits that outdoor errand", async () => {
+  const quest = catalog.questById.get(1701)!;
+  const steps = await route(1701, 491, 32, { race: 1, questsDone: [...quest.preAny, ...quest.preAll],
+    bagItems: { 6838: quest.objectives[0].amount } });
+  const run = steps.findIndex(s => s.kind === "dungeon");
+  expect(steps[run].objectiveRefs?.map(ref => ref.index)).toEqual([1, 4]);
+  expect(steps.slice(run + 1).flatMap(s => s.objectiveRefs?.map(ref => ref.index) ?? []).sort()).toEqual([2, 3]);
+});
+
 it.each([[7029, 2], [7041, 1]])("fills the vial in the outer cave before entering orange Maraudon for quest %i", async (id, race) => {
   const fresh = await route(id, 2100, 49, { race });
   const fill = fresh.findIndex(s => s.questId === id && s.objectiveRefs?.some(ref => ref.index === 2));

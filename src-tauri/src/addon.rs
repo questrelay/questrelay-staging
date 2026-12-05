@@ -29,6 +29,7 @@ const ADDON_FILES: &[(&str, &str)] = &[
     ("Farms.lua", include_str!("../../addon/QuestRelay_Guide/Farms.lua")),
     ("WalkingMaps.lua", include_str!("../../addon/QuestRelay_Guide/WalkingMaps.lua")),
     ("DungeonData.lua", include_str!("../../addon/QuestRelay_Guide/DungeonData.lua")),
+    ("DungeonEncounters.lua", include_str!("../../addon/QuestRelay_Guide/DungeonEncounters.lua")),
     ("Dungeons.lua", include_str!("../../addon/QuestRelay_Guide/Dungeons.lua")),
     ("DungeonFloorArt.lua", include_str!("../../addon/QuestRelay_Guide/DungeonFloorArt.lua")),
     ("DungeonFloor.lua", include_str!("../../addon/QuestRelay_Guide/DungeonFloor.lua")),

@@ -1,6 +1,6 @@
 -- Exercise the actual tracker creation, disclosure, navigation and refresh paths.
 dofile("tests/addon/frames.lua")
-QuestRelayDB = { settings = { scale = 1 } }
+QuestRelayDB = { settings = { scale = 1 }, progress = { test = { done = {} } } }
 QuestRelay = {}
 dofile("addon/QuestRelay_Guide/Core.lua")
 dofile("addon/QuestRelay_Guide/ObjectiveMarkerTargets.lua")
@@ -561,6 +561,12 @@ QuestRelay.DetailsButton:RunScript("OnClick")
 assert(QuestRelay.Frame:GetHeight() * QuestRelay.Frame:GetScale() <= UIParent:GetHeight(), "scaled tracker stays on screen")
 assert(QuestRelay.TrackerScroll:GetVerticalScrollRange() > 0, "long details are scrollable")
 assert(visible("Dungeon quest 40"), "last reward remains in scroll content")
+quests[2] = { questID=102, title="Dungeon quest 2", isComplete=true }
+quests[3] = { questID=999, title="Dungeon quest 3", isComplete=true }
+QuestRelay:RefreshUI()
+assert(visible("Dungeon quest 2 (done)") and visible("Dungeon quest 3"),
+  "expanded dungeon details identify the finished quest by ID")
+quests[2], quests[3] = nil, nil
 
 do
   local savedLevel, savedXP, savedMax = UnitLevel, UnitXP, UnitXPMax

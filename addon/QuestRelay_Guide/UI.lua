@@ -557,10 +557,13 @@ local function trackerData(self, guide, step)
   data.next = self:NextSteps(5)
   if step.kind == "dungeon" and step.rewards and #step.rewards > 0 then
     data.rewards = step.rewards
+    local runState = self.TrackerExpanded and self:State()
+    data.finishedQuests = {}
     local money, questXp = 0, 0
     for _, reward in ipairs(data.rewards) do
       money = money + (reward.money or 0)
       questXp = questXp + (reward.xp or 0)
+      if runState and self:DungeonRunQuestComplete(step, reward, runState) then data.finishedQuests[reward.id] = true end
     end
     -- With insufficient room on the last XP bar, the order of future hand-ins
     -- determines their individual payouts. The live turn-in card can show each.
@@ -747,7 +750,9 @@ local function layoutCard(self, data, width)
       local xp = data.showDungeonQuestXp and (reward.xp or 0) or 0
       local value = xp > 0 and ("+" .. comma(xp) .. " XP") or nil
       if (reward.money or 0) > 0 then value = (value and value .. " · " or "") .. moneyText(reward.money) end
-      row(reward.name, value)
+      local name = reward.name
+      if data.finishedQuests[reward.id] then name = name .. " (done)" end
+      row(name, value)
     end
   end
   for i = rows + 1, #self.TrackerRows do

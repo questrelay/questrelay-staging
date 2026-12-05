@@ -708,6 +708,8 @@ function QuestRelay:Unmark(stepId)
   local state = self:State()
   if not state or not stepId then return end
   state.done[stepId] = nil
+  local receipts = state.dungeonReceipts and state.dungeonReceipts[self:CharacterKey()]
+  if receipts then receipts[stepId] = nil end
   state.resumeBrowse = nil
   local counts = state.deliveries and state.deliveries[self:CharacterKey()]
   if counts then counts[stepId] = nil end
@@ -1239,6 +1241,13 @@ end
 
 function QuestRelay:CompleteQuestSteps(questId)
   if not questId then return end
+  local key = self:CharacterKey()
+  if key then
+    QuestRelayDB.completedQuestsByCharacter = QuestRelayDB.completedQuestsByCharacter or {}
+    local history = QuestRelayDB.completedQuestsByCharacter[key] or {}
+    history[questId] = true
+    QuestRelayDB.completedQuestsByCharacter[key] = history
+  end
   local state = self:State()
   if not state then return end
   state.turnedIn = state.turnedIn or {}
@@ -1258,6 +1267,23 @@ function QuestRelay:CompleteQuestSteps(questId)
     end
   end
   local changed = creditExchangeShopping(self, questId, current, state)
+  if current and current.kind == "dungeon" and not state.browsing and not state.done[current.id] then
+    -- A repeatable's permanent completion flag belongs to an earlier visit.
+    -- Keep its actual receipt only for the active run, including across reload.
+    if key and self.RepeatableQuests and self.RepeatableQuests[questId] then
+      for _, reward in ipairs(current.rewards or {}) do
+        if reward.id == questId then
+          state.dungeonReceipts = state.dungeonReceipts or {}
+          local visits = state.dungeonReceipts[key] or {}
+          visits[current.id] = visits[current.id] or {}
+          visits[current.id][questId] = true
+          state.dungeonReceipts[key] = visits
+          break
+        end
+      end
+    end
+    if self:DungeonRunQuestsComplete(current, state, questId) then state.done[current.id], changed = true, true end
+  end
   for i, step in ipairs(steps) do
     if not state.done[step.id] and (offeringFulfilled(step, questId, i >= first and i <= last)
         or self:QuestCreditCoversStep(step, questId, state, current)) then
@@ -1498,7 +1524,7 @@ function QuestRelay:QuestFailed(info, index)
   if info.isFailed == true or info.isFailed == 1 or info.isComplete == -1 then return true end
   if info.questID and C_QuestLog and C_QuestLog.IsFailed then
     local ok, failed = pcall(C_QuestLog.IsFailed, info.questID)
-    if ok and (type(failed) == "boolean" or failed == 1) then return failed == true or failed == 1 end
+    if ok and not (issecretvalue and issecretvalue(failed)) and (type(failed) == "boolean" or failed == 1) then return failed == true or failed == 1 end
   end
   -- Some Classic clients expose a modern row without a failure flag and
   -- preserve the failed state only in GetQuestLogTitle's completion value.
@@ -1738,7 +1764,7 @@ function QuestRelay:QuestReadyForTurnIn(questId, info, logIndex, liveRows)
   local ready
   if questId and check then
     local ok, result = pcall(check, questId)
-    if ok and type(result) == "boolean" then ready = result end
+    if ok and type(result) == "boolean" and not (issecretvalue and issecretvalue(result)) then ready = result end
   end
   if ready == nil and info and info.isComplete ~= nil then ready = info.isComplete == true or info.isComplete == 1 end
   if ready ~= false then
@@ -1827,6 +1853,81 @@ local function selectedObjectives(refs, questID, objectives)
     end
   end
   return selected, useTitle
+end
+
+function QuestRelay:DungeonRunQuestComplete(step, reward, state, freshTurnIn)
+  local id = reward.id
+  if not logId(id) then return false end
+  if freshTurnIn == id then return true end
+  local key = self:CharacterKey()
+  if self.RepeatableQuests and self.RepeatableQuests[id] then
+    state = state or self:State()
+    local visits = key and state and state.dungeonReceipts and state.dungeonReceipts[key]
+    if visits and visits[step.id] and visits[step.id][id] then return true end
+  else
+    local history = key and QuestRelayDB.completedQuestsByCharacter and QuestRelayDB.completedQuestsByCharacter[key]
+    if (history and history[id]) or self:QuestTurnedIn(id) then return true end
+  end
+  -- A translated or shared title cannot stand in for the planned quest ID.
+  local info, index, failed = self:QuestLogEntry(nil, id)
+  if failed then return false end
+  local attemptKnown = true
+  if not info or info.questID ~= id then
+    -- Collapsing a header hides its log slots. ID-based APIs still expose
+    -- membership, readiness and objectives without changing the player's log.
+    if not C_QuestLog or not C_QuestLog.IsOnQuest then return false end
+    local ok, held = pcall(C_QuestLog.IsOnQuest, id)
+    if not ok or (issecretvalue and issecretvalue(held)) or (held ~= true and held ~= 1) then return false end
+    info, index = {questID=id}, nil
+    attemptKnown = false
+    if C_QuestLog.IsFailed then
+      local read, failure = pcall(C_QuestLog.IsFailed, id)
+      if read and not (issecretvalue and issecretvalue(failure)) then
+        if failure == true or failure == 1 then return false end
+        attemptKnown = failure == false or failure == 0
+      end
+    end
+  end
+  if self:QuestReadyForTurnIn(id, info, index) then return true end
+  if not attemptKnown then return false end
+  local required = 0
+  for _, ref in ipairs(step.objectives or {}) do
+    if ref.quest == id then
+      if not ref.name or ref.name == "" then return false end
+      required = required + 1
+    end
+  end
+  if required == 0 then return false end
+  -- Split-location quests have named refs for the work due in this instance.
+  -- Match their live identity even when the client moves an objective's slot.
+  local rows = identifiedObjectives(self, id, self:QuestObjectives(id, index))
+  local selected = selectedObjectives(step.objectives, id, rows)
+  for row in pairs(selected) do
+    if row.done then required = required - 1 end
+  end
+  return required == 0
+end
+
+function QuestRelay:DungeonRunQuestsComplete(step, state, freshTurnIn)
+  if step.kind ~= "dungeon" or step.shoppingItem or not step.rewards or #step.rewards == 0 then return false end
+  -- The planner also uses dungeon cards for raids with post-encounter work.
+  local name = (step.title or ""):match("^Run (.+)$")
+  if not self.DungeonData or not self.DungeonData.dungeons[name]
+    or (step.dungeonId and self.InstanceDungeonNames[step.dungeonId] ~= name) then return false end
+  state = state or self:State()
+  local checked = {}
+  for _, reward in ipairs(step.rewards) do
+    if not self:DungeonRunQuestComplete(step, reward, state, freshTurnIn) then return false end
+    checked[reward.id] = true
+  end
+  -- A fragment shared with another dungeon has its own reference on this run.
+  for _, ref in ipairs(step.objectives or {}) do
+    if not checked[ref.quest] then
+      if not self:DungeonRunQuestComplete(step, {id=ref.quest}, state, freshTurnIn) then return false end
+      checked[ref.quest] = true
+    end
+  end
+  return (step.quest or 0) == 0 or checked[step.quest] or self:DungeonRunQuestComplete(step, {id=step.quest}, state, freshTurnIn)
 end
 
 -- Keep objectives this instruction advances separate from the rest of the
@@ -2114,6 +2215,7 @@ function QuestRelay:ResetProgress()
   state.done = {}
   state.turnedIn = nil
   local character = self:CharacterKey()
+  if character and state.dungeonReceipts then state.dungeonReceipts[character] = nil end
   if character and state.grindKills then state.grindKills[character] = nil end
   if character and state.deliveries then state.deliveries[character] = nil end
   state.current = nil

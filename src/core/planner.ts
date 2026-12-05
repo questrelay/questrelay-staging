@@ -7249,8 +7249,20 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
     state.minutes += DUNGEON_VISIT_MINUTES + (activeRunQuests.length + afterEncounter.length) * 4;
     const xp = dungeonCombatXp(state, activeRunQuests);
     const insideNames = beforeEncounter.map((stop) => stop.quest.name);
+    const fragmentRefs = partial ? [{ questId: partial.quest.id, index: partial.index, name: partial.name }] : [];
+    const objectiveRefs = [...fragmentRefs];
     const instructions = activeRunQuests.flatMap(quest => {
-      const details = new Set(questWork(state, quest, state.level, "dungeon", dungeon)?.map(o => o.instruction).filter(Boolean));
+      const work = questWork(state, quest, state.level, "dungeon", dungeon) ?? [];
+      const outside = outdoorWork.get(quest.id) ?? [];
+      const deferred = new Set(outside.filter(o => !o.beforeDungeon).map(o => o.i));
+      // Keep the original log lines, including ones the opening snapshot already credited.
+      // A component and its final action share one line, so neither can prove the other.
+      if (deferred.size && work.every(o => !o.componentOf && !o.containerContents) &&
+          work.some(o => !deferred.has(o.i) && !o.beforeDungeon && o.type !== "reputation")) {
+        const required = quest.objectives.filter(o => !deferred.has(o.i));
+        objectiveRefs.push(...required.map(o => ({ questId: quest.id, index: o.i, name: o.name ?? o.text ?? undefined })));
+      }
+      const details = new Set(work.map(o => o.instruction).filter(Boolean));
       return [...details].map(detail => `${quest.name}: ${detail}`);
     });
     const questSummary = activeRunQuests.length ? [`${activeRunQuests.length} quest${activeRunQuests.length === 1 ? "" : "s"}: ${activeRunQuests.map(quest => quest.name).join(", ")}${insideNames.length ? ` · pick up inside: ${insideNames.join(", ")}` : ""}`] : [];
@@ -7264,7 +7276,6 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       else minimum = middle + 1;
     }
     if (partial) instructions.push(partial.instruction);
-    const objectiveRefs = partial ? [{ questId: partial.quest.id, index: partial.index, name: partial.name }] : undefined;
     addStep(state, {
       kind: "dungeon",
       minCombatLevel: Math.max(minimum, partial?.minimum ?? 0),
@@ -7276,14 +7287,15 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
       y: entrance?.y ?? 50,
       xp: xp || undefined,
       questRewards,
-      ...(partial ? { objectiveRefs, questId: partial.quest.id, questName: partial.quest.name } : {}),
+      ...(objectiveRefs.length ? { objectiveRefs } : {}),
+      ...(partial ? { questId: partial.quest.id, questName: partial.quest.name } : {}),
       ...(partial && !questRewards.length ? { shoppingItem: { id: partial.item, bagTarget: partial.target } } : {}),
     });
     addXp(state, xp, "dungeons");
     state.dungeonRuns += 1;
     if (partial) {
       if (questRewards.length) {
-        addStep(state, { kind: "collect", objectiveRefs, questId: partial.quest.id, questName: partial.quest.name, dungeonId: dungeon.id,
+        addStep(state, { kind: "collect", objectiveRefs: fragmentRefs, questId: partial.quest.id, questName: partial.quest.name, dungeonId: dungeon.id,
           title: `Collect ${state.dataset.items[partial.item]?.name ?? partial.quest.name} inside ${dungeon.name}`,
           detail: partial.instruction, shoppingItem: { id: partial.item, bagTarget: partial.target },
           zone: entrance?.zone ?? dungeon.entrance.zone ?? 0, x: entrance?.x, y: entrance?.y });

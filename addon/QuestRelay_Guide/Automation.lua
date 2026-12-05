@@ -135,6 +135,10 @@ function QuestRelay:CheckCurrentObjectives(bagsSettled)
     return
   end
   if step.kind == "reputation" then return end
+  if step.kind == "dungeon" and step.rewards and #step.rewards > 0 then
+    if self:DungeonRunQuestsComplete(step) then self:MarkDone(step.id, true) end
+    return
+  end
   if step.shoppingItem then
     local have, target = self:ShoppingProgress(step)
     if target == 0 or (have and have >= target) then self:MarkDone(step.id, true) end
@@ -828,13 +832,6 @@ end
 
 function QuestRelay:OnQuestTurnedIn(questId)
   if not questId then return end
-  local key = self:CharacterKey()
-  if key then
-    QuestRelayDB.completedQuestsByCharacter = QuestRelayDB.completedQuestsByCharacter or {}
-    local history = QuestRelayDB.completedQuestsByCharacter[key] or {}
-    history[questId] = true
-    QuestRelayDB.completedQuestsByCharacter[key] = history
-  end
   self:CompleteQuestSteps(questId)
   self:RefreshAll()
 end
@@ -1307,6 +1304,25 @@ local function automateDialogue(event)
   C_Timer.After(0.1, waitForText)
 end
 
+-- Classic can emit both success events for one boss. Remember the encounter
+-- across card changes so a second visit never consumes the first one's kill.
+local recentEncounters = {}
+local function dungeonEncounterCredit(id)
+  if type(id) ~= "number" or id <= 0 or not QuestRelay.CurrentDungeonEncounterStep then return end
+  local now = GetTime()
+  for encounter, seen in pairs(recentEncounters) do
+    if now - seen >= 10 then recentEncounters[encounter] = nil end
+  end
+  if recentEncounters[id] then return end
+  recentEncounters[id] = now
+  local step = QuestRelay:CurrentDungeonEncounterStep(id)
+  if not step then return end
+  local clearOnly = not step.shoppingItem and (not step.objectives or #step.objectives == 0)
+    and (not step.rewards or #step.rewards == 0) and (step.quest or 0) == 0
+    and not (step.detail or ""):match("^%d+ quests?:")
+  if clearOnly or QuestRelay:DungeonRunQuestsComplete(step) then QuestRelay:MarkDone(step.id, true) end
+end
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
@@ -1319,6 +1335,9 @@ pcall(frame.RegisterEvent, frame, "NEW_MOUNT_ADDED")
 frame:RegisterEvent("QUEST_ACCEPTED")
 frame:RegisterEvent("QUEST_TURNED_IN")
 frame:RegisterEvent("QUEST_LOG_UPDATE")
+pcall(frame.RegisterEvent, frame, "BOSS_KILL")
+pcall(frame.RegisterEvent, frame, "ENCOUNTER_START")
+pcall(frame.RegisterEvent, frame, "ENCOUNTER_END")
 pcall(frame.RegisterEvent, frame, "UNIT_SPELLCAST_SUCCEEDED")
 frame:RegisterEvent("UPDATE_FACTION")
 pcall(frame.RegisterEvent, frame, "FACTION_STANDING_CHANGED")
@@ -1353,7 +1372,7 @@ for _, event in ipairs({"TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "TRA
 end
 frame:RegisterEvent("PLAYER_MONEY")
 
-frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
+frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
   if event == "ADDON_LOADED" then
     if arg1 == "QuestRelay_Guide" then
       QuestRelay:Init()
@@ -1369,7 +1388,9 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if QuestRelay.Frame then
       if QuestRelay.UpdateTrainer then QuestRelay:UpdateTrainer(event) end
       QuestRelay:ResumeProgress()
-      checkReputationFarms(QuestRelay:CurrentStep())
+      local step = QuestRelay:CurrentStep()
+      checkReputationFarms(step)
+      if step and step.kind == "dungeon" then QuestRelay:CheckCurrentObjectives() end
       QuestRelay:UpdateProfile()
       QuestRelay:HideBlizzardTracker()
       QuestRelay:RefreshAll()
@@ -1401,6 +1422,12 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if QuestRelay.Frame and type(id) == "number" and id > 0 then
       if event == "QUEST_ACCEPTED" then QuestRelay:OnQuestAccepted(id) else QuestRelay:OnQuestTurnedIn(id) end
     end
+  elseif event == "ENCOUNTER_START" then
+    local id = publicValue(arg1)
+    if type(id) == "number" then recentEncounters[id] = nil end
+  elseif event == "BOSS_KILL" or event == "ENCOUNTER_END" then
+    local success = publicValue(arg5)
+    if QuestRelay.Frame and (event == "BOSS_KILL" or success == 1 or success == true) then dungeonEncounterCredit(publicValue(arg1)) end
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     if QuestRelay.Frame and publicValue(arg1) == "player" and publicValue(arg3) == TAINT_OF_SHADOW
       and not QuestRelay:IsBrowsing() then
@@ -1421,7 +1448,8 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
       QuestRelay:RefreshNpcMarkers()
     end
     local step = QuestRelay.Frame and QuestRelay:CurrentStep()
-    if step and ((step.shoppingItem and (event == "BAG_UPDATE" or QuestRelay:BundleItems(step))) or testedSample(step)) then
+    if step and ((step.shoppingItem and (event == "BAG_UPDATE" or QuestRelay:BundleItems(step))) or testedSample(step)
+        or (event == "BAG_UPDATE_DELAYED" and step.kind == "dungeon" and step.rewards)) then
       QuestRelay:CheckCurrentObjectives(event == "BAG_UPDATE_DELAYED")
       if QuestRelay.Frame:IsVisible() then QuestRelay:RefreshUI() end
       if QuestRelay.Compass and QuestRelay.Compass:IsVisible() then QuestRelay:RefreshCompass() end

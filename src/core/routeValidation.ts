@@ -148,10 +148,13 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       copper = Math.max(0, copper - s.vendorCopper);
     }
     if (s.objectiveRefs?.length || s.objectiveIndex != null) {
-      if (!q) return problem("quest objective lacks a known quest ID");
-      for (const ref of s.objectiveRefs?.length ? s.objectiveRefs : [{ questId: q.id, index: s.objectiveIndex }]) {
+      const refs = s.objectiveRefs?.length ? s.objectiveRefs : q && [{ questId: q.id, index: s.objectiveIndex }];
+      if (!refs || (!q && s.kind !== "dungeon")) return problem("quest objective lacks a known quest ID");
+      for (const ref of refs) {
         const source = world.questById.get(ref.questId);
         if (!source) return problem(`unknown objective quest ${ref.questId}`);
+        if (s.kind === "dungeon" && ((ref.questId !== s.questId && !s.questRewards?.some(r => r.id === ref.questId)) ||
+            !source.objectives.some(o => o.i === ref.index))) return problem(`unknown dungeon objective ${ref.questId}/${ref.index}`);
         if (source.ridingTrainerFactions) {
           const fee = s.ridingFee;
           if (spells.has(APPRENTICE_RIDING)) return problem("riding skill already learned");
@@ -164,7 +167,7 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
         }
         // Physical materials with a bag target can be bought before the errand.
         // All other tracker counters must belong to a quest in the log.
-        if (!held.has(ref.questId) && !source.instantTurnIn && !(s.kind === "collect" && s.shoppingItem && ref.questId === q.id))
+        if (!held.has(ref.questId) && !source.instantTurnIn && !(s.kind === "collect" && s.shoppingItem && ref.questId === s.questId))
           return problem(`objective quest ${ref.questId} missing from log`);
       }
       const misplaced = sharedStopProblem(world, player, index, s, s.level);

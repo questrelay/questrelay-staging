@@ -148,8 +148,14 @@ it. Edited copies carry their notes, completed steps and cursor into the addon.
 
 ## Using the addon
 
-On the active dungeon step the tracker recognizes entry and keeps the run
-open for its objectives. At the planned merchant it shows the outstanding
+On a **Run** step, the tracker advances when the dungeon quest work listed for
+that visit is complete. Open **Details** to see which quests are done. A quest
+that is ready to turn in counts, so you can follow the next step out of the
+instance. For a clear-only run, the addon can recognize the final boss in
+supported dungeons. Use **Mark done** if you choose to leave objectives behind
+or the client cannot confirm the clear.
+
+At the planned merchant the tracker shows the outstanding
 quantity and the price of the lots needed. In **Settings → Automation** you
 can enable **Automatically buy planned training** and set the character's
 allowance in copper. Exact, verified Apprentice Riding offers are supported

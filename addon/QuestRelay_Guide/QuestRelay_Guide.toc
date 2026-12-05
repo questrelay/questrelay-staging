@@ -3,7 +3,7 @@
 ## Notes: A clear, visual leveling route made in Quest Relay.
 ## Author: Quest Relay
 ## Category: Quests
-## Version: 0.0.77
+## Version: 0.0.78
 ## SavedVariables: QuestRelayDB, QuestRelayProfile, QuestRelayProfileJSON, QuestRelaySkillsDebug
 ## OptionalDeps: QuestRelay_Data, TomTom
 ## X-Category: Quests
@@ -21,6 +21,7 @@ Rejoin.lua
 Farms.lua
 WalkingMaps.lua
 DungeonData.lua
+DungeonEncounters.lua
 Dungeons.lua
 DungeonFloorArt.lua
 DungeonFloor.lua
