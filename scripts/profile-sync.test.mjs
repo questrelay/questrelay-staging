@@ -77,7 +77,14 @@ for (const change of ["race", "class", "name", "case only"]) test(`the planner r
       await page.getByRole("option", { name: change === "race" ? "Human" : "Druid", exact: true }).click();
     }
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    if (change !== "case only") await page.getByRole("button", { name: "Mining", exact: true }).waitFor({ timeout: 4000 });
+    await page.getByRole("tab", { name: /^Training/ }).click();
+    const mining = page.getByRole("tabpanel", { name: /^Training/ }).getByRole("button", { name: "Mining", exact: true });
+    await mining.waitFor();
+    const skill = await mining.innerText();
+    if (change === "case only") {
+      assert.match(skill, /\b200\b/);
+      assert.doesNotMatch(skill, /200\s*\/\s*0\b/);
+    } else assert.doesNotMatch(skill, /\b200\b/);
     await page.getByRole("tab", { name: /Reputation/ }).click();
     if (change !== "case only") await page.getByText(/so the addon writes your reputation/).waitFor({ timeout: 4000 });
     await page.getByRole("button", { name: "Continue", exact: true }).click();

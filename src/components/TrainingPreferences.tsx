@@ -68,7 +68,8 @@ function ProfessionCard({ profession, current, showProgress, quests, target, can
   const header = useRef<HTMLButtonElement>(null);
   const progress = current && current.skill > 0 ? current : undefined;
   const bonus = progress?.bonus;
-  const skillLabel = progress ? `${progress.skill} / ${progress.max}${bonus ? ` (${bonus > 0 ? "+" : ""}${bonus})` : ""}` : "Not learned";
+  const baseSkill = progress && (progress.max > 0 ? `${progress.skill} / ${progress.max}` : `Base skill ${progress.skill}`);
+  const skillLabel = baseSkill ? `${baseSkill}${bonus ? ` (${bonus > 0 ? "+" : ""}${bonus})` : ""}` : "Not learned";
   const update = (includeQuests: boolean, nextTarget?: number) => {
     if (!includeQuests && nextTarget === undefined) header.current?.focus();
     onChange(includeQuests, nextTarget);
@@ -84,9 +85,9 @@ function ProfessionCard({ profession, current, showProgress, quests, target, can
       </span>
       {showProgress && <>
         <small id={`profession-progress-${id}`} className={`profession-card-value${progress ? "" : " unlearned"}`}>{skillLabel}{bonus && progress ? <span className="visually-hidden"> · {Math.max(0, progress.skill + bonus)} with bonuses</span> : null}</small>
-        <span className="profession-bar" aria-hidden="true">
+        {(!progress || progress.max > 0) && <span className="profession-bar" aria-hidden="true">
           <span style={{ width: `${progress && progress.max > 0 ? Math.min(100, progress.skill / progress.max * 100) : 0}%` }} />
-        </span>
+        </span>}
       </>}
     </button>
     {selected && <div className="profession-card-options">
