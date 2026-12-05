@@ -6,11 +6,11 @@ import { planRoute } from "./planner";
 import type { Dataset } from "./types";
 import { trainingCatalog } from "./trainingCatalog";
 
-let world: Dataset;
+let world: Dataset, sourceWorld: Dataset;
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try {
-    const all = await loadDataset();
+    const all = sourceWorld = await loadDataset();
     world = { ...all, quests: [], questById: new Map(), children: new Map(), repeatables: [], mobReputation: [], dungeons: [] };
   } finally { vi.unstubAllGlobals(); }
 });
@@ -108,4 +108,74 @@ it("requires a friendly book vendor for Expert Fishing unless the character alre
   expect(hostile.steps.some(s => s.professionProgress)).toBe(false);
   const carried = await planRoute(world, {character: {...player, bagItems: {16083: 1}}, preferences});
   expect(carried.steps.some(s => s.professionProgress?.cap === 225)).toBe(true);
+});
+
+it("routes Artisan Enchanting to the Uldaman entrance only when the dungeon and its approach are available", async () => {
+  const dungeon = world.dungeonById.get(1337)!;
+  const dataset = { ...world, dungeons: [dungeon] };
+  const character = { ...emptyCharacter(1, 8, 60), zone: 3, x: 45, y: 13,
+    professions: [{ id: 333, name: "Enchanting", skill: 225, max: 225 }] };
+  const choices = { ...defaultPreferences(60), professionTargets: [{ id: 333, target: 226 }] };
+  const selected = await planRoute(dataset, { character, preferences: { ...choices, dungeons: [1337] } });
+  const lesson = selected.steps.find(s => s.professionProgress?.cap === 300);
+  expect(lesson).toMatchObject({ kind: "train", ...dungeon.entrance, professionProgress: { id: 333, cap: 300 } });
+  expect(lesson?.detail).toMatch(/Annora.*Map Chamber.*Temple Hall/i);
+  for (const preferences of [choices, { ...choices, dungeons: [1337], excludedZones: [3] }]) {
+    const blocked = await planRoute(dataset, { character, preferences });
+    expect(blocked.steps.some(s => s.professionProgress?.cap === 300)).toBe(false);
+    expect(blocked.steps.some(s => s.kind === "note" && s.detail?.includes("Uldaman"))).toBe(true);
+  }
+});
+
+it("plans the Imperial Plate exchanges from skill 260 without repeating redeemed plans or assuming auction stock", async () => {
+  const character = { ...emptyCharacter(2, 1, 60), zone: 440, x: 51.4, y: 28.7,
+    professions: [{ id: 164, name: "Blacksmithing", skill: 260, max: 300 }] };
+  const preferences = { ...defaultPreferences(60), professionTargets: [{ id: 164, target: 300 }],
+    reputationGoals: [{ factionId: 59, target: "exalted" as const }] };
+  const quests = new Map([7652,7653,7654,7655,7656,7657,7658,7659].map(id => [id, sourceWorld.questById.get(id)!]));
+  const dataset = { ...world, questById: quests };
+  const guide = await planRoute(dataset, { character, preferences });
+  expect(guide.steps.filter(s => s.detail?.includes("A Blue Light Bargain"))).toHaveLength(1);
+  const exchanges = guide.steps.filter(s => s.kind === "train" && s.npcId === 14567);
+  expect(exchanges.some(s => s.detail?.includes("Thorium Bar"))).toBe(true);
+  expect(guide.steps.some(s => s.professionProgress?.skill === 300)).toBe(true);
+  const brotherhood = guide.summary.reputations.find(r => r.factionId === 59);
+  expect(brotherhood?.sources?.find(s => s.name === "A Blue Light Bargain")?.points).toBe(100);
+  expect(brotherhood?.sources?.find(s => s.name === "Imperial Plate Bracer")?.points).toBe(100);
+  const finished = await planRoute(dataset, { character: { ...character, questsDone: [...quests.keys()] }, preferences });
+  expect(finished.steps.some(s => s.kind === "train" && s.npcId === 14567)).toBe(false);
+  const excluded = await planRoute(dataset, { character, preferences: { ...preferences, excludedZones: [440] } });
+  expect(excluded.steps.some(s => s.kind === "train" && s.npcId === 14567)).toBe(false);
+  const young = await planRoute(dataset, { character: { ...character, level: 49 }, preferences: { ...preferences, targetLevel: 49 } });
+  expect(young.steps.some(s => s.kind === "train" && s.npcId === 14567)).toBe(false);
+});
+
+it("uses an Imperial Plate plan earned by a regular quest turn-in later in the same guide", async () => {
+  const quest = sourceWorld.questById.get(7655)!;
+  const dataset = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]) };
+  const character = { ...emptyCharacter(2, 1, 59), zone: 440, x: 51.38, y: 28.67,
+    professions: [{ id: 164, name: "Blacksmithing", skill: 260, max: 300 }], questsDone: [7652],
+    questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }], bagItems: { 12359: 20 } };
+  const preferences = { ...defaultPreferences(60), professions: [164], professionTargets: [{ id: 164, target: 261 }] };
+  const guide = await planRoute(dataset, { character, preferences });
+  const handIn = guide.steps.findIndex(s => s.kind === "turnin" && s.questId === quest.id);
+  expect(handIn).toBeGreaterThanOrEqual(0);
+  expect(guide.steps.slice(handIn + 1).some(s => s.professionProgress?.skill === 261 &&
+    s.detail?.includes("Read Plans: Imperial Plate Bracers from your bags."))).toBe(true);
+  expect(guide.steps.some(s => s.kind === "train" && s.npcId === 14567)).toBe(false);
+  const previouslyRedeemed = await planRoute(dataset, { preferences, character: {
+    ...character, questsDone: [7652, quest.id], questLog: [], bagItems: {},
+  } });
+  expect(previouslyRedeemed.steps.some(s => s.detail?.includes("Read Plans: Imperial Plate Bracers from your bags."))).toBe(false);
+});
+
+it("leaves late Tailoring conditional on finding a pattern and uses a carried pattern to reach 300", async () => {
+  const character = { ...emptyCharacter(1, 8, 60), zone: 1519, x: 53, y: 63,
+    professions: [{ id: 197, name: "Tailoring", skill: 295, max: 300 }] };
+  const preferences = { ...defaultPreferences(60), professionTargets: [{ id: 197, target: 300 }] };
+  const blocked = await planRoute(world, { character, preferences });
+  expect(blocked.steps.some(s => s.kind === "note" && s.detail?.includes("auction house"))).toBe(true);
+  expect(blocked.steps.some(s => s.professionProgress?.skill === 300)).toBe(false);
+  const carried = await planRoute(world, { character: { ...character, bagItems: { 14504: 1 } }, preferences });
+  expect(carried.steps.find(s => s.professionProgress?.skill === 300)?.detail).toContain("Read Pattern: Runecloth Shoulders from your bags.");
 });

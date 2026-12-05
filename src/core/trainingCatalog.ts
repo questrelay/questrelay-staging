@@ -15,6 +15,7 @@ export interface TrainingTrainer extends TrainingLocation {
   id: number;
   name: string;
   factionMask: number;
+  directions?: string;
   /** Spell IDs actually offered at this instructor on a Forever native trainer menu. */
   spells?: number[];
 }
@@ -31,6 +32,7 @@ export interface TrainingTier {
   requiredSkill: number;
   minLevel: number;
   kind: "trainer" | "book" | "quest" | "dungeon";
+  dungeonId?: number;
   trainers: TrainingTrainer[];
   itemId?: number;
   itemName?: string;
@@ -50,7 +52,7 @@ export interface TrainingAction {
   materials: { id: number; name: string; count: number }[];
   tools?: string[];
   trainers?: number[];
-  recipeItem?: { id: number; name: string; vendors?: TrainingTrainer[] };
+  recipeItem?: { id: number; name: string; vendors?: TrainingTrainer[]; questId?: number; auction?: boolean };
   locations?: TrainingLocation[];
 }
 

@@ -76,8 +76,8 @@ import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes, LEARN_FLIGHT_MINUTES, rideMinutes, transitFare } from "./flightRoutes";
 import { verifiedTaxiMenu } from "./taxiMenu";
-import { trainingCatalog } from "./trainingCatalog";
-import { classTrainingVisit, professionTraining, type TrainingRoute } from "./trainingPlan";
+import { trainingCatalog, type TrainingProfession } from "./trainingCatalog";
+import { classTrainingVisit, professionTraining, type RecipeExchange, type TrainingRoute } from "./trainingPlan";
 import { CLASS_TRAVEL_SPELLS } from "./classTravel";
 import { sameMapPosition } from "./mapWalks";
 import { sourcesBeforeAuction, supportedAuctionPoints } from "./auctionStandings";
@@ -1645,11 +1645,52 @@ function trainingInterruptsQuest(state: PlannerState): boolean {
     state.dataset.questById.get(id)?.offeredAtTurnIn === last.questId && !state.done.has(id) && !state.inLog.has(id)));
 }
 
+/** Reviewed recipe exchanges have a fixed reward and take place at one NPC.
+ * Evaluate the offer at the projected training skill without changing the imported character. */
+function trainingExchange(state: PlannerState, id: number, item: number, profession: TrainingProfession,
+  skill: number): RecipeExchange | undefined {
+  const quest = state.dataset.questById.get(id);
+  if (!quest?.requestItemsNpc || quest.end?.id !== quest.requestItemsNpc || quest.start?.id !== quest.end.id ||
+      state.done.has(id) || !quest.rewardItems.some(r => r.id === item && !r.choice && r.count > 0)) return;
+  const point = deliveryLocation(state, quest.end);
+  if (!point) return;
+  const projected = { ...state, character: { ...state.character,
+    professions: [...state.character.professions.filter(p => p.id !== profession.id),
+      { id: profession.id, name: profession.name, skill, max: profession.tiers.find(t => t.cap >= skill)!.cap }] } };
+  const allowed = (q: Quest) => q.minLevel <= state.level && (q.maxLevel == null || q.maxLevel >= state.level) &&
+    !state.prefs.excludedZones.includes(q.zone) && hasRace(q, state.character.race) && hasClass(q, state.character.class) &&
+    !conflictsWithLog(projected, q) && pickupPrerequisitesMet(projected, q) && reputationQuestAllowed(projected, q);
+  const quests: number[] = [];
+  const instructions: string[] = [];
+  if (!pickupPrerequisitesMet(projected, quest)) {
+    const parents = [...new Set([...quest.preAll, ...quest.preAny])];
+    const intro = parents.length === 1 ? state.dataset.questById.get(parents[0]) : undefined;
+    if (!intro || intro.start?.id !== quest.end.id || intro.end?.id !== quest.end.id || intro.objectives.length || !allowed(intro)) return;
+    instructions.push(`Complete ${intro.name} with ${quest.end.name} first.`);
+    quests.push(intro.id);
+    projected.done = new Set(state.done).add(intro.id);
+  }
+  if (!allowed(quest) || !quest.objectives.length ||
+      quest.objectives.some(o => o.type !== "item" || !o.target || !o.name || o.amount <= 0)) return;
+  const materials = quest.objectives.map(o => `${o.amount} ${o.name}`).join(", ");
+  instructions.push(`Bring ${materials} to ${quest.end.name} and turn in ${quest.name} for the plans.`);
+  return { contact: { ...point, id: quest.end.id, name: quest.end.name }, instructions: instructions.join(" "), quests: [...quests, id] };
+}
+
 function trainingRoute(state: PlannerState, nearby = false): TrainingRoute {
   const side = raceInfo(state.dataset, state.character.race)?.faction;
   return {
-    level: state.level, factionMask: side === "Horde" ? 2 : side === "Alliance" ? 1 : 0,
+    get level() { return state.level; }, factionMask: side === "Horde" ? 2 : side === "Alliance" ? 1 : 0,
     knownSpells: state.knownSpells, bags: state.bagItems,
+    recipeExchange: (id, item, profession, skill) => trainingExchange(state, id, item, profession, skill),
+    dungeonEntrance: id => {
+      const dungeon = state.index.dungeons.find(d => d.id === id);
+      if (!dungeon || state.level < dungeon.levelMin - 1 || !located(dungeon.entrance) ||
+          state.prefs.excludedZones.includes(id) || state.prefs.excludedZones.includes(dungeon.entrance.zone) ||
+          !state.dataset.zoneById.has(dungeon.entrance.zone) ||
+          !Number.isFinite(journeyMinutes(state, state.position, dungeon.entrance))) return;
+      return dungeon.entrance;
+    },
     minutesTo: p => {
       const faction = p.reputationFaction ?? (p.id && state.dataset.npcs[p.id]?.reputationFaction);
       if (faction && ((state.reputation.get(faction) ?? 0) < 0 || state.character.reputations?.some(r => r.id === faction && r.atWar))) return Infinity;
@@ -1663,10 +1704,22 @@ function trainingRoute(state: PlannerState, nearby = false): TrainingRoute {
       return q && hasRace(q, state.character.race) && hasClass(q, state.character.class) &&
         (!trainer || !q.start || q.start.id === trainer.id) ? [q.name] : [];
     }),
-    add: ({ location, ...card }) => {
+    add: ({ location, questHandIns, ...card }) => {
       if (location) moveTo(state, location);
-      addStep(state, { ...card, zone: location?.zone ?? state.position.zone ?? 0,
+      const step = addStep(state, { ...card, zone: location?.zone ?? state.position.zone ?? 0,
         x: location?.x, y: location?.y, z: location?.z, npcName: card.npcId ? location?.name : undefined });
+      for (const id of questHandIns ?? []) {
+        const quest = state.dataset.questById.get(id)!;
+        const xp = state.level < 60 && !state.xpCounted.has(id)
+          ? Math.min(questTurnInXp(state.level, quest), state.maxEarnableXp - state.xpTotal) : 0;
+        if (xp > 0) { step.xp = (step.xp ?? 0) + xp; addXp(state, xp, "quests"); }
+        completeQuestRewards(state, quest, undefined, step);
+        state.done.add(id);
+        state.inLog.delete(id);
+        state.pendingTurnIns.delete(id);
+        state.ready.delete(id);
+        state.questCount++;
+      }
       if (card.kind !== "note") state.elapsedTimeUnknown = true;
     },
   };

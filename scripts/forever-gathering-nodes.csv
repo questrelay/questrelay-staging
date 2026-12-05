@@ -1,64 +1,78 @@
-object_id,name,profession_id,rank
-324,Small Thorium Vein,186,245
-1610,Incendicite Mineral Vein,186,65
-1617,Silverleaf,182,1
-1618,Peacebloom,182,1
-1619,Earthroot,182,15
-1620,Mageroyal,182,50
-1624,Kingsblood,182,125
-1667,Incendicite Mineral Vein,186,65
-1731,Copper Vein,186,1
-1732,Tin Vein,186,65
-1733,Silver Vein,186,75
-1734,Gold Vein,186,155
-1735,Iron Deposit,186,125
-2040,Mithril Deposit,186,175
-2041,Liferoot,182,150
-2045,Stranglekelp,182,85
-2046,Goldthorn,182,170
-2047,Truesilver Deposit,186,230
-2054,Tin Vein,186,65
-2055,Copper Vein,186,1
-2653,Lesser Bloodstone Deposit,186,75
-2866,Firebloom,182,205
-3724,Peacebloom,182,1
-3725,Silverleaf,182,1
-3726,Earthroot,182,15
-3727,Mageroyal,182,50
-3729,Briarthorn,182,70
-3730,Bruiseweed,182,100
-3763,Copper Vein,186,1
-3764,Tin Vein,186,65
-19903,Indurium Mineral Vein,186,150
-73940,Ooze Covered Silver Vein,186,75
-73941,Ooze Covered Gold Vein,186,155
-103711,Tin Vein,186,65
-103713,Copper Vein,186,1
-105569,Silver Vein,186,75
-123309,Ooze Covered Truesilver Deposit,186,230
-123310,Ooze Covered Mithril Deposit,186,175
-123848,Ooze Covered Thorium Vein,186,245
-142140,Purple Lotus,182,210
-142141,Arthas' Tears,182,220
-142145,Gromsblood,182,250
-150079,Mithril Deposit,186,175
-150080,Gold Vein,186,155
-150081,Truesilver Deposit,186,230
-150082,Small Thorium Vein,186,245
-165658,Dark Iron Deposit,186,230
-175404,Rich Thorium Vein,186,275
-176587,Plaguebloom,182,285
-176636,Sungrass,182,230
-176637,Gromsblood,182,250
-176638,Golden Sansam,182,260
-176639,Dreamfoil,182,270
-176640,Mountain Silversage,182,280
-176641,Plaguebloom,182,285
-176642,Arthas' Tears,182,220
-176643,Small Thorium Vein,186,245
-176645,Mithril Deposit,186,175
-177388,Ooze Covered Rich Thorium Vein,186,275
-180165,Purple Lotus,182,210
-180215,Hakkari Thorium Vein,186,275
-181108,Truesilver Deposit,186,230
-181109,Gold Vein,186,155
+object_id,name,profession_id,rank,practice_until
+324,Small Thorium Vein,186,245,310
+1610,Incendicite Mineral Vein,186,65,
+1617,Silverleaf,182,1,65
+1618,Peacebloom,182,1,65
+1619,Earthroot,182,15,80
+1620,Mageroyal,182,50,115
+1621,Briarthorn,182,70,135
+1622,Bruiseweed,182,100,165
+1623,Wild Steelbloom,182,115,180
+1624,Kingsblood,182,125,190
+1628,Grave Moss,182,120,185
+1667,Incendicite Mineral Vein,186,65,
+1731,Copper Vein,186,1,100
+1732,Tin Vein,186,65,130
+1733,Silver Vein,186,75,140
+1734,Gold Vein,186,155,220
+1735,Iron Deposit,186,125,190
+2040,Mithril Deposit,186,175,275
+2041,Liferoot,182,150,215
+2042,Fadeleaf,182,160,225
+2043,Khadgar's Whisker,182,185,250
+2044,Wintersbite,182,195,260
+2045,Stranglekelp,182,85,150
+2046,Goldthorn,182,170,235
+2047,Truesilver Deposit,186,230,295
+2054,Tin Vein,186,65,130
+2055,Copper Vein,186,1,100
+2653,Lesser Bloodstone Deposit,186,75,
+2866,Firebloom,182,205,270
+3724,Peacebloom,182,1,65
+3725,Silverleaf,182,1,65
+3726,Earthroot,182,15,80
+3727,Mageroyal,182,50,115
+3729,Briarthorn,182,70,135
+3730,Bruiseweed,182,100,165
+3763,Copper Vein,186,1,100
+3764,Tin Vein,186,65,130
+19903,Indurium Mineral Vein,186,150,
+73940,Ooze Covered Silver Vein,186,75,125
+73941,Ooze Covered Gold Vein,186,155,220
+103711,Tin Vein,186,65,130
+103713,Copper Vein,186,1,100
+105569,Silver Vein,186,75,140
+123309,Ooze Covered Truesilver Deposit,186,230,295
+123310,Ooze Covered Mithril Deposit,186,175,240
+123848,Ooze Covered Thorium Vein,186,245,310
+142140,Purple Lotus,182,210,275
+142141,Arthas' Tears,182,220,285
+142142,Sungrass,182,230,295
+142143,Blindweed,182,235,300
+142144,Ghost Mushroom,182,245,310
+142145,Gromsblood,182,250,315
+150079,Mithril Deposit,186,175,275
+150080,Gold Vein,186,155,220
+150081,Truesilver Deposit,186,230,295
+150082,Small Thorium Vein,186,245,310
+165658,Dark Iron Deposit,186,230,295
+175404,Rich Thorium Vein,186,275,340
+176583,Golden Sansam,182,260,325
+176584,Dreamfoil,182,270,335
+176586,Mountain Silversage,182,280,345
+176587,Plaguebloom,182,285,350
+176588,Icecap,182,290,355
+176636,Sungrass,182,230,295
+176637,Gromsblood,182,250,315
+176638,Golden Sansam,182,260,325
+176639,Dreamfoil,182,270,335
+176640,Mountain Silversage,182,280,345
+176641,Plaguebloom,182,285,350
+176642,Arthas' Tears,182,220,285
+176643,Small Thorium Vein,186,245,310
+176645,Mithril Deposit,186,175,275
+177388,Ooze Covered Rich Thorium Vein,186,275,340
+180165,Purple Lotus,182,210,275
+180215,Hakkari Thorium Vein,186,275,325
+181108,Truesilver Deposit,186,230,295
+181109,Gold Vein,186,155,220

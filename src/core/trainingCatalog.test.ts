@@ -29,6 +29,14 @@ describe("Forever training evidence", () => {
     expect(profession(333).tiers[3]).toMatchObject({kind: "dungeon", trainers: []});
   });
 
+  it("retains reviewed trainers and uses repeatable practice recipes", () => {
+    expect(profession(171).tiers[3].trainers.find(t => t.id === 7948)?.factionMask).toBe(1);
+    expect(profession(333).tiers[2].trainers.map(t => t.name)).toEqual(expect.arrayContaining(["Melanie Sable", "Vanessa Sellers"]));
+    expect(profession(333).tiers[2].trainers.find(t => t.id === 259287)?.factionMask).toBe(1);
+    expect(profession(197).actions.some(a => a.spellId === 18560)).toBe(false); // Mooncloth
+    expect(profession(171).actions.some(a => a.spellId === 11479)).toBe(false); // Iron to Gold
+  });
+
   it("preserves Forever recipe ingredients, usable skill bands and verified sources", () => {
     const potion = profession(129).actions.find(a => a.spellId === 1244431)!;
     expect(potion.materials.map(m => [m.id,m.count]).sort((a,b) => a[0]-b[0])).toEqual([[2447,1],[2678,1],[3371,1]]);
@@ -60,5 +68,17 @@ describe("Forever training evidence", () => {
         expect(actions.some(a => a.minSkill <= rank && rank < a.greySkill && a.locations?.length), id + "/" + rank).toBe(true);
       }
     }
+  });
+
+  it("keeps nearby gathering practice through the documented Forever skill band", () => {
+    expect(profession(182).actions.find(a => a.name === "Blindweed")).toMatchObject({
+      minSkill: 235, greySkill: 300, locations: expect.arrayContaining([expect.objectContaining({ zone: 8 })]),
+    });
+    expect(profession(186).actions.find(a => a.name === "Tin Vein")).toMatchObject({ minSkill: 65, greySkill: 130 });
+    const bank = profession(356).actions.find(a => a.kind === "fish" && a.minSkill === 1);
+    expect(bank?.locations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ zone: 1, factionMask: 1 }),
+      expect.objectContaining({ zone: 85, factionMask: 2 }),
+    ]));
   });
 });

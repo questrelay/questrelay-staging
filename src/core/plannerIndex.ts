@@ -1,6 +1,7 @@
 import { minimumCrystalKills, sharedCampAt } from "./lootTiming";
 import { summonQuestParents } from "./guide";
 import { questOfferRelations } from "./questOfferRelations";
+import { trainingCatalog } from "./trainingCatalog";
 import { hasClass, hasRace, isClassQuest, isProfessionQuest } from "./data";
 import { canDoUnmappedInstanceObjective, canPickChestLock, dungeonContainsArea, eligibleCombatLocations, eligibleItemLocations, itemHasKnownSources, type CombatMode } from "./combat";
 import { canShopForQuestItem } from "./foreverData";
@@ -218,6 +219,14 @@ export class PlannerQuestIndex {
     this.heldConflicts = relations.heldConflicts;
     this.introductions = relations.introductions;
     this.uncertainHistory = new Set(character.ambiguousCompletedQuestIds);
+    // Keep guaranteed plan rewards acquired during ordinary questing available
+    // for the selected profession's training phase, just like other quest supplies.
+    for (const target of preferences.professionTargets ?? []) {
+      const profession = trainingCatalog.professions.find(p => p.id === target.id);
+      for (const action of profession?.actions ?? []) {
+        if (action.recipeItem?.questId) this.questMaterials.add(action.recipeItem.id);
+      }
+    }
     const records = new Map(dataset.repeatables.map(record => [record.id, record]));
     for (const quest of dataset.quests) {
       const costs = questMaterialCosts(quest, records.get(quest.id));

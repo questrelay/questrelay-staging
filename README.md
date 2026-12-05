@@ -511,8 +511,10 @@ Development focuses on WoW Forever.
   wait for a departure. Other trips use estimates.
   [Forever transport timing sources](docs/passenger-transit.md#timing-sources-for-zone-scheduling)
 - **Profession and class training.** The Training tab covers all nine classes
-  and twelve Forever professions. Remaining data work includes unmapped trainers
-  and recipe sources that leave gaps in individual routes.
+  and twelve Forever professions. Profession routes use reviewed Wowhead
+  Forever guides alongside client data for trainer visits, recipe exchanges
+  and gathering stops. Late Tailoring may require obtaining a tradeable pattern.
+  Some class trainers still lack recorded lesson lists.
   [Profession sources and limits](docs/forever-training.md)
 - **Manual editing and comparison.** Saved-route comparison, notes and
   validated edits to independent quest blocks are implemented.

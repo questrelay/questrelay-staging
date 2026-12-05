@@ -1833,6 +1833,12 @@ def main() -> None:
             "objectivesText": (r["objectives_text"] or "").replace("Fras Siabi", "Ezra Grimm").replace("Siabi's", "Grimm's") if qid == 5214 else r["objectives_text"],
             "reputationRewards": rep_rewards,
         }
+        if qid in (7652, 7655) and q["requiredSkill"] == 164 and q["requiredSkillValue"] == 265:
+            # Forever players report the introduction by 240–245, and the leveling guide
+            # gets the bracer plans at 245. Both are available by 245 in Forever.
+            # https://www.wowhead.com/forever/quest=7652/a-blue-light-bargain#comments
+            # https://www.wow-professions.com/forever/blacksmithing-leveling-guide
+            q["requiredSkillValue"] = 245
         if qid == 7905:
             # The Forever quest response pays currency 515. Classic used bag item 19182.
             # https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf/1.60.1.71139/quests.enUS.json

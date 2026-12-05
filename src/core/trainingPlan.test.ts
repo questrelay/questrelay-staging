@@ -14,7 +14,7 @@ const profession: TrainingProfession = {
 function route(level = 25) {
   const cards: TrainingCard[] = [];
   const run: TrainingRoute = { level, factionMask: 1, knownSpells: new Set(), bags: new Map(),
-    minutesTo: () => 1, itemName: () => undefined, questNames: () => [], add: c => cards.push(c) };
+    minutesTo: () => 1, dungeonEntrance: () => undefined, itemName: () => undefined, questNames: () => [], add: c => cards.push(c) };
   return { cards, run };
 }
 
