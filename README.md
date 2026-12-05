@@ -123,8 +123,10 @@ example, 300 Skinning with a +10 bonus qualifies for a 310-skill Core Hound.
 Sync while your gathering gear or lure is active. Earlier addon exports
 provide the trained rank only.
 
-In **New guide → Your journey → Training**, choose routine class trainer visits or
-set a target base skill for a profession. The guide groups eligible class lessons
+In **New guide → Your journey → Training**, choose routine class trainer visits and select
+profession cards. Selecting a card includes its optional quests. Turn on
+**Skill target** to set a base skill from 1 to 300. For training alone,
+turn off **Quests** on that card. The guide groups eligible class lessons
 at trainer visits as you level. Profession steps identify a trainer, book or
 quest for the next rank, then give gathering or crafting work for skill points.
 The addon tracks the base skill reported by WoW. Craft counts, reagent acquisition

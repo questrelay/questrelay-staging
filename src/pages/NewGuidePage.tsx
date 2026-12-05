@@ -318,7 +318,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
                 <div><span>Class quests</span><strong>{preferences.includeClassQuests ? "Included" : "Excluded"}</strong></div>
                 {trainingChoices.length > 0 && <div><span>Training</span><strong>{trainingChoices.join(", ")}</strong></div>}
                 <div><span>Outdoor combat</span><strong>{preferences.allowGroupQuests ? "Group" : "Solo"}</strong></div>
-                <div><span>Professions</span><strong>{preferences.professions.length ? preferences.professions.map((id) => professionName(dataset, id)).join(", ") : "None"}</strong></div>
+                <div><span>Profession quests</span><strong>{preferences.professions.length ? preferences.professions.map((id) => professionName(dataset, id)).join(", ") : "None"}</strong></div>
               </div>
             </Card>
             {preferredZones.length > 0 && (
@@ -432,7 +432,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
                   <span>Travel estimates exclude time gathering materials and practicing skills.</span>
                 </div>}
                 <div className="review-card">
-                  <span className="eyebrow">Professions</span>
+                  <span className="eyebrow">Profession quests</span>
                   <strong>{preferences.professions.length ? preferences.professions.map((id) => professionName(dataset, id)).join(", ") : "None selected"}</strong>
                   <span>Optional steps where they fit</span>
                 </div>

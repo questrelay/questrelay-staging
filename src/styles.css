@@ -614,20 +614,40 @@ code {
 .choice-chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 550; }
 .choice-chip:hover { border-color: var(--border); color: var(--text); }
 .choice-chip.selected { color: var(--gold-strong); border-color: color-mix(in srgb, var(--gold) 38%, var(--border)); background: color-mix(in srgb, var(--gold) 11%, var(--panel-2)); }
-.profession-groups { display: flex; flex-direction: column; gap: 12px; }
-.profession-group { display: flex; flex-direction: column; gap: 6px; }
-.profession-group h4 { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.profession-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
-.profession-card { display: flex; flex-direction: column; gap: 5px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--panel-2); color: var(--text-soft); text-align: left; }
+.profession-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.profession-group + .profession-group { margin-top: 5px; }
+.profession-group legend { padding: 0; margin-bottom: 5px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.profession-group > p { margin: 0 0 8px; }
+.profession-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); align-items: start; gap: 7px; }
+.profession-card { min-width: 0; border: 1px solid var(--border-soft); border-radius: 9px; background: var(--panel-2); }
 .profession-card:hover { border-color: var(--border); }
-.profession-card.selected { border-color: color-mix(in srgb, var(--gold) 45%, var(--border)); background: color-mix(in srgb, var(--gold) 9%, var(--panel-2)); color: var(--gold-strong); }
-.profession-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.profession-card-name { min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.profession-card-value { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
-.profession-card.selected .profession-card-value { color: color-mix(in srgb, var(--gold-strong) 80%, var(--muted)); }
-.profession-card-value.unlearned { color: var(--muted-2); font-style: italic; }
-.profession-bar { display: block; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 55%, var(--panel-3)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 45%, transparent); overflow: hidden; }
-.profession-bar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 55%, #1c4d80), var(--blue)); }
+.profession-card.selected { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); background: color-mix(in srgb, var(--gold) 7%, var(--panel-2)); }
+.profession-card-pick { display: grid; width: 100%; min-height: 40px; gap: 4px; padding: 7px 10px; color: var(--text-soft); border: 0; border-radius: 8px; text-align: start; background: transparent; }
+.profession-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.profession-card-name { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.profession-card.selected .profession-card-name { color: var(--gold-strong); }
+.profession-card-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted); }
+.profession-card.selected .profession-card-mark { background: var(--gold); border-color: var(--gold); color: #20180a; }
+.profession-card-value { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.profession-card-value.unlearned { font-style: italic; }
+.profession-bar { display: block; height: 4px; border-radius: 8px; background: var(--border-soft); }
+.profession-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
+.profession-card-options { margin: 0 9px; padding: 7px 0; display: grid; gap: 6px; border-top: 1px solid var(--border-soft); }
+.profession-options-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.profession-option { border: 1px solid var(--border); color: var(--muted); background: var(--panel); border-radius: 6px; padding: 3px 8px; min-height: 27px; font-size: 12px; font-weight: 600; }
+.profession-option[aria-pressed="true"] { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); color: var(--gold-strong); background: color-mix(in srgb, var(--gold) 12%, var(--panel)); }
+.profession-option[aria-pressed="true"]::before { content: '✓'; margin-inline-end: 4px; }
+.profession-option[aria-disabled="true"] { color: var(--muted); border-style: dashed; cursor: not-allowed; }
+.profession-target-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 6px; color: var(--text-soft); font-size: 12px; }
+.profession-stepper { display: inline-flex; align-items: center; padding: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: 7px; }
+.profession-stepper button { display: grid; place-items: center; padding: 0; width: 25px; height: 25px; color: var(--text-soft); border: 0; border-radius: 4px; background: transparent; }
+.profession-stepper button:enabled:hover { color: var(--gold-strong); background: var(--panel-2); }
+.profession-stepper input { appearance: textfield; -moz-appearance: textfield; font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); background: transparent; border: 0; border-radius: 4px; width: 4ch; height: 25px; padding: 0; text-align: center; }
+.profession-stepper input::-webkit-inner-spin-button, .profession-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.profession-card :is(button, input):focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.profession-stepper input[aria-invalid="true"] { box-shadow: inset 0 -2px var(--red); }
+.profession-feedback:empty { position: absolute; }
+.profession-feedback { font-size: 11px; }
 .disclosure { border: 1px solid var(--border-soft); border-radius: 12px; background: color-mix(in srgb, var(--panel-2) 55%, transparent); overflow: hidden; }
 .disclosure > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
 .disclosure > summary::-webkit-details-marker { display: none; }
@@ -1290,18 +1310,6 @@ code {
   .nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nav-item { flex-direction: row; justify-content: flex-start; gap: 6px; min-height: 30px; padding: 4px 6px; font-size: 12px; }
 }
-.training-targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; align-items: start; }
-.training-targets fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-.training-targets legend { font-weight: 600; margin: .5rem 0; }
-.training-target { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; min-height: 2.45rem; padding-block: .125rem; }
-.training-target label { display: inline-flex; gap: .5rem; align-items: center; }
-.training-target-skill { margin-inline-start: auto; }
-.training-target input[type="number"] { width: 4.8rem; }
-.training-target input[type="number"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.training-target input[type="checkbox"] { width: 1rem; height: 1rem; }
-.training-current { display: block; margin-inline-start: 1.5rem; }
-.training-target-feedback { flex-basis: 100%; }
-.training-target-feedback:empty { position: absolute; }
 @media (min-width: 1024px) and (min-height: 600px) {
   .training-panel { overflow-y: auto; padding: 4px; }
 }

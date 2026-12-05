@@ -1,48 +1,129 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Minus, Plus } from "lucide-react";
 import { learnedPrimaryProfessionIds, trainingCatalog } from "../core/trainingCatalog";
-import type { PlanPreferences, ProfessionState } from "../core/types";
+import type { PlanPreferences, ProfessionInfo, ProfessionState } from "../core/types";
 import { Toggle } from "./ui";
 
-function SkillTarget({ name, target, onCommit, feedbackId }: {
-  name: string; target: number; onCommit: (skill: number) => void; feedbackId: string;
+const trainingById = new Map(trainingCatalog.professions.map(p => [p.id, p]));
+
+function SkillTarget({ profession, target, onCommit }: {
+  profession: ProfessionInfo; target: number; onCommit: (skill: number) => void;
 }) {
-  const [error, setError] = useState<"invalid" | "restored" | null>(null);
+  const { id, name } = profession;
+  const [draft, setDraft] = useState(String(target));
+  const [feedback, setFeedback] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => { setDraft(String(target)); }, [target]);
+  const number = Number(draft);
+  const valid = draft.trim() !== "" && Number.isInteger(number) && number >= 1 && number <= 300;
+  const current = valid ? number : target;
+  const hint = `training-feedback-${id}`;
+  const commit = (skill: number) => {
+    setDraft(String(skill));
+    setFeedback("");
+    if (skill !== target) onCommit(skill);
+  };
+  const adjust = (skill: number) => {
+    commit(skill);
+    setAnnouncement(`${name} target skill ${skill}`);
+  };
+  const finishTyping = () => {
+    if (valid) commit(number);
+    else {
+      setDraft(String(target));
+      setFeedback(`Enter a whole number from 1 to 300. Target restored to ${target}.`);
+    }
+  };
   return <>
-    <label className="training-target-skill">Target
-      <input className="text-input" type="number" min={1} max={300} required
-        aria-label={name + " target skill"} aria-invalid={error === "invalid" || undefined}
-        aria-describedby={error ? feedbackId : undefined} defaultValue={target}
-        onChange={event => setError(event.currentTarget.validity.valid ? null : "invalid")}
-        onBlur={event => {
-          const input = event.currentTarget;
-          if (input.validity.valid) {
-            if (input.valueAsNumber !== target) onCommit(input.valueAsNumber);
-            setError(null);
-          } else {
-            input.value = String(target);
-            setError("restored");
-          }
-        }} />
-    </label>
-    <small className="training-target-feedback panel-error" id={feedbackId} role="status">
-      {error && `Enter a whole number from 1 to 300. ${name} target ${error === "restored" ? "restored to" : "is still"} ${target}.`}
-    </small>
+    <div className="profession-target-row">
+      <label htmlFor={`skill-target-${id}`}>Target skill</label>
+      <div className="profession-stepper">
+        <button type="button" aria-label={`${name} decrease target skill`} disabled={current <= 1}
+          onClick={() => adjust(current - 1)}><Minus size={14} aria-hidden="true" /></button>
+        <input id={`skill-target-${id}`} type="number" min={1} max={300} step={1} required
+          aria-label={`${name} target skill`} aria-invalid={!valid || undefined}
+          aria-describedby={feedback ? hint : undefined} value={draft}
+          onChange={event => {
+            setDraft(event.currentTarget.value);
+            setFeedback(event.currentTarget.validity.valid ? "" : "Enter a whole number from 1 to 300.");
+          }}
+          onBlur={finishTyping}
+          onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); finishTyping(); } }} />
+        <button type="button" aria-label={`${name} increase target skill`} disabled={current >= 300}
+          onClick={() => adjust(current + 1)}><Plus size={14} aria-hidden="true" /></button>
+      </div>
+    </div>
+    <span className="visually-hidden" role="status">{announcement}</span>
+    <small id={hint} className="profession-feedback panel-error" role="status">{feedback}</small>
   </>;
 }
 
-export function TrainingPreferences({ value, onChange, professionProgress }: {
-  value: PlanPreferences; onChange: (value: PlanPreferences) => void; professionProgress: ReadonlyMap<number, ProfessionState>;
+function ProfessionCard({ profession, current, showProgress, quests, target, canTrain, full, onChange }: {
+  profession: ProfessionInfo; current?: ProfessionState; showProgress: boolean; quests: boolean;
+  target?: number; canTrain: boolean; full: boolean;
+  onChange: (quests: boolean, target?: number) => void;
+}) {
+  const { id, name } = profession;
+  const selected = quests || target !== undefined;
+  const header = useRef<HTMLButtonElement>(null);
+  const progress = current && current.skill > 0 ? current : undefined;
+  const bonus = progress?.bonus;
+  const skillLabel = progress ? `${progress.skill} / ${progress.max}${bonus ? ` (${bonus > 0 ? "+" : ""}${bonus})` : ""}` : "Not learned";
+  const update = (includeQuests: boolean, nextTarget?: number) => {
+    if (!includeQuests && nextTarget === undefined) header.current?.focus();
+    onChange(includeQuests, nextTarget);
+  };
+  return <div className={`profession-card${selected ? " selected" : ""}`}>
+    <button type="button" className="profession-card-pick" ref={header} aria-label={name} aria-pressed={selected}
+      title={bonus && progress ? `${name} · ${Math.max(0, progress.skill + bonus)} with bonuses · skill targets use base skill ${progress.skill}` : undefined}
+      aria-describedby={showProgress ? `profession-progress-${id}` : undefined}
+      onClick={() => update(!selected, undefined)}>
+      <span className="profession-card-head">
+        <span className="profession-card-name">{name}</span>
+        <span className="profession-card-mark" aria-hidden="true">{selected ? <Check size={13} /> : <Plus size={13} />}</span>
+      </span>
+      {showProgress && <>
+        <small id={`profession-progress-${id}`} className={`profession-card-value${progress ? "" : " unlearned"}`}>{skillLabel}{bonus && progress ? <span className="visually-hidden"> · {Math.max(0, progress.skill + bonus)} with bonuses</span> : null}</small>
+        <span className="profession-bar" aria-hidden="true">
+          <span style={{ width: `${progress && progress.max > 0 ? Math.min(100, progress.skill / progress.max * 100) : 0}%` }} />
+        </span>
+      </>}
+    </button>
+    {selected && <div className="profession-card-options">
+      <div className="profession-options-row">
+        <button type="button" className="profession-option" aria-label={`${name} quests`} aria-pressed={quests}
+          onClick={() => update(!quests, target)}>Quests</button>
+        {canTrain && <button type="button" className="profession-option" aria-label={`${name} skill target`}
+          aria-pressed={target !== undefined} aria-disabled={full || undefined}
+          aria-describedby={full ? "training-primary-limit" : undefined}
+          onClick={() => { if (!full) update(quests, target === undefined ? 300 : undefined); }}>Skill target</button>}
+      </div>
+      {target !== undefined && <SkillTarget profession={profession} target={target} onCommit={skill => update(quests, skill)} />}
+    </div>}
+  </div>;
+}
+
+export function TrainingPreferences({ value, onChange, professions, professionProgress, showSyncHint }: {
+  value: PlanPreferences; onChange: (value: PlanPreferences) => void; professions: ProfessionInfo[];
+  professionProgress: ReadonlyMap<number, ProfessionState>; showSyncHint: boolean;
 }) {
   const targets = value.professionTargets ?? [];
   const learned = learnedPrimaryProfessionIds(professionProgress.values());
-  const primaryCount = learned.size + trainingCatalog.professions.filter(p => p.primary && !learned.has(p.id) &&
-    targets.some(goal => goal.id === p.id)).length;
+  const primaryCount = learned.size + targets.filter(goal => trainingById.get(goal.id)?.primary && !learned.has(goal.id)).length;
   const learnedNames = [...learned].map(id => professionProgress.get(id)?.name).filter(Boolean);
-  const toggleTarget = (id: number, checked: boolean) => {
-    onChange({ ...value, professionTargets: checked ? [...targets, { id, target: 300 }] : targets.filter(goal => goal.id !== id) });
-  };
-  const setTarget = (id: number, target: number) => {
-    onChange({ ...value, professionTargets: targets.map(goal => goal.id === id ? { id, target } : goal) });
+  const setProfession = (id: number, quests: boolean, target?: number) => {
+    const hasQuests = value.professions.includes(id);
+    const hasTarget = targets.some(row => row.id === id);
+    const questIds = hasQuests === quests ? value.professions : quests ? [...value.professions, id] : value.professions.filter(p => p !== id);
+    let next = targets;
+    if (target === undefined) {
+      if (hasTarget) next = targets.filter(row => row.id !== id);
+    } else if (hasTarget) {
+      next = targets.map(row => row.id === id ? { id, target } : row);
+    } else {
+      next = [...targets, { id, target }];
+    }
+    onChange({ ...value, professions: questIds, professionTargets: next });
   };
   return <div id="prefs-panel-training" role="tabpanel" aria-labelledby="prefs-tab-training" className="tab-panel preference-tab-panel training-panel">
     <div className="panel-inset">
@@ -50,32 +131,25 @@ export function TrainingPreferences({ value, onChange, professionProgress }: {
         label="Visit class trainers" hint="Add stops to review available spells and ranks as you level. You choose which lessons to buy." />
     </div>
     <div className="preference-block">
-      <h3>Profession skill targets</h3>
-      <p className="muted small">Set a base skill goal from 1 to 300 for each profession you want to train.</p>
-      <div className="training-targets">
-        {[true, false].map(primary => <fieldset key={String(primary)} aria-describedby={primary ? "training-primary-limit" : undefined}>
-          <legend>{primary ? "Primary professions" : "Secondary skills"}</legend>
-          {primary && <p className="muted small" id="training-primary-limit">Choose up to two primary professions, including any you have learned.
-            {learnedNames.length > 0 && ` Your character knows ${learnedNames.join(", ")}.`}</p>}
-          {trainingCatalog.professions.filter(p => p.primary === primary).map(p => {
-            const current = professionProgress.get(p.id)?.skill ?? 0;
-            const selected = targets.find(row => row.id === p.id);
-            const full = p.primary && primaryCount >= 2 && !selected && current === 0;
-            const skillId = `training-current-${p.id}`;
-            return <div className="training-target" key={p.id}>
-              <div>
-                <label><input type="checkbox" checked={!!selected} disabled={full}
-                  aria-describedby={current > 0 ? skillId : full ? "training-primary-limit" : undefined}
-                  onChange={event => toggleTarget(p.id, event.target.checked)} />
-                  <span>{p.name}</span></label>
-                {current > 0 && <small className="training-current muted" id={skillId}>Base skill {current}</small>}
-              </div>
-              {selected && <SkillTarget name={p.name} target={selected.target} onCommit={target => setTarget(p.id, target)}
-                feedbackId={`training-feedback-${p.id}`} />}
-            </div>;
+      <h3>Professions</h3>
+      <p className="muted small">Select a profession to include its quests. Add a base skill target to plan training.
+        {showSyncHint && " Import or sync a character to see current skill levels."}</p>
+      {[true, false].map(primary => <fieldset className="profession-group" key={String(primary)}>
+        <legend>{primary ? "Primary professions" : "Secondary skills"}</legend>
+        {primary && <p className="muted small" id="training-primary-limit">
+          Train up to two primary professions, including any you have learned.
+          {learnedNames.length > 0 && ` Your character knows ${learnedNames.join(", ")}.`}
+        </p>}
+        <div className="profession-grid">
+          {professions.filter(p => (trainingById.get(p.id)?.primary ?? true) === primary).map(p => {
+            const target = targets.find(row => row.id === p.id)?.target;
+            return <ProfessionCard key={p.id} profession={p} current={professionProgress.get(p.id)} showProgress={professionProgress.size > 0}
+              quests={value.professions.includes(p.id)} target={target} canTrain={trainingById.has(p.id) || target !== undefined}
+              full={primary && primaryCount >= 2 && target === undefined && !learned.has(p.id)}
+              onChange={(quests, skill) => setProfession(p.id, quests, skill)} />;
           })}
-        </fieldset>)}
-      </div>
+        </div>
+      </fieldset>)}
     </div>
   </div>;
 }

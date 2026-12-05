@@ -5,8 +5,8 @@ import { availableDungeons, factionAvailable } from "../core/data";
 import { normalizeProfessions } from "../core/professions";
 import { STANDINGS, reputationPointsLabel, reputationStanding } from "../core/guide";
 import { useApp } from "../state";
-import { Badge, Button, SearchInput, Tabs, Toggle } from "./ui";
-import { Ban, Check, Compass, MapPin, RefreshCw, Sparkles, Star } from "lucide-react";
+import { Button, SearchInput, Tabs, Toggle } from "./ui";
+import { Ban, Check, Compass, GraduationCap, MapPin, RefreshCw, Sparkles, Star } from "lucide-react";
 
 type PreferenceTab = "training" | "general" | "zones" | "dungeons" | "reputation";
 
@@ -70,51 +70,9 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
     }
   };
 
-  const toggleProfession = (id: number) => {
-    const professions = value.professions.includes(id)
-      ? value.professions.filter((p) => p !== id)
-      : [...value.professions, id];
-    onChange({ ...value, professions });
-  };
-
   const professionProgress = useMemo(() => {
     return new Map(normalizeProfessions(character.professions ?? [], dataset.meta.professions).map(p => [p.id, p]));
   }, [character.professions, dataset]);
-
-  const secondarySkills = new Set(["cooking", "fishing", "first aid"]);
-  const primaryProfessions = dataset.meta.professions.filter((profession) => !secondarySkills.has(profession.name.toLowerCase()));
-  const secondaryProfessions = dataset.meta.professions.filter((profession) => secondarySkills.has(profession.name.toLowerCase()));
-
-  const professionCard = (profession: { id: number; name: string }) => {
-    const selected = value.professions.includes(profession.id);
-    const current = professionProgress.get(profession.id);
-    const modifier = current?.bonus ? ` (${current.bonus > 0 ? "+" : ""}${current.bonus})` : "";
-    const percent = current && current.max > 0 ? Math.max(0, Math.min(100, (current.skill / current.max) * 100)) : 0;
-    return (
-      <button
-        key={profession.id}
-        type="button"
-        className={`profession-card${selected ? " selected" : ""}`}
-        onClick={() => toggleProfession(profession.id)}
-        aria-pressed={selected}
-        title={current ? `${profession.name} · ${current.skill} / ${current.max}${modifier ? ` · ${Math.max(0, current.skill + current.bonus!)} with bonuses` : ""}` : profession.name}
-      >
-        <span className="profession-card-head">
-          <span className="profession-card-name">{profession.name}</span>
-          {current ? (
-            <span className="profession-card-value">{current.skill} / {current.max}{modifier}</span>
-          ) : professionProgress.size > 0 ? (
-            <span className="profession-card-value unlearned">Not learned</span>
-          ) : null}
-        </span>
-        {professionProgress.size > 0 && (
-          <span className="profession-bar" aria-hidden="true">
-            <span style={{ width: `${percent}%` }} />
-          </span>
-        )}
-      </button>
-    );
-  };
 
   const factions = useMemo(() => {
     const q = reputationQuery.trim().toLowerCase();
@@ -172,7 +130,8 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
         onChange={setTab}
         options={[
           { value: "general", label: "Content", icon: <Sparkles size={15} /> },
-          { value: "training", label: "Training", count: (value.professionTargets?.length ?? 0) + Number(!!value.routineClassTraining) || undefined },
+          { value: "training", label: "Training", icon: <GraduationCap size={15} />,
+            count: new Set([...value.professions, ...(value.professionTargets ?? []).map(goal => goal.id)]).size + Number(!!value.routineClassTraining) || undefined },
           {
             value: "zones",
             label: "Zones",
@@ -212,33 +171,11 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
               hint="With a group, fight outdoor elites at their level. Solo routes wait until you are three levels above them."
             />
           </div>
-
-          <div className="preference-block">
-            <div className="preference-block-head">
-              <div>
-                <h3>Professions</h3>
-                <p className="muted small">
-                  Their quests become optional steps when they are on your route.
-                  {professionProgress.size === 0 && " Import or sync your character to show current skill levels."}
-                </p>
-              </div>
-              {value.professions.length > 0 && <Badge tone="blue">{value.professions.length} selected</Badge>}
-            </div>
-            <div className="profession-groups">
-              <div className="profession-group">
-                <h4>Primary professions</h4>
-                <div className="profession-grid">{primaryProfessions.map(professionCard)}</div>
-              </div>
-              <div className="profession-group">
-                <h4>Secondary skills</h4>
-                <div className="profession-grid">{secondaryProfessions.map(professionCard)}</div>
-              </div>
-            </div>
-          </div>
         </div>
       )}
 
-      {tab === "training" && <TrainingPreferences value={value} onChange={onChange} professionProgress={professionProgress} />}
+      {tab === "training" && <TrainingPreferences value={value} onChange={onChange} professions={dataset.meta.professions}
+        professionProgress={professionProgress} showSyncHint={!professionProgress.size && character.source !== "addon"} />}
 
       {tab === "zones" && (
         <div id="prefs-panel-zones" role="tabpanel" aria-labelledby="prefs-tab-zones" className="tab-panel preference-tab-panel">

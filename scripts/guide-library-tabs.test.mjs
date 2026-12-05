@@ -158,11 +158,22 @@ const guide = {
     xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } },
 };
 
-test("Training keeps profession controls reachable by keyboard on desktop and narrow screens", async t => {
+function professionControls(panel, name) {
+  const button = label => panel.getByRole("button", { name: label, exact: true });
+  return {
+    card: button(name), quests: button(name + " quests"), training: button(name + " skill target"),
+    target: panel.getByRole("spinbutton", { name: name + " target skill", exact: true }),
+    decrease: button(name + " decrease target skill"), increase: button(name + " increase target skill"),
+  };
+}
+
+test("Training keeps profession cards and their independent options reachable by keyboard at desktop and mobile widths", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.goto(server.resolvedUrls.local[0] + "#/new");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const content = page.getByRole("tabpanel", { name: "Content" });
+  assert.equal(await professionControls(content, "Leatherworking").card.count(), 0, "Profession selection belongs in Training");
   await page.getByRole("tab", { name: "Content" }).press("ArrowRight");
   const panel = page.getByRole("tabpanel", { name: /^Training/ });
   const trainingTab = page.getByRole("tab", { name: /^Training/ });
@@ -173,20 +184,45 @@ test("Training keeps profession controls reachable by keyboard on desktop and na
   assert.ok(await routine.evaluate(el => el === document.activeElement));
   await page.keyboard.press("Space");
   assert.ok(await routine.isChecked());
-  const profession = panel.getByRole("checkbox", { name: "Leatherworking", exact: true });
-  await profession.press("Space");
-  await page.keyboard.press("Tab");
-  const target = panel.getByRole("spinbutton", { name: "Leatherworking target skill" });
-  assert.ok(await target.evaluate(el => el === document.activeElement));
-  for (const width of [390, 320]) {
+  const p = professionControls(panel, "Leatherworking");
+  const focused = locator => locator.evaluate(el => el === document.activeElement);
+  for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
-    const field = await target.boundingBox();
-    const group = await panel.getByRole("group", { name: "Primary professions" }).boundingBox();
-    assert.ok(field.x + field.width <= group.x + group.width + 1, `Target extends outside its group at ${width}px`);
+    assert.equal(await p.card.getAttribute("aria-pressed"), "false");
+    await p.card.press("Space");
+    assert.equal(await p.card.getAttribute("aria-pressed"), "true");
+    assert.equal(await p.quests.getAttribute("aria-pressed"), "true");
+    assert.equal(await p.training.getAttribute("aria-pressed"), "false");
+    assert.equal(await p.target.count(), 0);
+    await page.keyboard.press("Tab");
+    assert.ok(await focused(p.quests));
+    await page.keyboard.press("Tab");
+    assert.ok(await focused(p.training));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    assert.ok(await focused(p.decrease));
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Tab");
+    assert.ok(await focused(p.target));
+    assert.equal(await p.target.inputValue(), "299");
+    await page.keyboard.press("Tab");
+    assert.ok(await focused(p.increase));
+    const bounds = await panel.boundingBox();
+    for (const control of [p.quests, p.training, p.decrease, p.target, p.increase]) {
+      const box = await control.boundingBox();
+      assert.ok(box.x >= bounds.x && box.x + box.width <= Math.min(width, bounds.x + bounds.width) + 1,
+        `A selected profession control extends outside Training at ${width}px`);
+    }
+    await p.quests.press("Space");
+    assert.equal(await p.training.getAttribute("aria-pressed"), "true");
+    await p.training.press("Space");
+    assert.equal(await p.card.getAttribute("aria-pressed"), "false");
+    assert.equal(await p.quests.count(), 0);
+    assert.ok(await focused(p.card), "Hiding the last option should return keyboard focus to its profession card");
   }
   for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 600 }]) {
     await page.setViewportSize(viewport);
-    const last = panel.getByRole("group", { name: "Primary professions" }).getByRole("checkbox").last();
+    const last = professionControls(panel, "First Aid").card;
     await last.press("Shift+Tab");
     await page.keyboard.press("Tab");
     assert.ok(await last.evaluate(el => el === document.activeElement));
@@ -213,22 +249,60 @@ test("Training preserves the last valid skill, enforces learned primary slots an
   const tab = page.getByRole("tab", { name: /^Training/ });
   const panel = page.getByRole("tabpanel", { name: /^Training/ });
   const routine = panel.getByRole("switch", { name: /Visit class trainers/ });
-  const alchemy = panel.getByRole("checkbox", { name: "Alchemy", exact: true });
-  const skill = panel.getByRole("spinbutton", { name: "Alchemy target skill" });
-  const firstAid = panel.getByRole("checkbox", { name: "First Aid", exact: true });
-  const aidSkill = panel.getByRole("spinbutton", { name: "First Aid target skill" });
-  const third = panel.getByRole("checkbox", { name: "Skinning", exact: true });
+  const alchemy = professionControls(panel, "Alchemy");
+  const firstAid = professionControls(panel, "First Aid");
+  const skinning = professionControls(panel, "Skinning");
+  const jewelcrafting = professionControls(panel, "Jewelcrafting");
   await tab.click();
   await routine.check();
-  await alchemy.check();
-  await skill.fill("8");
+  assert.equal(await jewelcrafting.card.count(), 1, "Training includes learned professions without a verified skill route");
+  await jewelcrafting.card.click();
+  assert.equal(await jewelcrafting.quests.getAttribute("aria-pressed"), "true");
+  assert.equal(await jewelcrafting.training.count(), 0);
+  await jewelcrafting.quests.press("Space");
+  assert.equal(await jewelcrafting.card.getAttribute("aria-pressed"), "false");
+  await alchemy.card.click();
+  await alchemy.training.click();
+  await skinning.card.click();
+  assert.equal(await skinning.quests.getAttribute("aria-pressed"), "true");
+  assert.ok(await skinning.training.isDisabled(), "Learned Jewelcrafting plus the Alchemy goal use both primary slots");
+  await skinning.training.press("Space");
+  assert.equal(await skinning.target.count(), 0);
+  await alchemy.card.click();
+  assert.equal(await alchemy.training.count(), 0);
+  assert.ok(await skinning.training.isEnabled(), "Removing the profession card frees its training slot");
+  await alchemy.card.click();
+  assert.equal(await alchemy.training.getAttribute("aria-pressed"), "false");
+  await alchemy.training.click();
+  await alchemy.quests.click();
+  await firstAid.card.click();
+  await firstAid.training.click();
+  await firstAid.target.fill("3");
+  await firstAid.target.press("Tab");
+
+  const skill = alchemy.target;
+  await skill.fill("1");
   await skill.press("Tab");
-  await skill.fill("");
-  await skill.pressSequentially("301");
+  assert.equal(await skill.inputValue(), "1");
+  assert.ok(await alchemy.decrease.isDisabled());
+  await alchemy.increase.click();
+  assert.equal(await skill.inputValue(), "2");
+  await skill.fill("300");
   await skill.press("Tab");
-  assert.equal(await skill.inputValue(), "8", "An invalid entry must preserve the previous target");
-  for (const invalid of ["0", "2.5", ""]) {
-    await skill.fill(invalid);
+  assert.equal(await skill.inputValue(), "300");
+  assert.ok(await alchemy.increase.isDisabled());
+  await alchemy.decrease.click();
+  assert.equal(await skill.inputValue(), "299");
+  await skill.fill("6");
+  await skill.press("Enter");
+  assert.ok(await skill.evaluate(el => el === document.activeElement), "Committing the target keeps focus in the field");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await skill.inputValue(), "7");
+  await alchemy.increase.click();
+  assert.equal(await skill.inputValue(), "8", "The step button continues from the number just typed");
+  for (const invalid of ["301", "0", "2.5", ""]) {
+    await skill.fill("");
+    if (invalid) await skill.pressSequentially(invalid);
     assert.equal(await skill.getAttribute("aria-invalid"), "true");
     const message = await skill.evaluate(el => el.getAttribute("aria-describedby")?.split(" ")
       .map(id => document.getElementById(id)?.textContent).join(" "));
@@ -236,13 +310,6 @@ test("Training preserves the last valid skill, enforces learned primary slots an
     await skill.press("Tab");
     assert.equal(await skill.inputValue(), "8");
   }
-  assert.ok(await third.isDisabled(), "Jewelcrafting from the older addon format occupies one primary slot");
-  await alchemy.uncheck();
-  assert.ok(await third.isEnabled());
-  await alchemy.check();
-  await firstAid.check();
-  await aidSkill.fill("3");
-  await skill.fill("8");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   const review = page.locator(".review-card").filter({ has: page.getByText("Training", { exact: true }) });
   const choices = await review.innerText();
@@ -253,6 +320,7 @@ test("Training preserves the last valid skill, enforces learned primary slots an
   await page.getByRole("button", { name: "Apply & save", exact: true }).click({ timeout: 60000 });
   await page.getByRole("heading", { name: guide.name, exact: true }).waitFor();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))[0]);
+  assert.deepEqual(saved.preferences.professions, [393, 129], "Quest-only Skinning and First Aid are saved independently from Alchemy training");
   assert.deepEqual(saved.preferences.professionTargets, [{ id: 171, target: 8 }, { id: 129, target: 3 }],
     "Editing a target preserves the order of the selected training stops");
   assert.ok(saved.steps.some(step => step.kind === "train" && /Warrior training/.test(step.title)));
@@ -263,19 +331,26 @@ test("Training preserves the last valid skill, enforces learned primary slots an
   await tab.click();
   assert.ok(await routine.isChecked());
   assert.equal(await skill.inputValue(), "8");
-  assert.equal(await aidSkill.inputValue(), "3");
-  assert.ok(await third.isDisabled());
+  assert.equal(await firstAid.target.inputValue(), "3");
+  assert.equal(await alchemy.quests.getAttribute("aria-pressed"), "false");
+  assert.equal(await firstAid.quests.getAttribute("aria-pressed"), "true");
+  assert.equal(await skinning.quests.getAttribute("aria-pressed"), "true");
+  assert.ok(await skinning.training.isDisabled());
   await page.getByRole("button", { name: "Reset choices" }).click();
   assert.equal(await routine.isChecked(), false);
-  assert.equal(await alchemy.isChecked(), false);
-  assert.equal(await firstAid.isChecked(), false);
-  assert.ok(await third.isEnabled());
+  for (const { card } of [alchemy, firstAid, skinning]) assert.equal(await card.getAttribute("aria-pressed"), "false");
+  await skinning.card.click();
+  assert.ok(await skinning.training.isEnabled());
 });
 
 test("Create my first guide imports a compressed addon route from the character paste field", async t => {
-  const exported = { ...guide, name: "First saved route", preferences: {
-    ...guide.preferences, dungeons: [209], mandatoryDungeons: [209], reputationGoals: [{ factionId: 21, target: "exalted" }],
-  } };
+  const exported = { ...guide, name: "First saved route",
+    character: { ...guide.character, professions: [{ id: 356, name: "Fishing", skill: 45, max: 75, bonus: 5 }] },
+    preferences: { ...guide.preferences, dungeons: [209], mandatoryDungeons: [209],
+      reputationGoals: [{ factionId: 21, target: "exalted" }], professions: [356, 773],
+      professionTargets: [{ id: 129, target: 20 }, { id: 356, target: 60 }],
+    },
+  };
   const header = ["QR1", exported.name, 46, 47, 2, JSON.stringify(exported)].join("~");
   const rows = exported.steps.map(step => [step.id, step.kind, step.zone, step.zoneName, "", "", 0, "", step.title, ""].join("~"));
   const encoded = execFileSync("luajit", ["-e", `
@@ -324,6 +399,22 @@ test("Create my first guide imports a compressed addon route from the character 
   assert.deepEqual(state.progress.completed, ["0"]);
   assert.equal(state.progress.currentStepId, "1");
   assert.equal(state.regenerated, null);
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/" + state.saved.id);
+  await page.getByRole("tab", { name: /^Training/ }).click();
+  const panel = page.getByRole("tabpanel", { name: /^Training/ });
+  const fishing = professionControls(panel, "Fishing");
+  const aid = professionControls(panel, "First Aid");
+  const inscription = professionControls(panel, "Inscription");
+  assert.equal(await fishing.quests.getAttribute("aria-pressed"), "true");
+  assert.equal(await fishing.target.inputValue(), "60");
+  const skillText = /45\s*\/\s*75.*\+5/;
+  assert.match(await fishing.card.innerText(), skillText);
+  assert.match(await fishing.card.evaluate(el => el.getAttribute("aria-describedby")?.split(" ")
+    .map(id => document.getElementById(id)?.textContent).join(" ")), skillText);
+  assert.equal(await aid.quests.getAttribute("aria-pressed"), "false");
+  assert.equal(await aid.target.inputValue(), "20");
+  assert.equal(await inscription.quests.getAttribute("aria-pressed"), "true");
+  assert.equal(await inscription.training.count(), 0);
 });
 
 test("an addon route opens at its saved step and keeps its generation options after refresh", async t => {
