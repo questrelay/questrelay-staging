@@ -278,9 +278,9 @@ function EmptyDashboard() {
               <span><strong>1–60</strong> Forever</span>
             </div>
           </div>
-          <div className="empty-hero-art">
-            <div className="hero-compass"><Compass size={70} strokeWidth={1} /></div>
-            <div className="hero-rings"><span /><span /><span /></div>
+          <div className="empty-hero-art" aria-hidden="true">
+            <Compass size={70} strokeWidth={1} />
+            <span /><span /><span />
           </div>
         </Card>
         {desktop && <DesktopSetupChecklist />}

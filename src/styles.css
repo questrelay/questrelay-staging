@@ -882,12 +882,13 @@ code {
 .empty-actions { display: flex; gap: 9px; flex-wrap: wrap; margin: 22px 0 18px; }
 .empty-metrics { display: flex; gap: 20px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
 .empty-metrics strong { color: var(--text); font-size: 15px; font-family: var(--font-display); }
-.empty-hero-art { position: relative; width: 150px; height: 150px; display: grid; place-items: center; flex: none; }
-.hero-compass { color: var(--gold); opacity: 0.9; z-index: 1; }
-.hero-rings span { position: absolute; inset: 50%; border: 1px solid color-mix(in srgb, var(--gold) 25%, transparent); border-radius: 50%; transform: translate(-50%, -50%); }
-.hero-rings span:nth-child(1) { width: 90px; height: 90px; }
-.hero-rings span:nth-child(2) { width: 130px; height: 130px; opacity: 0.7; }
-.hero-rings span:nth-child(3) { width: 175px; height: 175px; opacity: 0.4; }
+.empty-hero-art { display: grid; place-items: center; flex: none; width: clamp(112px, 11vw, 175px); aspect-ratio: 1; }
+.empty-hero-art > * { grid-area: 1 / 1; }
+.empty-hero-art svg { width: 40%; height: auto; color: var(--gold); opacity: 0.9; }
+.empty-hero-art span { width: 100%; aspect-ratio: 1; border: 1px solid color-mix(in srgb, var(--gold) 25%, transparent); border-radius: 50%; }
+.empty-hero-art span:nth-of-type(1) { width: 51.43%; }
+.empty-hero-art span:nth-of-type(2) { width: 74.29%; opacity: 0.7; }
+.empty-hero-art span:nth-of-type(3) { opacity: 0.4; }
 .checklist-card { display: flex; flex-direction: column; }
 .checklist { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
 .checklist > button { display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 9px; border: 1px solid transparent; background: transparent; text-align: left; color: var(--text-soft); }

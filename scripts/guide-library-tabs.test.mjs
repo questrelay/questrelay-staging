@@ -13,6 +13,28 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
+test("the welcome compass shares the center of all three rings", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0] + "#/dashboard");
+  const art = page.locator(".empty-hero-art");
+  await art.waitFor();
+  for (const width of [1920, 1280, 1024, 721]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [compass, ...rings] = await art.locator("svg, span").evaluateAll(elements => elements.map(el => {
+      const box = el.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }));
+    assert.equal(rings.length, 3);
+    for (const ring of rings) {
+      assert.ok(Math.abs(compass.x - ring.x) < 1 && Math.abs(compass.y - ring.y) < 1,
+        `Welcome compass and ring centers differ at ${width}px`);
+    }
+  }
+  await page.setViewportSize({ width: 720, height: 900 });
+  assert.equal(await art.isVisible(), false);
+});
+
 test("the desktop sidebar toggle stays at the bottom, remembers its setting and supports the keyboard", async t => {
   const desktop = { width: 1280, height: 800 };
   const page = await browser.newPage({ viewport: desktop });

@@ -55,7 +55,6 @@
   .dashboard-insights .mini-stats > div { padding: 5px 0; }
   .dashboard-welcome .empty-feature-row { margin-top: 10px; }
   .dashboard-welcome .empty-hero { padding: clamp(16px, 1.5vw, 28px); }
-  .dashboard-welcome .empty-hero-art { width: clamp(68px, 7vw, 130px); }
   .dashboard-welcome .empty-hero-copy { min-width: 0; }
 
   .library-page .library-toolbar { gap: 8px 12px; margin-bottom: 10px; }
