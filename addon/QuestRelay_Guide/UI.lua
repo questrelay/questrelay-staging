@@ -21,11 +21,53 @@ local function applyBackdrop(frame, alpha)
   end
 end
 
-local function makeButton(parent, text, width, onClick)
-  local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+local buttonStyles = {
+  primary = { border = { 0.96, 0.80, 0.49 }, fill = { 0.85, 0.68, 0.39 }, text = { 0.10, 0.08, 0.05 } },
+  secondary = { border = { 0.27, 0.32, 0.40 }, fill = { 0.10, 0.13, 0.18 }, text = { 0.90, 0.92, 0.96 } },
+  quiet = { border = { 0.19, 0.23, 0.29 }, fill = { 0.06, 0.08, 0.11 }, text = { 0.77, 0.81, 0.87 } },
+}
+
+local function makeButton(parent, text, width, onClick, variant, tooltip)
+  local button = CreateFrame("Button", nil, parent)
   button:SetSize(width, 22)
+  local style = buttonStyles[variant or "secondary"]
+  local border = button:CreateTexture(nil, "BACKGROUND", nil, -2)
+  border:SetAllPoints()
+  border:SetTexture("Interface\\Buttons\\WHITE8X8")
+  border:SetVertexColor(unpack(style.border))
+  local fill = button:CreateTexture(nil, "BACKGROUND", nil, -1)
+  fill:SetPoint("TOPLEFT", 1, -1)
+  fill:SetPoint("BOTTOMRIGHT", -1, 1)
+  fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+  fill:SetVertexColor(unpack(style.fill))
+
+  local hover = button:CreateTexture(nil, "HIGHLIGHT")
+  hover:SetAllPoints(fill)
+  hover:SetTexture("Interface\\Buttons\\WHITE8X8")
+  hover:SetVertexColor(1, 1, 1, 0.12)
+  local pressed = button:CreateTexture(nil, "ARTWORK")
+  pressed:SetAllPoints(fill)
+  pressed:SetTexture("Interface\\Buttons\\WHITE8X8")
+  pressed:SetVertexColor(0, 0, 0, 0.18)
+  button:SetPushedTexture(pressed)
+
+  local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  button:SetFontString(label)
+  label:SetPoint("CENTER")
+  label:SetTextColor(unpack(style.text))
+  if variant == "primary" then label:SetShadowOffset(0, 0) end
   button:SetText(text)
   button:SetScript("OnClick", onClick)
+  button:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
+  button:SetScript("OnDisable", function(self) self:SetAlpha(0.45) end)
+  if tooltip then
+    button:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:AddLine(tooltip, 0.92, 0.90, 0.83, true)
+      GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  end
   return button
 end
 
@@ -118,14 +160,11 @@ function QuestRelay:CreateUI()
   local header = frame:CreateTexture(nil, "BACKGROUND")
   header:SetPoint("TOPLEFT", 4, -4)
   header:SetPoint("TOPRIGHT", -4, -4)
-  header:SetHeight(56)
   header:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
-  header:SetVertexColor(0.10, 0.09, 0.06, 0.85)
+  header:SetVertexColor(0.075, 0.085, 0.11, 0.95)
 
   self.HeaderBand = header
   local rule = frame:CreateTexture(nil, "ARTWORK")
-  rule:SetPoint("TOPLEFT", 6, -60)
-  rule:SetPoint("TOPRIGHT", -6, -60)
   rule:SetHeight(1)
   rule:SetTexture("Interface\\Buttons\\WHITE8X8")
   rule:SetVertexColor(0.71, 0.56, 0.25, 0.55)
@@ -133,43 +172,34 @@ function QuestRelay:CreateUI()
   self.HeaderRule = rule
   local title = frame:CreateFontString(nil, "OVERLAY")
   if title.SetFont then pcall(title.SetFont, title, "Fonts\\FRIZQT__.TTF", 15, "") end
-  title:SetPoint("TOPLEFT", 15, -9)
-  title:SetWidth(FRAME_WIDTH - 60)
   title:SetJustifyH("LEFT")
   title:SetWordWrap(false)
   title:SetTextColor(0.93, 0.78, 0.44)
   self.TitleText = title
 
   local zone = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  zone:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
-  zone:SetWidth(FRAME_WIDTH - 160)
   zone:SetJustifyH("LEFT")
   zone:SetWordWrap(false)
   zone:SetTextColor(0.62, 0.68, 0.8)
   self.ZoneText = zone
 
   local counter = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  counter:SetPoint("TOPRIGHT", -14, -32)
   counter:SetJustifyH("RIGHT")
+  counter:SetWordWrap(false)
   counter:SetTextColor(0.7, 0.76, 0.86)
   self.CounterText = counter
   self.ProgressText = counter
 
-  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", -4, -4)
-  close:SetScript("OnClick", function() QuestRelay:HideUI() end)
-
   local bar = CreateFrame("StatusBar", nil, frame)
-  bar:SetPoint("TOPLEFT", 15, -46)
-  bar:SetPoint("TOPRIGHT", -15, -46)
-  bar:SetHeight(8)
+  bar:SetHeight(4)
   bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
   bar:SetStatusBarColor(0.89, 0.73, 0.39)
   bar:SetMinMaxValues(0, 1)
   bar:SetValue(0)
   local barBg = bar:CreateTexture(nil, "BACKGROUND")
   barBg:SetAllPoints()
-  barBg:SetTexture(0.06, 0.09, 0.15, 0.9)
+  barBg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barBg:SetVertexColor(0.12, 0.15, 0.20, 1)
   self.ProgressBar = bar
 
   -- The card grows to its measured content. Only its body scrolls when the
@@ -224,7 +254,7 @@ function QuestRelay:CreateUI()
     QuestRelay.TrackerExpanded = not QuestRelay.TrackerExpanded
     QuestRelay.TrackerScroll:SetVerticalScroll(0)
     QuestRelay:RefreshUI()
-  end)
+  end, "quiet")
   self.ExtraHeading = trackerText(body, "GameFontNormalSmall", nil, 0.89, 0.73, 0.39)
   self.NextLabel = trackerText(body, "GameFontNormalSmall", nil, 0.89, 0.73, 0.39)
   self.TrackerRows = {}
@@ -243,21 +273,41 @@ function QuestRelay:CreateUI()
     self.NextLines[i] = row
   end
 
+  local function toolButton(text, action, tooltip)
+    return makeButton(frame, text, 72, function()
+      if self.TrackerToolsOpen then
+        self.TrackerToolsOpen = false
+        self:RefreshUI()
+      end
+      action()
+    end, nil, tooltip)
+  end
   self.Buttons = {
-    prev = makeButton(frame, "Prev", 44, function() QuestRelay:Prev() end),
-    next = makeButton(frame, "Next", 44, function() QuestRelay:Next() end),
-    done = makeButton(frame, "Done", 50, function() QuestRelay:MarkDone() end),
-    rejoin = makeButton(frame, "Rejoin", 50, function() QuestRelay:RejoinRoute() end),
-    profile = makeButton(frame, "Profile", 56, function() QuestRelay:ShowProfileWindow() end),
-    dungeons = makeButton(frame, "Dungeons", 72, function()
-      local step = QuestRelay:CurrentStep()
+    prev = makeButton(frame, "Previous", 72, function() self:Prev() end, nil, "Previous step"),
+    next = makeButton(frame, "Next", 54, function() self:Next() end, nil, "Next step"),
+    done = makeButton(frame, "Mark done", 88, function() self:MarkDone() end, "primary", "Mark this step done"),
+    tools = makeButton(frame, "Tools", 72, function()
+      self.TrackerToolsOpen = not self.TrackerToolsOpen
+      self:RefreshUI()
+    end, "quiet", "Show or hide guide tools"),
+    rejoin = toolButton("Rejoin", function() self:RejoinRoute() end, "Rejoin the route"),
+    dungeons = toolButton("Dungeons", function()
+      local step = self:CurrentStep()
       local name = step and step.kind == "dungeon" and step.title
-      QuestRelay:ShowDungeonChecklist(name and name:gsub("^Run ", "") or nil)
-    end),
-    import = makeButton(frame, "Import", 52, function() QuestRelay:ShowImport() end),
-    settings = makeButton(frame, "Setup", 50, function() QuestRelay:ShowSettings() end),
-    minimal = makeButton(frame, "Min", 40, function() QuestRelay:SetMinimal(not QuestRelayDB.settings.minimal) end),
+      self:ShowDungeonChecklist(name and name:gsub("^Run ", "") or nil)
+    end, "Open the dungeon checklist"),
+    profile = toolButton("Profile", function() self:ShowProfileWindow() end, "Export your character profile"),
+    import = toolButton("Import", function() self:ShowImport() end, "Import a guide"),
+    settings = toolButton("Settings", function() self:ShowSettings() end, "Open settings"),
+    minimal = makeButton(frame, "Compact", 65, function() self:SetMinimal(not QuestRelayDB.settings.minimal) end,
+      "quiet", "Switch between full and compact tracker"),
+    close = makeButton(frame, "X", 22, function() self:HideUI() end, "quiet", "Close tracker"),
   }
+  local toolsRule = frame:CreateTexture(nil, "ARTWORK")
+  toolsRule:SetHeight(1)
+  toolsRule:SetTexture("Interface\\Buttons\\WHITE8X8")
+  toolsRule:SetVertexColor(0.30, 0.34, 0.40, 0.8)
+  self.ToolsRule = toolsRule
 
   frame:Hide()
   self:CreateMinimapButton()
@@ -383,6 +433,7 @@ function QuestRelay:ShowUI()
 end
 
 function QuestRelay:HideUI()
+  self.TrackerToolsOpen = false
   if self.Frame then self.Frame:Hide() end
 end
 
@@ -479,7 +530,7 @@ local function trackerData(self, guide, step)
   local data = { focused = {}, others = {}, next = {}, rewards = {} }
   if not guide then
     data.kind, data.title = "GET STARTED", "No guide loaded"
-    data.detail = "Use Profile to export your character or Import to paste a guide from the app."
+    data.detail = "Paste a guide from the app, or open Tools to export your character profile."
     return data
   end
   if not step then
@@ -650,7 +701,9 @@ local function layoutCard(self, data, width)
 
   local hasExtra = data.farmBreakdown or data.detailOnExpand or #data.others > 0 or #data.rewards > 0 or #data.next > 0
   local button = self.DetailsButton
-  local contextWidth = width - (hasExtra and button:GetWidth() + 6 or 0)
+  local inlineButton = hasExtra and width >= 180
+  button:SetWidth(math.min(width, 84))
+  local contextWidth = width - (inlineButton and button:GetWidth() + 6 or 0)
   local inlineDetail = not data.reward and (not data.quest or data.quest == "")
   local detail = (not data.detailOnExpand or self.TrackerExpanded) and data.detail
   if self.TrackerExpanded and data.farmBreakdown then
@@ -663,8 +716,12 @@ local function layoutCard(self, data, width)
   local rewardHeight = putText(self.RewardText, body, 0, y + questHeight, contextWidth, data.reward)
   local footerHeight = inlineDetail and detailHeight or questHeight + rewardHeight
   if hasExtra then
+    if not inlineButton then
+      y = y + footerHeight + (footerHeight > 0 and 4 or 0)
+      footerHeight = 0
+    end
     place(button, body, width - button:GetWidth(), y)
-    button:SetText(self.TrackerExpanded and "Hide details" or "Details")
+    button:SetText(self.TrackerExpanded and (width < 80 and "Hide" or "Hide details") or "Details")
     button:Show()
     footerHeight = math.max(footerHeight, button:GetHeight())
   else
@@ -714,27 +771,141 @@ local function layoutCard(self, data, width)
   return y
 end
 
-local function layoutButtons(self, width, guide, minimal)
-  local buttons = self.Buttons
-  buttons.minimal:SetText(minimal and "Full" or "Min")
-  local order = {"prev", "next", "done", "rejoin", "dungeons", "profile", "import", "settings", "minimal"}
-  local positions, x, row = {}, 12, 0
-  for _, key in ipairs(order) do
-    local button = buttons[key]
-    if guide or key == "profile" or key == "import" or key == "settings" or key == "dungeons" then
-      if x + button:GetWidth() > width - 12 and x > 12 then x, row = 12, row + 1 end
-      positions[#positions + 1] = { button, x, row }
-      x = x + button:GetWidth() + 4
-      button:Show()
+local function layoutHeader(self, width, guide, minimal)
+  local frame, buttons = self.Frame, self.Buttons
+  local inset, right = 12, width - 10
+  local stacked = width < 210 and guide
+  local buttonY = stacked and not minimal and 29 or 7
+  local closeX = right - buttons.close:GetWidth()
+  place(buttons.close, frame, closeX, buttonY)
+  local controlsX = closeX
+  buttons.minimal:SetShown(guide ~= nil)
+  if guide then
+    buttons.minimal:SetText(minimal and "Full" or width < 240 and "Min" or "Compact")
+    buttons.minimal:SetWidth((minimal or width < 240) and 40 or 65)
+    controlsX = closeX - 4 - buttons.minimal:GetWidth()
+    place(buttons.minimal, frame, controlsX, buttonY)
+  end
+  self.TitleText:SetShown(not minimal)
+  self.TitleText:SetWidth((stacked and right or controlsX - 6) - inset)
+  place(self.TitleText, frame, inset, 9)
+
+  self.ZoneText:SetShown(guide ~= nil)
+  self.CounterText:SetShown(guide ~= nil)
+  self.ProgressBar:SetShown(guide ~= nil and not minimal)
+  local ruleY = 34
+  if guide then
+    -- Compact trackers have one header line when the metadata fits beside the
+    -- window controls. At narrower widths the zone gets its own line.
+    local separateZone = stacked or (minimal and width < 320)
+    local zoneY = minimal and 12 or 35
+    local counterRight = minimal and controlsX - 6 or right
+    local counterY = zoneY
+    if separateZone then
+      counterRight, counterY = controlsX - 6, buttonY + 5
+      zoneY = buttonY + 28
+    end
+    local counter = self.CounterText
+    counter:SetWidth(0)
+    local counterWidth = math.min(counterRight - inset, math.ceil(counter:GetStringWidth()) + 2)
+    counter:SetWidth(counterWidth)
+    place(counter, frame, counterRight - counterWidth, counterY)
+    local zoneRight = separateZone and right or counterRight - counterWidth - 7
+    self.ZoneText:SetWidth(math.max(1, zoneRight - inset))
+    place(self.ZoneText, frame, inset, zoneY)
+    if minimal then
+      ruleY = math.max(34, zoneY + 19)
     else
-      button:Hide()
+      place(self.ProgressBar, frame, inset, zoneY + 19)
+      self.ProgressBar:SetWidth(width - 2 * inset)
+      ruleY = zoneY + 29
     end
   end
-  for _, pos in ipairs(positions) do
-    pos[1]:ClearAllPoints()
-    pos[1]:SetPoint("BOTTOMLEFT", self.Frame, "BOTTOMLEFT", pos[2], 9 + (row - pos[3]) * 25)
+  self.HeaderBand:SetHeight(ruleY - 4)
+  place(self.HeaderRule, frame, 6, ruleY)
+  self.HeaderRule:SetWidth(width - 12)
+  return ruleY + 6
+end
+
+local function footerButton(frame, button, x, bottom, width, height)
+  button:ClearAllPoints()
+  button:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, bottom)
+  button:SetSize(width, height)
+end
+
+local guideTools = { "rejoin", "dungeons", "profile", "import", "settings" }
+local emptyTools = { "dungeons", "profile", "settings" }
+
+local function layoutButtons(self, width, guide, dungeon)
+  local frame, buttons = self.Frame, self.Buttons
+  local inset, gap, bottom, height = 10, 4, 9, 26
+  local available = width - 2 * inset
+  local large = available >= 306
+  local toolWidth = large and 74 or 48
+  local footerTop = bottom + height
+  local toolsOpen = self.TrackerToolsOpen == true
+  buttons.rejoin:SetShown(guide ~= nil and toolsOpen)
+  buttons.dungeons:SetShown(toolsOpen)
+  buttons.profile:SetShown(toolsOpen)
+  buttons.import:SetShown(not guide or toolsOpen)
+  buttons.settings:SetShown(toolsOpen)
+  buttons.prev:SetShown(guide ~= nil)
+  buttons.next:SetShown(guide ~= nil)
+  buttons.done:SetShown(guide ~= nil)
+  if not guide then
+    toolWidth = math.min(74, math.floor((available - gap) / 2))
+    local importWidth = math.min(112, available - toolWidth - gap)
+    buttons.import:SetText(importWidth >= 86 and "Import guide" or "Import")
+    footerButton(frame, buttons.import, inset, bottom, importWidth, height)
+  else
+    buttons.prev:SetText(large and "Previous" or "Prev")
+    buttons.done:SetText(large and "Mark done" or "Done")
+    buttons.import:SetText("Import")
+    if available >= 210 then
+      local prevWidth, nextWidth, doneWidth = large and 72 or 48, large and 54 or 44, large and 88 or 52
+      footerButton(frame, buttons.prev, inset, bottom, prevWidth, height)
+      footerButton(frame, buttons.next, inset + prevWidth + gap, bottom, nextWidth, height)
+      footerButton(frame, buttons.done, width - inset - toolWidth - gap - doneWidth, bottom, doneWidth, height)
+    else
+      toolWidth = math.floor((available - gap) / 2)
+      local leftWidth = available - gap - toolWidth
+      footerButton(frame, buttons.prev, inset, footerTop + gap, leftWidth, height)
+      footerButton(frame, buttons.next, inset + leftWidth + gap, footerTop + gap, toolWidth, height)
+      footerButton(frame, buttons.done, inset, bottom, leftWidth, height)
+      footerTop = footerTop + gap + height
+    end
   end
-  return 39 + row * 25
+  buttons.tools:SetText(toolsOpen and (toolWidth >= 68 and "Hide tools" or "Hide") or "Tools")
+  footerButton(frame, buttons.tools, width - inset - toolWidth, bottom, toolWidth, height)
+  self.ToolsRule:SetShown(toolsOpen)
+  if toolsOpen then
+    self.ToolsRule:ClearAllPoints()
+    self.ToolsRule:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", inset, footerTop + 4)
+    self.ToolsRule:SetWidth(available)
+    local tools = guide and guideTools or emptyTools
+    -- Balance partial rows (three and two tools, for example) and let each
+    -- row fill the width. The footer stays anchored when the tray expands.
+    local maxColumns = math.max(2, math.floor((available + gap) / (70 + gap)))
+    local rows = math.ceil(#tools / maxColumns)
+    local first = 1
+    footerTop = footerTop + 9
+    for row = 1, rows do
+      local columns = math.ceil((#tools - first + 1) / (rows - row + 1))
+      local cell = (available - (columns - 1) * gap) / columns
+      for col = 0, columns - 1 do
+        local key = tools[first + col]
+        if key == "dungeons" then
+          buttons.dungeons:SetText(dungeon and (cell < 62 and "List" or "Checklist") or (cell < 62 and "Runs" or "Dungeons"))
+        elseif key == "settings" then
+          buttons.settings:SetText(cell < 58 and "Setup" or "Settings")
+        end
+        footerButton(frame, buttons[key], inset + col * (cell + gap), footerTop + (rows - row) * 26, cell, 22)
+      end
+      first = first + columns
+    end
+    footerTop = footerTop + rows * 26 - gap
+  end
+  return footerTop + 8
 end
 
 function QuestRelay:RefreshUI()
@@ -744,10 +915,10 @@ function QuestRelay:RefreshUI()
   local step = guide and self:CurrentStep()
   local minimal = guide and QuestRelayDB.settings.minimal
   local data = trackerData(self, guide, step)
-  self.Buttons.dungeons:SetText(step and step.kind == "dungeon" and "Checklist" or "Dungeons")
   local scroll = self.TrackerScroll
   local scrollY = scroll:GetVerticalScroll() or 0
   if self.TrackerGuide ~= guide or self.TrackerStep ~= (step and step.id) then
+    if self.TrackerGuide ~= guide then self.TrackerToolsOpen = false end
     self.TrackerGuide, self.TrackerStep = guide, step and step.id
     self.TrackerExpanded = false
     scrollY = 0
@@ -757,33 +928,17 @@ function QuestRelay:RefreshUI()
   local width = math.max(120, math.min(FRAME_WIDTH, UIParent:GetWidth() / scale - 12))
   frame:SetWidth(width)
   self.TitleText:SetText(guide and guide.name or "Quest Relay")
-  self.TitleText:SetWidth(width - 54)
-  self.TitleText:SetShown(not minimal)
-  self.ProgressBar:SetShown(not minimal)
-  self.ZoneText:SetWidth(math.max(20, width - 165))
-  place(self.ZoneText, frame, 15, minimal and 11 or 30)
-  self.CounterText:ClearAllPoints()
-  self.CounterText:SetPoint("TOPRIGHT", frame, "TOPRIGHT", minimal and -35 or -14, minimal and -11 or -30)
-  self.HeaderBand:SetHeight(minimal and 25 or 54)
-  self.HeaderRule:ClearAllPoints()
-  self.HeaderRule:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, minimal and -30 or -59)
-  self.HeaderRule:SetWidth(width - 12)
   if guide then
     local done, total = self:Progress()
     self.ProgressBar:SetMinMaxValues(0, math.max(1, total))
     self.ProgressBar:SetValue(done)
     local index = step and (self:StepIndex(step.id) or done + 1) or total
-    self.CounterText:SetText(string.format("step %d / %d", index, total))
+    self.CounterText:SetText(string.format(width < 210 and "%d/%d" or "step %d / %d", index, total))
     self.ZoneText:SetText(step and ((self:NavigationStep(step).zoneName or "Azeroth") .. (step.level and ("  ·  planned level " .. step.level) or "")) or "Guide complete")
-  else
-    self.ZoneText:SetText("No guide loaded")
-    self.CounterText:SetText("")
-    self.ProgressBar:SetMinMaxValues(0, 1)
-    self.ProgressBar:SetValue(0)
   end
 
-  local top = minimal and 35 or 64
-  local footer = layoutButtons(self, width, guide, minimal)
+  local top = layoutHeader(self, width, guide, minimal)
+  local footer = layoutButtons(self, width, guide, step and step.kind == "dungeon")
   local cardWidth = width - 20
   local bodyWidth = cardWidth - 2 * CARD_PADDING
   local maxBody = math.max(28, UIParent:GetHeight() / scale - 12 - top - footer - 2 * CARD_PADDING)

@@ -43,6 +43,23 @@ C_QuestLog = {
 }
 local step = fly
 function QuestRelay:GetGuide() return guide end
+do
+  local progress, chat = QuestRelayDB.progress, DEFAULT_CHAT_FRAME
+  guide.steps = { fly, collect }
+  QuestRelayDB.progress = { test = { done = {} } }
+  DEFAULT_CHAT_FRAME = { AddMessage = function() end }
+  QuestRelay:ShowUI()
+  local controls = QuestRelay.Buttons
+  assert(controls.next:IsVisible() and controls.prev:IsVisible() and controls.done:IsVisible(), "route controls are always in reach")
+  controls.next:RunScript("OnClick")
+  assert(QuestRelay:CurrentStep() == collect and not QuestRelay:IsDone(fly.id), "Next browses without marking the skipped step")
+  controls.prev:RunScript("OnClick")
+  assert(QuestRelay:CurrentStep() == fly and QuestRelay:IsBrowsing(), "Previous returns to the earlier step")
+  controls.done:RunScript("OnClick")
+  assert(QuestRelay:CurrentStep() == collect and QuestRelay:IsDone(fly.id) and not QuestRelay:IsBrowsing(),
+    "Mark done records the chosen step and resumes tracking the next unfinished one")
+  guide.steps, QuestRelayDB.progress, DEFAULT_CHAT_FRAME = nil, progress, chat
+end
 function QuestRelay:CurrentStep() return step end
 function QuestRelay:Progress() return 0, 5 end
 function QuestRelay:StepIndex() return 1 end
@@ -121,8 +138,94 @@ local function find(parent, text)
   end
 end
 local function visible(text) return find(QuestRelay.Frame, text) end
+local function click(key)
+  local button = QuestRelay.Buttons[key]
+  assert(button and button:IsVisible(), key .. " must be visible to click")
+  button:RunScript("OnClick")
+end
+
+-- The fixed tracker regions use corner anchors. Compare their occupied rectangles
+-- in tracker coordinates across scale changes, including wrapped action rows.
+local function checkControls()
+  local frame, regions = QuestRelay.Frame, {}
+  local w, h = frame:GetWidth(), frame:GetHeight()
+  assert(w * frame:GetScale() <= UIParent:GetWidth() and h * frame:GetScale() <= UIParent:GetHeight(),
+    "all tracker controls fit on the screen")
+  local function check(widget, key, height)
+    local anchor, relative, corner, x, y = widget:GetPoint()
+    assert(relative == frame and anchor == corner, key .. " anchor in the tracker")
+    local ww, hh = widget:GetWidth(), height or widget:GetHeight()
+    local left = anchor:find("RIGHT", 1, true) and w + x - ww or x
+    local top = anchor:find("BOTTOM", 1, true) and h - y - hh or -y
+    local right, bottom = left + ww, top + hh
+    assert(ww > 0 and hh > 0 and left >= 0 and right <= w and top >= 0 and bottom <= h, key .. " fits inside tracker")
+    for _, region in ipairs(regions) do
+      assert(right <= region.left or left >= region.right or bottom <= region.top or top >= region.bottom,
+        key .. " overlaps " .. region.key)
+    end
+    regions[#regions + 1] = { key = key, left = left, right = right, top = top, bottom = bottom }
+  end
+  check(QuestRelay.Card, "current step")
+  for _, key in ipairs({"TitleText", "ZoneText", "CounterText"}) do
+    local label = QuestRelay[key]
+    if label:IsVisible() then check(label, key, label.fontSize) end
+  end
+  if QuestRelay.ProgressBar:IsVisible() then check(QuestRelay.ProgressBar, "route progress") end
+  for key, button in pairs(QuestRelay.Buttons) do
+    if button:IsVisible() then
+      check(button, key)
+      local label = button:GetFontString()
+      assert(label and label:GetText() ~= "" and label:GetStringWidth() <= button:GetWidth(), key .. " has a readable label")
+    end
+  end
+end
+
 QuestRelay:CreateUI()
 QuestRelay:ShowUI()
+assert(not QuestRelay.Buttons.settings:IsVisible() and not QuestRelay.Buttons.profile:IsVisible(),
+  "the closed tracker tools tray leaves route actions in the footer")
+do
+  local controls, frame = QuestRelay.Buttons, QuestRelay.Frame
+  local width, height, scale = UIParent:GetWidth(), UIParent:GetHeight(), frame:GetScale()
+  for _, size in ipairs({{width, height, scale}, {360, 480, 1.6}, {260, 480, 1.6}}) do
+    UIParent:SetSize(size[1], size[2])
+    frame:SetScale(size[3])
+    QuestRelay:RefreshUI()
+    for _, compact in ipairs({false, true}) do
+      assert((QuestRelayDB.settings.minimal == true) == compact and controls.minimal:IsVisible() and controls.close:IsVisible(),
+        "the header always exposes mode and close")
+      assert(controls.prev:IsVisible() and controls.next:IsVisible() and controls.done:IsVisible(), "route actions stay visible")
+      checkControls()
+      click("tools")
+      QuestRelay:RefreshUI()
+      for _, key in ipairs({"rejoin", "dungeons", "profile", "import", "settings"}) do
+        assert(controls[key]:IsVisible(), key .. " stays in the open tray during a live refresh")
+      end
+      checkControls()
+      click("tools")
+      assert(not controls.import:IsVisible() and not controls.dungeons:IsVisible(), "closing Tools hides the utilities")
+      click("minimal")
+    end
+  end
+  UIParent:SetSize(width, height)
+  frame:SetScale(scale)
+  click("tools")
+  click("close")
+  assert(not frame:IsShown(), "Close hides the tracker")
+  QuestRelay.MinimapButton:RunScript("OnClick")
+  assert(frame:IsShown() and not controls.settings:IsVisible(), "the minimap reopens the tracker with the tools tucked away")
+end
+do
+  dofile("addon/QuestRelay_Guide/Rejoin.lua")
+  local taxi, chat, message = UnitOnTaxi, DEFAULT_CHAT_FRAME
+  UnitOnTaxi = function() return true end
+  DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) message = text end }
+  click("tools")
+  click("rejoin")
+  assert(message and message:find("after landing", 1, true) and not QuestRelay.Buttons.rejoin:IsVisible(),
+    "selecting Rejoin on a flight closes the tools and explains when to rejoin")
+  UnitOnTaxi, DEFAULT_CHAT_FRAME = taxi, chat
+end
 assert(QuestRelay.Frame:GetHeight() < 215, "travel should shrink around its actual content")
 assert(visible(fly.title) and visible(fly.detail), "travel instruction and boarding point")
 assert(not visible("Visit the auction house"), "up next is disclosed on request")
@@ -281,9 +384,11 @@ quests[2] = { questID=102, title="Dungeon quest 2" }
 quests[3] = { questID=999, title="Dungeon quest 3" } -- A different quest has the same name.
 QuestRelay:RefreshUI()
 assert(visible("1/40 planned quests in your log"), "match the planned dungeon quests by ID")
-assert(visible("Checklist"), "the dungeon tracker links directly to its quest checklist")
-QuestRelay.Buttons.dungeons:RunScript("OnClick")
-assert(QuestRelay.openedDungeon == "Uldaman" and step == dungeon, "open this run without changing the active step")
+click("tools")
+assert(visible("Checklist"), "the tools tray links to this run's quest checklist")
+click("dungeons")
+assert(QuestRelay.openedDungeon == "Uldaman" and step == dungeon and not QuestRelay.Buttons.dungeons:IsVisible(),
+  "opening this run closes the tray and keeps the active step")
 quests[2], quests[3] = nil, nil
 C_QuestLog.IsOnQuest = function(id) return id == 108 or id == 109 end -- Entries under a collapsed header.
 QuestRelay:RefreshUI()
@@ -332,7 +437,15 @@ end
 
 QuestRelay.TrackerScroll:RunScript("OnMouseWheel", -1)
 assert(QuestRelay.TrackerScroll:GetVerticalScroll() > 0, "scroll wheel moves through reward rows")
-assert(QuestRelay.Buttons.done:IsVisible() and QuestRelay.Buttons.settings:IsVisible(), "controls stay available")
+do
+  local offset = QuestRelay.TrackerScroll:GetVerticalScroll()
+  click("tools")
+  assert(QuestRelay.Buttons.done:IsVisible() and QuestRelay.Buttons.settings:IsVisible() and QuestRelay.TrackerExpanded,
+    "opening the tray from a scrolled checklist preserves Details and exposes both action groups")
+  checkControls()
+  click("tools")
+  assert(QuestRelay.TrackerScroll:GetVerticalScroll() == offset and visible("Dungeon quest 40"), "Tools retains the scrolled checklist")
+end
 local vaultDirections = "The Heart of the Mountain: Open the twelve coffer doors, defeat Doomgrip and loot the safe."
 step = { id = "vault", kind = "dungeon", title = "Run Blackrock Depths",
   rewards = {{id = 4123, name = "The Heart of the Mountain"}}, detail = "1 quest: The Heart of the Mountain · " .. vaultDirections }
@@ -343,18 +456,42 @@ QuestRelay:RefreshUI()
 assert(not visible(step.detail), "duplicate dungeon quest list is omitted")
 step = { id = "legacy-run", kind = "dungeon", title = "Run Uldaman", xp = 360 }
 QuestRelay:RefreshUI()
+click("tools")
 assert(visible("Checklist") and visible("+360 XP") and not QuestRelay.QuestLabel:IsShown(), "an older run without rewards still opens its checklist and never claims zero planned quests")
 step = { id = "s4", kind = "grind", title = "Grind to level 43", detail = "Defeat the remaining coyotes", xp = 800 }
 QuestRelay:RefreshUI()
 assert(visible("Dungeons") and not visible("Checklist"), "the normal dungeon picker returns on other steps")
+click("dungeons")
+assert(QuestRelay.openedDungeon == nil, "the general picker opens without carrying over the previous dungeon")
 assert(visible(step.detail) and visible("+800 XP"), "grind guidance and XP survive the layout change")
 assert(QuestRelay.TrackerScroll:GetVerticalScroll() == 0 and not visible("Dungeon quest 40"), "changing steps clears old scroll and rows")
 step = nil
 QuestRelay:RefreshUI()
 assert(not QuestRelay.DetailsButton:IsVisible(), "guide completion clears disclosure")
+click("tools")
 guide = nil
 QuestRelay:RefreshUI()
-assert(QuestRelay.Buttons.import:IsVisible() and QuestRelay.Buttons.profile:IsVisible() and not QuestRelay.Buttons.done:IsVisible())
+assert(QuestRelay.Buttons.import:IsVisible() and not QuestRelay.Buttons.profile:IsVisible() and not QuestRelay.Buttons.done:IsVisible(),
+  "clearing the guide closes its tray, offers Import immediately and hides route actions")
+do
+  SlashCmdList = {}
+  LibDeflate = dofile("addon/QuestRelay_Guide/Libs/LibDeflate/LibDeflate.lua")
+  dofile("addon/QuestRelay_Guide/Commands.lua")
+  click("import")
+  assert(QuestRelay.ImportFrame:IsVisible(), "Import opens the paste window from the empty tracker")
+  QuestRelay.ImportFrame:Hide()
+  click("tools")
+  assert(QuestRelay.Buttons.settings:IsVisible() and not QuestRelay.Buttons.rejoin:IsVisible(),
+    "empty-state tools retain setup without offering to rejoin a missing route")
+  checkControls()
+  local original = QuestRelay.ProfileJSON
+  function QuestRelay:ProfileJSON() return '{"name":"Tracker test"}' end
+  click("profile")
+  assert(QuestRelay.TextWindow:IsVisible() and QuestRelay.TextWindow.edit:GetText():match("^QRPZ1:")
+    and not QuestRelay.Buttons.profile:IsVisible(), "Profile opens the character export and closes the tools")
+  QuestRelay.TextWindow:Hide()
+  QuestRelay.ProfileJSON = original
+end
 
 -- Deliver the actual game event. Gathering quest items can update progress
 -- without giving XP or otherwise refreshing the tracker.
@@ -396,7 +533,8 @@ QuestRelayDB.settings.compassPoint = { "TOPLEFT", "UIParent", "TOPLEFT", 75, -13
 QuestRelay:CreateCompass()
 QuestRelay:RefreshCompass()
 QuestRelayDB.settings.compassScale = 1.15
-QuestRelay.Buttons.settings:RunScript("OnClick")
+click("tools")
+click("settings")
 local tabs, pages = QuestRelay.SettingsTabs, QuestRelay.SettingsPages
 assert(tabs and pages, "Setup exposes settings tabs and their content pages")
 local categories = { "general", "compass", "map", "automation", "gear", "weights" }

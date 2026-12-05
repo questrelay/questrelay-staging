@@ -39,7 +39,12 @@ function api:GetHeight() return self.height end
 function api:SetScale(s) self.scale = s end
 function api:GetScale() return self.scale end
 function api:GetEffectiveScale() return self.scale * (self.parent and self.parent:GetEffectiveScale() or 1) end
-function api:SetText(text) self.text = text or "" end
+function api:SetFontString(label) self.fontString = label end
+function api:GetFontString() return self.fontString end
+function api:SetText(text)
+  self.text = text or ""
+  if self.fontString then self.fontString:SetText(self.text) end
+end
 function api:GetText() return self.text end
 function api:SetFont(face, size) self.fontFace, self.fontSize = face, size; return true end
 function api:SetJustifyH(align) self.justifyH = align end
@@ -90,7 +95,8 @@ for _, method in ipairs({
   "RegisterForClicks", "RegisterEvent", "SetFixedFrameStrata", "SetHighlightTexture", "SetTextInsets",
   "SetJustifyV", "SetWordWrap", "SetNonSpaceWrap", "SetStatusBarTexture", "SetStatusBarColor",
   "EnableMouseWheel", "UpdateScrollChildRect", "SetOrientation", "SetValueStep", "SetObeyStepOnDrag",
-  "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetMaxLetters",
+  "SetMultiLine", "SetAutoFocus", "SetFocus", "HighlightText", "SetFontObject", "SetMaxLetters",
+  "SetPushedTexture", "SetShadowOffset",
 }) do api[method] = function() end end
 
 UIParent = frame("Frame", "UIParent")

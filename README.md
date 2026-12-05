@@ -174,8 +174,10 @@ For later updates, replace just `QuestRelay_Guide` to keep your exported guide
 data in `QuestRelay_Data`. The desktop app's **Install / update addon** button
 preserves that data for you.
 
-The tracker fits the current step and shows its live objective count. Open
-**Details** to see other objectives, rewards, and upcoming steps. The top compass
+The tracker keeps **Previous**, **Next**, and **Mark done** beneath the current
+step. Open **Tools** for Rejoin, Dungeons, Profile, Import, and Settings.
+Use the header to switch between compact and full views. Open **Details**
+to see other objectives, rewards, and upcoming steps. The top compass
 shows distance in yards and the live counts for each objective in the current
 quest. For a reputation farm, the compass and tracker show how much reputation
 is left to earn, along with your current standing and the target for that step.
@@ -186,14 +188,14 @@ pirates have their own shared counter. Kill counters carry over when you reload
 or log back in.
 
 During a farm, shaded patches on the world map and minimap show eligible spawn
-locations. Toggle each overlay under **Setup → Map**. The tracker estimates the
+locations. Toggle each overlay under **Tools → Settings → Map**. The tracker estimates the
 time left, then shows your measured pace after 30 seconds on site. Open
 **Details** for gains by faction and a time comparison with a nearby camp when
 one is known. The move estimate includes walking there.
 
-Use **Rejoin** after a detour to find an outdoor walking path back to the active
+Use **Tools → Rejoin** after a detour to find an outdoor walking path back to the active
 step on your continent. The compass and both maps follow the connector. For a
-dungeon invite, open **Dungeons** or type `/qr dungeon Uldaman` to check held
+dungeon invite, open **Tools → Dungeons** or type `/qr dungeon Uldaman` to check held
 quests, available pickups, prerequisites and completed quests against your
 current character. Search by name or abbreviation (for example, `BRD`).
 The dungeon list shows recommended levels. Pickups in your zone appear first.
@@ -213,17 +215,17 @@ deliveries and farms changed the planned finish. Older guides can contain
 unattributed or estimated payouts.
 
 The compass fits the current step and centers the arrow and distance
-beside the objectives. In **Setup → Compass**, **Maximum width** sets how wide
+beside the objectives. In **Tools → Settings → Compass**, **Maximum width** sets how wide
 the panel can grow, and **Compass size** scales the whole panel. **Center panel
 on screen** keeps it horizontally centered at your chosen height. Turn this off
 to restore your manual horizontal placement. To import a Pawn scale, open
-**Setup → Gear weights** or type `/qr weights`.
+**Tools → Settings → Gear weights** or type `/qr weights`.
 The gold outer ring marks your current world-map pin. When a guide has a terrain
 path, the compass points to the next turn and shows the distance to it. The
 world map shows your remaining walk in gold and upcoming walks in blue.
 The minimap shows the trail near your character. On both maps the gold trail
 shortens as you walk and disappears when you reach the destination. You can toggle the two paths
-independently under **Setup → Map**.
+independently under **Tools → Settings → Map**.
 
 Choose **Write to game** on an existing desktop guide, then type `/reload` in
 WoW to load its walking paths. For a guide shared by clipboard, copy and import
@@ -233,7 +235,7 @@ points directly to the objective.
 
 Quest Relay repairs damaged equipment by default when you visit a repair vendor.
 It uses your character's money and skips the repair if you can't afford the full bill.
-To turn it off, uncheck **Repair equipment at vendors** under **Setup → Automation**.
+To turn it off, uncheck **Repair equipment at vendors** under **Tools → Settings → Automation**.
 
 For fights, the tracker shows the minimum level when your character is below it.
 The compass resumes directions when you reach that level. Shopping stops show
