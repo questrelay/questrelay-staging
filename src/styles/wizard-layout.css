@@ -27,6 +27,8 @@
 }
 .character-editor .form-grid > .field { flex: 1 1 8rem; min-width: 0; }
 .character-editor .form-grid > .field:has(#character-race) { flex-basis: 14rem; }
+.character-levels { display: flex; flex-wrap: wrap; align-items: end; gap: inherit; max-width: 100%; }
+.character-levels .stepper-value { min-width: 2.5ch; font-variant-numeric: tabular-nums; }
 .wizard-live .generation { grid-template-columns: minmax(0, 1fr); }
 .wizard-live .generation-map .map-shell, .wizard-live .map-placeholder { min-height: 230px; }
 .wizard-live .log-list { max-height: 220px; }

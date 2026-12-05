@@ -13,6 +13,29 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
+test("start and target level controls fit their contents on wide and wrapped forms", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0] + "#/new");
+  const controls = page.locator(".character-editor .stepper");
+  await controls.first().waitFor();
+  for (const width of [1920, 1180, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const boxes = await controls.evaluateAll(elements => elements.map(control => {
+      const box = control.getBoundingClientRect();
+      const [minus, plus] = control.querySelectorAll("button");
+      return { y: box.y, width: box.width, leftGap: minus.getBoundingClientRect().left - box.left,
+        rightGap: box.right - plus.getBoundingClientRect().right };
+    }));
+    assert.equal(boxes.length, 2);
+    assert.equal(boxes[0].y, boxes[1].y, `Both levels should stay on one row at ${width}px`);
+    for (const box of boxes) {
+      assert.ok(Math.abs(box.rightGap - box.leftGap) < 1, `Uneven space around level buttons at ${width}px`);
+      assert.ok(box.width <= 130, `Level control grew wider than its contents at ${width}px`);
+    }
+  }
+});
+
 test("the new guide editor and character preview center their icons in the circles", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

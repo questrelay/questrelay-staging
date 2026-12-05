@@ -108,15 +108,17 @@ export function CharacterEditor({
           <CharacterSelect kind="class" value={character.class} options={classes}
             onChange={(id) => { if (id !== character.class) changeIdentity(character.name, character.race, id); }} />
         </Field>
-        <Field label="Start level">
-          <Stepper value={character.level} min={1} max={Math.max(1, targetLevel - 1)} onChange={(level) => onChange({ ...character, level, xp: 0,
-            usableMountSpells: level < character.level ? undefined : character.usableMountSpells, classTravel: undefined })} />
-        </Field>
-        {showTarget && (
-          <Field label="Target level">
-            <Stepper value={targetLevel} min={Math.min(60, character.level + 1)} max={60} onChange={onTargetChange} />
+        <div className="character-levels">
+          <Field label="Start level">
+            <Stepper value={character.level} min={1} max={Math.max(1, targetLevel - 1)} onChange={(level) => onChange({ ...character, level, xp: 0,
+              usableMountSpells: level < character.level ? undefined : character.usableMountSpells, classTravel: undefined })} />
           </Field>
-        )}
+          {showTarget && (
+            <Field label="Target level">
+              <Stepper value={targetLevel} min={Math.min(60, character.level + 1)} max={60} onChange={onTargetChange} />
+            </Field>
+          )}
+        </div>
       </div>
 
       <div className="profile-note">
