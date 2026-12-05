@@ -523,7 +523,7 @@ function QuestRelay:BagItemCount(itemId)
 end
 
 function QuestRelay:FlightKnowledge()
-  local key = self:CharacterKey()
+  local key = self:FlightCharacterKey()
   local observed = key and QuestRelayDB and QuestRelayDB.flightPointsByCharacter and QuestRelayDB.flightPointsByCharacter[key]
   if not observed or not next(observed) then return nil end
   local known, unavailable = {}, {}

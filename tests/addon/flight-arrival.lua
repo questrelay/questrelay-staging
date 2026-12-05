@@ -3,6 +3,7 @@
 dofile("tests/addon/frames.lua")
 dofile("addon/QuestRelay_Guide/Core.lua")
 dofile("addon/QuestRelay_Guide/DungeonData.lua")
+dofile("addon/QuestRelay_Guide/Profile.lua")
 SlashCmdList = {}
 dofile("addon/QuestRelay_Guide/Commands.lua")
 local events, create = {}, CreateFrame
@@ -19,6 +20,7 @@ QuestRelay.Frame = CreateFrame("Frame")
 function QuestRelay:Print() end
 function QuestRelay:RefreshAll() end
 function QuestRelay:UpdateProfile() end
+local checkCurrentObjectives = QuestRelay.CheckCurrentObjectives
 function QuestRelay:CheckCurrentObjectives() end
 time = os.time
 QuestRelayDB.settings.minimapRoute, QuestRelayDB.settings.minimapFarmAreas = false, false
@@ -214,3 +216,68 @@ fare=secret;openMenu(20,17,21);assert(#clicks==beforeQuote)
 fare,wallet=500,secret;openMenu(20,17,21);assert(#clicks==beforeQuote)
 fare,wallet=499,500;openMenu(20,17,21);assert(#clicks==beforeQuote+1)
 print("The live fare stays within the imported character quote before automatic boarding")
+
+-- First contact with a new master can announce discovery without opening a taxi menu.
+-- This is the Stonard discovery card from an exported Horde guide.
+local learnCard = "s109~talk~8~Swamp of Sorrows~46.05~54.68~0~~Learn flight point: Stonard~Speak to the flight master at Stonard~0~~56"
+local flyCard = "s110~fly~8~Swamp of Sorrows~46.05~54.68~0~~Fly to Kargath~From Stonard~0~~21"
+QuestRelay.CheckCurrentObjectives = checkCurrentObjectives
+local function learnGuide(name)
+  assert(QuestRelay:ImportGuideString("QR1~"..name.."~49~60\n"..learnCard.."\n"..flyCard))
+end
+local discoveryGuid = "Player-1-00A00001"
+function UnitGUID(unit) if unit=="player" then return discoveryGuid end end
+function UnitName() return "Discoverer" end
+function GetRealmName() return nil end
+function UnitFactionGroup() return "Horde" end
+function QuestRelay:PlayerPos()
+  local station = self.FlightLandings[position]
+  if station then return station.name, station.x, station.y, station.zone end
+end
+local function notice(text)
+  if events.UI_INFO_MESSAGE then events.UI_INFO_MESSAGE:RunScript("OnEvent", "UI_INFO_MESSAGE", 1, text) end
+end
+ERR_NEWTAXIPATH = "Neuer Flugpunkt entdeckt!"
+native, C_TaxiMap = {}, nil
+learnGuide("First discovery")
+position = 21
+notice(ERR_NEWTAXIPATH)
+assert(not QuestRelay:IsDone("s109"), "learning Kargath cannot complete a Stonard discovery")
+position = 56
+notice("Unrelated information")
+tick()
+assert(not QuestRelay:IsDone("s109"), "standing beside the master is insufficient")
+local beforeDiscovery = #clicks
+notice(ERR_NEWTAXIPATH)
+tick()
+assert(QuestRelay:IsDone("s109") and QuestRelay:CurrentStep().id=="s110",
+  "learning Stonard should advance the active guide without reopening the flight map")
+notice(ERR_NEWTAXIPATH)
+assert(#clicks==beforeDiscovery and not QuestRelay:IsDone("s110"),
+  "a discovery notification cannot book or finish the following flight")
+
+position = 20
+learnGuide("Already learned")
+tick()
+assert(QuestRelay:IsDone("s109"), "a fresh guide should recognize this character's prior discovery")
+QuestRelay:Prev()
+position = 56
+notice(ERR_NEWTAXIPATH)
+tick()
+assert(QuestRelay:IsBrowsing() and QuestRelay:CurrentStep().id=="s109",
+  "learning or revisiting a point while reading an earlier card must preserve navigation")
+position = 20
+discoveryGuid = "Player-2-00B00002"
+learnGuide("Alternate character")
+tick()
+assert(not QuestRelay:IsDone("s109"), "a same-named character's discovery cannot count while realm names are unavailable")
+
+local gromgol, stonard = QuestRelay.FlightLandings[20].name, QuestRelay.FlightLandings[56].name
+native = {{gromgol,"CURRENT"}, {stonard,"REACHABLE"}}
+C_TaxiMap = {GetAllTaxiNodes=function() return {
+  {name=gromgol,state=0,nodeID=20,slotIndex=1}, {name=stonard,state=1,nodeID=56,slotIndex=2},
+} end}
+map()
+tick()
+assert(QuestRelay:IsDone("s109"), "this character's own taxi menu can confirm an already learned destination")
+print("Learning a flight point advances the active guide and is remembered per character")

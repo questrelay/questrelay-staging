@@ -214,13 +214,32 @@ local function atLanding(self, step, landing)
   return not departure or departure > 40 or (distance < departure / 2 and departure - distance > 8)
 end
 
+local function checkLearnedFlight(self, step, current)
+  if not step or step.kind ~= "talk" or (tonumber(step.flightTo) or 0) <= 0 or self:IsBrowsing() then return end
+  local key, id = self:FlightCharacterKey(), tonumber(step.flightTo)
+  local known = key and QuestRelayDB and QuestRelayDB.flightPointsByCharacter and QuestRelayDB.flightPointsByCharacter[key]
+  local station = self.FlightLandings and self.FlightLandings[id]
+  local learned = known and known[id] == true
+  if known and known[id] == nil and station and known[station.name] == true then
+    local side = UnitFactionGroup and UnitFactionGroup("player")
+    learned = station.faction == 3 or (station.faction == 1 and side == "Alliance") or (station.faction == 2 and side == "Horde")
+  end
+  if current and not learned then
+    local name = step.title and step.title:match("^Learn flight point: (.+)$")
+    learned = current.id == id or (not current.id and not current.ambiguousName and name and current.name and current.name:match("^[^,]+") == name)
+  end
+  if learned then self:MarkDone(step.id, true) end
+end
+
 function QuestRelay:CheckTravel()
   local step = self:CurrentStep()
   if self.UpdateTravelShortcut and (self.nearbyFlight or self.shortcutLanding or self.checkedShortcutMenu or (step and step.kind == "travel")) then
     self:UpdateTravelShortcut(step)
   end
   if not step or self:IsBrowsing() then return end
-  if step.kind == "transport" then
+  if step.kind == "talk" then
+    checkLearnedFlight(self, step)
+  elseif step.kind == "transport" then
     -- The step pin is the departure. Older imports without a landing stay manual.
     if atLanding(self, step, step.arrival) then self:MarkDone(step.id, true) end
   elseif step.kind == "travel" then
@@ -267,7 +286,12 @@ function QuestRelay:TaxiNodes()
       local row = { name = name, state = state, slot = slot, native = true }
       nodes[#nodes + 1] = row
       -- Duplicate localized names cannot be mapped back to a single slot.
-      if byName[name] == nil then byName[name] = row else byName[name] = false end
+      if byName[name] == nil then
+        byName[name] = row
+      else
+        if byName[name] then byName[name].ambiguousName = true end
+        row.ambiguousName, byName[name] = true, false
+      end
     end
   end
   local map = taxiCall(GetTaxiMapID) or taxiCall(C_Map and C_Map.GetBestMapForUnit, "player")
@@ -302,15 +326,15 @@ function QuestRelay:TaxiNodes()
 end
 
 function QuestRelay:ObserveFlightMap(nodes)
-  local key = self:CharacterKey()
-  if not key or not QuestRelayDB then return end
+  local current, changed
+  for _, node in ipairs(nodes) do if node.state == "CURRENT" then current = node break end end
+  local key = self:FlightCharacterKey()
+  if not key or not QuestRelayDB then return current end
   QuestRelayDB.flightPointsByCharacter = QuestRelayDB.flightPointsByCharacter or {}
   local observed = QuestRelayDB.flightPointsByCharacter[key] or {}
   QuestRelayDB.flightConnectionsByCharacter = QuestRelayDB.flightConnectionsByCharacter or {}
   local connections = QuestRelayDB.flightConnectionsByCharacter[key] or {}
-  local current, changed
-  for _, node in ipairs(nodes) do if node.state == "CURRENT" then current = node break end end
-  local origin = current and (current.id or current.name)
+  local origin = current and (current.id or (not current.ambiguousName and current.name))
   if self.ObserveTaxiFares then changed = self:ObserveTaxiFares(nodes, current) end
   local blocked = origin and (connections[origin] or {})
   -- An ordinary menu may override a scripted-only route on this server.
@@ -331,7 +355,7 @@ function QuestRelay:ObserveFlightMap(nodes)
     QuestRelayDB.scriptedFlightsByCharacter[key] = next(routes) and routes or nil
   end
   for _, node in ipairs(nodes) do
-    local id = node.id or node.name
+    local id = node.id or (not node.ambiguousName and node.name)
     local known = node.state == "CURRENT" or node.state == "REACHABLE"
     local unavailable = node.state == "UNREACHABLE" or node.state == "DISTANT" or node.state == "NONE"
     if blocked and id and id ~= origin then
@@ -355,6 +379,33 @@ function QuestRelay:ObserveFlightMap(nodes)
     self:UpdateProfile()
   end
   return current
+end
+
+-- The discovery notice carries no station ID, and the first interaction may
+-- end without a taxi menu. Match it to one nearby master for this faction.
+function QuestRelay:OnFlightPointDiscovered()
+  local key = self:FlightCharacterKey()
+  if not key or not QuestRelayDB or (UnitOnTaxi and UnitOnTaxi("player")) or
+      (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) or (IsInInstance and IsInInstance()) then return end
+  local side = UnitFactionGroup and UnitFactionGroup("player")
+  local mask = side == "Horde" and 2 or side == "Alliance" and 1
+  if not mask then return end
+  local id
+  for candidate, station in pairs(self.FlightLandings or {}) do
+    if (station.faction == mask or station.faction == 3) and self:IsNear(station, 40) then
+      if id then return end
+      id = candidate
+    end
+  end
+  if not id then return end
+  QuestRelayDB.flightPointsByCharacter = QuestRelayDB.flightPointsByCharacter or {}
+  local known = QuestRelayDB.flightPointsByCharacter[key] or {}
+  if known[id] ~= true then
+    known[id] = true
+    QuestRelayDB.flightPointsByCharacter[key] = known
+    self:UpdateProfile()
+  end
+  checkLearnedFlight(self, self:CurrentStep())
 end
 
 -- Pick the guide's destination only when the current taxi map offers it.
@@ -393,12 +444,7 @@ function QuestRelay:OnFlightMapOpened()
   local current = self:ObserveFlightMap(nodes)
   local step = self:CurrentStep()
   if self.CheckShortcutMenu then self:CheckShortcutMenu(step, nodes, current) end
-  if current and step and step.kind == "talk" and tonumber(step.flightTo or 0) > 0 and not self:IsBrowsing() then
-    local name = step.title and step.title:match("^Learn flight point: (.+)$")
-    if current.id == step.flightTo or (not current.id and name and current.name and current.name:match("^[^,]+") == name) then
-      self:MarkDone(step.id, true)
-    end
-  end
+  checkLearnedFlight(self, step, current)
   self:AutoFly(nodes, current)
 end
 
@@ -1226,6 +1272,7 @@ frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("PLAYER_XP_UPDATE")
 frame:RegisterEvent("TAXIMAP_OPENED")
+frame:RegisterEvent("UI_INFO_MESSAGE")
 frame:RegisterEvent("HEARTHSTONE_BOUND")
 frame:RegisterEvent("GOSSIP_SHOW")
 frame:RegisterEvent("GOSSIP_CLOSED")
@@ -1304,6 +1351,10 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
   elseif event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" then
     QuestRelay.bagCountTime = nil
+    if event == "BAG_UPDATE_DELAYED" and QuestRelay.NpcMarkerCache and QuestRelay.NpcMarkerCache.watchesBags then
+      QuestRelay:InvalidateNpcMarkers()
+      QuestRelay:RefreshNpcMarkers()
+    end
     local step = QuestRelay.Frame and QuestRelay:CurrentStep()
     if step and ((step.shoppingItem and (event == "BAG_UPDATE" or QuestRelay:BundleItems(step))) or testedSample(step)) then
       QuestRelay:CheckCurrentObjectives(event == "BAG_UPDATE_DELAYED")
@@ -1322,6 +1373,10 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
   elseif event == "TAXIMAP_OPENED" then
     if QuestRelay.Frame then QuestRelay:OnFlightMapOpened() end
+  elseif event == "UI_INFO_MESSAGE" then
+    if QuestRelay.Frame and ERR_NEWTAXIPATH and (publicValue(arg2) or publicValue(arg1)) == ERR_NEWTAXIPATH then
+      QuestRelay:OnFlightPointDiscovered()
+    end
   elseif event == "HEARTHSTONE_BOUND" then
     if QuestRelay.Frame then QuestRelay:CheckHearthstoneBound() end
   elseif dialogueActions[event] then

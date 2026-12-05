@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.72"
+QuestRelay.VERSION = "0.0.75"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -165,6 +165,15 @@ function QuestRelay:CharacterKey()
   if not name or name == "" then return nil end
   local realm = GetRealmName and GetRealmName() or ""
   return name .. "-" .. realm
+end
+
+-- Forever can report an empty realm. Two characters on different realms can
+-- then share a name, so their observed taxi networks need the player GUID.
+function QuestRelay:FlightCharacterKey()
+  local key = self:CharacterKey()
+  if not key or key:sub(-1) ~= "-" then return key end
+  local guid = UnitGUID and UnitGUID("player")
+  if not (issecretvalue and issecretvalue(guid)) and type(guid) == "string" and guid:match("^Player%-%d+%-%x+$") then return guid end
 end
 
 function QuestRelay:CharacterImports(create)
@@ -1730,6 +1739,12 @@ local function identifiedObjectives(self, quest, objectives)
   return result
 end
 
+function QuestRelay:ObjectiveMarkerTarget(ref)
+  local entries = ref and self.ObjectiveMarkerTargets and self.ObjectiveMarkerTargets[ref.quest]
+  local target = entries and entries[ref.index]
+  if target and (not ref.name or ref.name == "" or ref.name == target.name) then return target end
+end
+
 local function selectedObjectives(refs, questID, objectives)
   local selected = {}
   local useTitle = refs == nil
@@ -1737,29 +1752,33 @@ local function selectedObjectives(refs, questID, objectives)
   for _, ref in ipairs(refs or {}) do
     if ref.quest == questID then
       local identity = identities and identities[ref.index]
+      local source = QuestRelay:ObjectiveMarkerTarget(ref)
       if identity and (not ref.name or ref.name == "" or words(ref.name) == words(identity.name) or words(ref.name) == words(identity.text)) then
         local found
         for _, objective in ipairs(objectives) do
-          if objective.identity == identity or (not identity.item and identity.text and targetName(objective) == words(identity.text)) then
+          local compatible = not source or not source.kill or not objective.kind or objective.kind == "monster"
+          if objective.identity == identity or (compatible and not identity.item and identity.text and targetName(objective) == words(identity.text)) then
             if found then found = nil break end
             found = objective
           end
         end
-        if found then selected[found] = true end
+        if found then selected[found] = ref end
       elseif ref.name and ref.name ~= "" then
-        -- Catalog order can differ from the live leaderboard. Only a unique
-        -- target name identifies the right line in that case.
+        -- The client can reorder rows or describe a kill by its quest-specific credit text.
+        -- Require a unique live match before assigning progress to this reference.
         local target, found = words(ref.name), nil
+        local killText = source and source.kill and source.text and words(source.text)
         for _, objective in ipairs(objectives) do
-          if targetName(objective) == target then
+          if targetName(objective) == target or (killText and (not objective.kind or objective.kind == "monster")
+              and words(objective.label) == killText) then
             if found then found = nil break end
             found = objective
           end
         end
-        if found then selected[found] = true end
+        if found then selected[found] = ref end
       else
         useTitle = true
-        if #objectives == 1 and objectives[1].index == ref.index then selected[objectives[1]] = true end
+        if #objectives == 1 and objectives[1].index == ref.index then selected[objectives[1]] = ref end
       end
     end
   end
@@ -1819,6 +1838,7 @@ function QuestRelay:StepObjectives(step)
         rows[#rows + 1] = row
         if selected and selected[objective] then
           row.focused = true
+          row.ref = selected[objective]
         elseif useTitle then
           row.first, row.last = targetInTitle(title, objective)
           row.focused = row.first ~= nil

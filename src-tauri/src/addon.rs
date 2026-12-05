@@ -22,6 +22,7 @@ const ADDON_FILES: &[(&str, &str)] = &[
     ("LootWaypoints.lua", include_str!("../../addon/QuestRelay_Guide/LootWaypoints.lua")),
     ("Handins.lua", include_str!("../../addon/QuestRelay_Guide/Handins.lua")),
     ("Core.lua", include_str!("../../addon/QuestRelay_Guide/Core.lua")),
+    ("ObjectiveMarkerTargets.lua", include_str!("../../addon/QuestRelay_Guide/ObjectiveMarkerTargets.lua")),
     ("Walking.lua", include_str!("../../addon/QuestRelay_Guide/Walking.lua")),
     ("RejoinTerrain.lua", include_str!("../../addon/QuestRelay_Guide/RejoinTerrain.lua")),
     ("Rejoin.lua", include_str!("../../addon/QuestRelay_Guide/Rejoin.lua")),

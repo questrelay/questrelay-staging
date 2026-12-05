@@ -108,7 +108,7 @@ local function nearbyFlight(self, step, checkingMenu)
       or value(UnitIsDeadOrGhost, "player") or value(UnitAffectingCombat, "player") or value(UnitOnTaxi, "player") then return end
   -- A guide with a verified mount or travel spell already credits the faster ground leg.
   if step.detail:find("Ride the outdoor stretch", 1, true) or step.detail:find(" on the outdoor approach.", 1, true) then return end
-  local key = self:CharacterKey()
+  local key = self:FlightCharacterKey()
   local known = key and QuestRelayDB.flightPointsByCharacter and QuestRelayDB.flightPointsByCharacter[key]
   local money = value(GetMoney)
   local faction = value(UnitFactionGroup, "player")

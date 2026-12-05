@@ -3,6 +3,7 @@ dofile("tests/addon/frames.lua")
 QuestRelayDB = { settings = { scale = 1 } }
 QuestRelay = {}
 dofile("addon/QuestRelay_Guide/Core.lua")
+dofile("addon/QuestRelay_Guide/ObjectiveMarkerTargets.lua")
 dofile("addon/QuestRelay_Guide/Walking.lua")
 dofile("addon/QuestRelay_Guide/WalkingMaps.lua")
 dofile("addon/QuestRelay_Guide/Profile.lua")
@@ -123,8 +124,165 @@ do
   QuestRelay:InvalidateNpcMarkers()
   assert(not QuestRelay:NpcMarkerKind("target"), "stop highlighting the mob once the remaining loot has actual credit")
   quests[2], live[587], C_QuestLog.IsQuestFlaggedCompleted = nil, nil, oldCompleted
-  UnitGUID, UnitName, strsplit = savedGuid, savedName, savedSplit
+
+  -- Installed guides have quest/index/name refs, and no single NPC for this stop.
+  step = {id="s120", kind="kill", quest=1690, questName="Wastewander Justice", npc=0, npcName="",
+    title="Kill Wastewander Bandit and Thief ×10 · collect Wastewander Water Pouch ×5",
+    detail="For Slake That Thirst and Wastewander Justice · collect Wastewander Water Pouch ×5 while here",
+    objectives={{quest=1690,index=1,name="Wastewander Bandit"}, {quest=1690,index=2,name="Wastewander Thief"},
+                {quest=379,index=1,name="Wastewander Water Pouch"}}}
+  quests[2], quests[3] = {questID=1690, title="Wastewander Justice"}, {questID=379, title="Slake That Thirst"}
+  live[1690] = {{text="Wastewander Bandit slain", type="monster", numFulfilled=3, numRequired=10},
+                {text="Wastewander Thief slain", type="monster", numFulfilled=4, numRequired=10}}
+  live[379] = {{text="Wastewander Water Pouch", type="item", numFulfilled=4, numRequired=5}}
+  local savedPlates, savedTarget = C_NamePlate, TargetFrame
+  local bandit, thief, basilisk = {5618, "Wastewander Bandit"}, {5616, "Wastewander Thief"}, {5419, "Glasshide Basilisk"}
+  local units = {nameplate1=bandit, nameplate2=thief, nameplate3=basilisk, target=thief}
+  local plates = {nameplate1=CreateFrame("Frame"), nameplate2=CreateFrame("Frame"), nameplate3=CreateFrame("Frame")}
+  C_NamePlate = { GetNamePlateForUnit = function(unit) return plates[unit] end }
+  TargetFrame = CreateFrame("Frame")
+  function UnitName(unit) return units[unit][2] end
+  function UnitGUID(unit) return "Creature-0-1-2-3-" .. units[unit][1] .. "-ABC" end
+  local function marked(frame) return frame.questRelayMarker and frame.questRelayMarker.diamond:IsVisible() end
+  local function updateQuestCredit()
+    QuestRelay:InvalidateNpcMarkers()
+    QuestRelay:RefreshNpcMarkers()
+  end
+  QuestRelay:UpdateNpcMarker("nameplate1")
+  assert(marked(plates.nameplate1), "show the blue diamond when an unfinished Bandit's nameplate appears")
+  QuestRelay:RefreshNpcMarkers()
+  assert(marked(plates.nameplate2) and marked(TargetFrame), "also mark the Thief nameplate and target frame")
+  assert(not marked(plates.nameplate3), "nearby unrelated creatures get no quest diamond")
+  units.target = {999, "Wastewander Water Pouch"}
+  QuestRelay:RefreshNpcMarkers()
+  assert(not marked(TargetFrame), "a named item objective is never itself a creature to mark")
+  units.target = {999, "Wastewander Bandit"}
+  QuestRelay:RefreshNpcMarkers()
+  assert(not marked(TargetFrame), "a different creature entry with the same name cannot earn this credit")
+  units.target = bandit
+  live[1690][1].numFulfilled, live[1690][2].numFulfilled = 10, 10
+  updateQuestCredit()
+  assert(marked(plates.nameplate1) and marked(plates.nameplate2) and marked(TargetFrame),
+    "both creatures also drop the pouch and stay marked after their kill objectives finish")
+  quests[2], quests[3] = quests[3], nil
+  C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 1690 end
+  updateQuestCredit()
+  assert(marked(plates.nameplate1) and marked(plates.nameplate2),
+    "handing in Wastewander Justice first still leaves both pouch sources marked")
+  live[379][1].numFulfilled = 5
+  updateQuestCredit()
+  assert(not marked(plates.nameplate1) and not marked(plates.nameplate2) and not marked(TargetFrame),
+    "credit for the final pouch clears both diamonds")
+  -- A player who finished the pouches first still needs the remaining Thieves.
+  quests[3] = {questID=1690, title="Wastewander Justice"}
+  C_QuestLog.IsQuestFlaggedCompleted = oldCompleted
+  live[1690][2].numFulfilled = 4
+  live[1690][1], live[1690][2] = live[1690][2], live[1690][1]
+  updateQuestCredit()
+  assert(not marked(plates.nameplate1) and not marked(TargetFrame) and marked(plates.nameplate2),
+    "only unfinished Thieves stay marked even when live and saved objective order differ")
   step = fly
+  QuestRelay:RefreshNpcMarkers()
+  assert(not marked(plates.nameplate2), "switching to the next step clears the old Thief marker")
+  quests[2], quests[3], live[1690], live[379] = nil, nil, nil, nil
+
+  local function expectMarker(id, name, kind)
+    units.target = {id, name}
+    local actual = QuestRelay:NpcMarkerKind("target")
+    assert(actual == kind, ("%s (%d) on %s: expected %s, got %s"):format(name, id, step.title, tostring(kind), tostring(actual)))
+  end
+  -- At this stop the head drops from a third creature with no kill counter.
+  step = {id="s17", kind="kill", quest=679, questName="Call to Arms", npc=0,
+    title="Kill Boulderfist Shaman ×15 and Lord ×10 · Collect Or'Kalar's Head ×1",
+    detail="For Call to Arms and The Real Threat · Loot from Or'Kalar",
+    objectives={{quest=679,index=1,name="Boulderfist Shaman"}, {quest=679,index=2,name="Boulderfist Lord"},
+                {quest=680,index=1,name="Or'Kalar's Head"}}}
+  quests[2], quests[3] = {questID=679,title="Call to Arms"}, {questID=680,title="The Real Threat"}
+  live[679] = {{text="Boulderfist Shaman slain",type="monster",numFulfilled=15,numRequired=15},
+               {text="Boulderfist Lord slain",type="monster",numFulfilled=8,numRequired=10}}
+  live[680] = {{text="Or'Kalar's Head",type="item",numFulfilled=0,numRequired=1}}
+  expectMarker(2570, "Boulderfist Shaman", nil)
+  expectMarker(2571, "Boulderfist Lord", "kill")
+  expectMarker(2773, "Or'Kalar", "collect")
+  live[680][1].numFulfilled = 1
+  QuestRelay:InvalidateNpcMarkers()
+  expectMarker(2773, "Or'Kalar", nil)
+  expectMarker(2571, "Boulderfist Lord", "kill")
+  quests[3], live[679], live[680] = nil, nil, nil
+
+  step = {id="s317",kind="collect",quest=8365,questName="Pirate Hats Ahoy!",npc=0,
+    title="Collect Southsea Pirate Hat ×20",detail="Loot from Southsea Freebooter or Southsea Pirate · Quest: Pirate Hats Ahoy!",
+    objectives={{quest=8365,index=1,name="Southsea Pirate Hat"}}}
+  quests[2] = {questID=8365,title=step.questName}
+  live[8365] = {{text="Southsea Pirate Hat",type="item",numFulfilled=12,numRequired=20}}
+  expectMarker(7856, "Southsea Freebooter", "collect")
+  expectMarker(7855, "Southsea Pirate", "collect")
+  expectMarker(999, "Southsea Pirate", nil)
+  expectMarker(7858, "Southsea Swashbuckler", nil)
+  live[8365][1].numFulfilled = 20
+  QuestRelay:InvalidateNpcMarkers()
+  expectMarker(7855, "Southsea Pirate", nil)
+  live[8365][1].numFulfilled = 0
+  for _, detail in ipairs({"Gather from Southsea Pirate", "Skin Southsea Pirate", "Possible loot from Southsea Pirate"}) do
+    step.detail = detail
+    QuestRelay:InvalidateNpcMarkers()
+    expectMarker(7855, "Southsea Pirate", nil)
+  end
+  quests[2], live[8365] = nil, nil
+
+  -- An observed quest drop can be missing from the ordinary item drop table.
+  step = {id="magic-dust",kind="collect",quest=8251,questName="Magic Dust",npc=0,
+    title="Collect Glittering Dust ×10",detail="Loot from Blood Elf Defender · Quest: Magic Dust",
+    objectives={{quest=8251,index=1,name="Glittering Dust"}}}
+  quests[2] = {questID=8251,title=step.questName}
+  live[8251] = {{text="Glittering Dust",type="item",numFulfilled=3,numRequired=10}}
+  expectMarker(8581, "Blood Elf Defender", "collect")
+  quests[2], live[8251] = nil, nil
+
+  -- Repeatable batches are gathered before taking a fresh quest. They have
+  -- no quest refs and use the bag target for the run, even after a past turn-in.
+  local savedBagCount, bags = QuestRelay.BagItemCount, {[14047]=219, [9530]=0}
+  function QuestRelay:BagItemCount(id) return bags[id] end
+  C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 7837 end
+  step = {id="s1087",kind="collect",quest=7837,questName="Additional Runecloth",npc=0,
+    title="Collect Runecloth ×220",detail="Loot from Haunting Vision or Hungering Wraith or Wailing Death · Additional Runecloth",
+    shoppingItem={id=14047,quantity=220,bagTarget=220}}
+  expectMarker(4472, "Haunting Vision", "collect")
+  expectMarker(1802, "Hungering Wraith", "collect")
+  expectMarker(1804, "Wailing Death", "collect")
+  expectMarker(7939, "Feathermoon Sentinel", nil)
+  bags[14047] = 220
+  QuestRelay:InvalidateNpcMarkers()
+  expectMarker(1804, "Wailing Death", nil)
+  C_QuestLog.IsQuestFlaggedCompleted = oldCompleted
+
+  -- The current drop is the horn used to summon Edana. The final quest item
+  -- named in the guide's objective ref comes from a different creature.
+  step = {id="s532",kind="collect",quest=3062,questName="Dark Heart",npc=0,title="Collect Horn of Hatetalon",
+    detail="Loot from Northspring Harpy or Northspring Roguefeather or Northspring Slayer or Northspring Windcaller · Quest: Dark Heart",
+    objectives={{quest=3062,index=1,name="Edana's Dark Heart"}},shoppingItem={id=9530,bagTarget=1}}
+  quests[2] = {questID=3062, title=step.questName}
+  live[3062] = {{text="Edana's Dark Heart",type="item",numFulfilled=0,numRequired=1}}
+  expectMarker(5362, "Northspring Harpy", "collect")
+  expectMarker(8075, "Edana Hatetalon", nil)
+  bags[9530] = 1
+  QuestRelay:InvalidateNpcMarkers()
+  expectMarker(5362, "Northspring Harpy", nil)
+  quests[2], live[3062], QuestRelay.BagItemCount = nil, nil, savedBagCount
+
+  step = {id="s6",kind="kill",quest=677,questName="Call to Arms",npc=2554,npcName="Witherbark Axe Thrower",
+    title="Kill Witherbark Axe Thrower ×10",detail="Quest: Call to Arms",
+    objectives={{quest=677,index=1,name="Witherbark Axe Thrower"}}}
+  quests[2] = {questID=677,title=step.questName}
+  live[677] = {{text="Witherbark Axe Thrower slain",type="monster",numFulfilled=9,numRequired=10}}
+  expectMarker(2554, "Witherbark Axe Thrower", "kill")
+  live[677][1].numFulfilled = 10
+  QuestRelay:InvalidateNpcMarkers()
+  expectMarker(2554, "Witherbark Axe Thrower", nil)
+  quests[2], live[677] = nil, nil
+  step = fly
+  C_NamePlate, TargetFrame = savedPlates, savedTarget
+  UnitGUID, UnitName, strsplit = savedGuid, savedName, savedSplit
   QuestRelay:InvalidateNpcMarkers()
 end
 

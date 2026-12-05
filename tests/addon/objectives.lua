@@ -1,5 +1,6 @@
 -- Run from the repository root with Lua 5.1 or LuaJIT.
 dofile("addon/QuestRelay_Guide/Core.lua")
+dofile("addon/QuestRelay_Guide/ObjectiveMarkerTargets.lua")
 SlashCmdList = {}
 dofile("addon/QuestRelay_Guide/Commands.lua")
 
@@ -40,7 +41,31 @@ do
 end
 local focused, other, entries = QuestRelay:CompassObjectives(caught)
 do
+  local ref = {quest=95122, index=1, name="Eastsea Raider"}
+  local card = {quest=ref.quest, questName="Unchecked Expansion", kind="kill", objectives={ref}}
+  log[4] = {questID=ref.quest, title=card.questName}
+  local function row(label) return {text=label, type="monster", numFulfilled=3, numRequired=8} end
+  objectives[ref.quest] = {row("Eastsea Bombardier x 8"), row("Eastsea Raider x 8")}
+  local rows = QuestRelay:StepObjectives(card)
+  assert(#rows == 1 and rows[1].ref == ref and rows[1].objective.index == 2,
+    "a unique recorded kill-credit label identifies the mob when the client reorders objectives")
+  objectives[ref.quest][1] = row("Eastsea Raider x 8")
+  assert(#QuestRelay:StepObjectives(card) == 0, "two live rows with the same label cannot identify a mob")
+  objectives[ref.quest] = {{text="Eastsea Raider x 8", type="item"}}
+  assert(#QuestRelay:StepObjectives(card) == 0, "an item label cannot stand in for kill credit")
+  log[4], objectives[ref.quest] = nil, nil
+end
+do
   dofile("addon/QuestRelay_Guide/DungeonData.lua")
+  local ref = {quest=2078, index=1, name="The Threshwackonator 4100"}
+  local card = {quest=ref.quest, questName="Gyromast's Revenge", kind="kill", objectives={ref}}
+  log[4] = {questID=ref.quest, title=card.questName}
+  objectives[ref.quest] = {{text="Gelkak's First Mate", type="use"}, {text="Gelkak's First Mate", type="monster"}}
+  local rows = QuestRelay:StepObjectives(card)
+  assert(#rows == 1 and rows[1].objective.index == 2, "the robot's kill credit is distinct from activating it")
+  log[4], objectives[ref.quest] = nil, nil
+end
+do
   local name = "Marshal Windsor's Lost Information"
   local windsor = { quest = 4282, questName = "A Shred of Hope", kind = "collect", title = "Collect " .. name,
     objectives = {{ quest = 4282, index = 1, name = name }} }

@@ -1359,7 +1359,7 @@ end
 
 -- Guide NPC markers ---------------------------------------------------------
 -- WoW has no general "draw over this world NPC" API. The practical place is
--- the nameplate (and the target frame). Only the current step's NPC is marked,
+-- the nameplate (and the target frame). Only the current step's NPCs are marked,
 -- so a marker cannot linger after the quest behind it is finished.
 
 local MARKER_COLOR = { 0.42, 0.86, 1 }
@@ -1434,6 +1434,120 @@ function QuestRelay:InvalidateNpcMarkers()
   self.NpcMarkerCache = nil
 end
 
+local function addNpcMarker(byName, byId, kind, name, id)
+  local entry = {kind = kind, name = name, id = id}
+  if name and name ~= "" then
+    local key = name:lower()
+    if not byName[key] or kind == "kill" then byName[key] = entry end
+  end
+  if id and (not byId[id] or kind == "kill") then byId[id] = entry end
+end
+
+local function liveKillName(step, objective)
+  -- The client also uses "monster" for credit granted by talking or using
+  -- an item. Only use a name fallback when the log or instruction says kill.
+  if objective.kind ~= "monster" then return end
+  local label = objective.label
+  local name = label:match("^(.+) slain$") or label:match("^(.+) killed$")
+  local kill, rest = (step.title or ""):match("^Kill (.-) · (.+)$")
+  kill = kill or (step.title or ""):match("^Kill (.+)$")
+  if kill and kill:gsub("%s*×%d+$", "") == label then return label end
+  if name and rest and rest:find(name, 1, true) and not kill:find(name, 1, true) then return end
+  return name
+end
+
+local function lootNames(detail)
+  local names = {}
+  for clause in ((detail or "") .. " · "):gmatch("(.-) · ") do
+    local sources = clause:match("^Loot from (.+)$")
+    if sources then
+      for name in (sources .. " or "):gmatch("(.-) or ") do names[name] = true end
+    end
+  end
+  return names
+end
+
+local function addLootMarkers(byName, byId, ids, permitted)
+  local names = QuestRelay.ObjectiveMarkerNames or {}
+  for _, id in ipairs(ids or {}) do
+    local name = names[id]
+    if name and permitted[name] then addNpcMarker(byName, byId, "collect", name, id) end
+  end
+end
+
+local function indexCombatObjectives(self, step, byName, byId)
+  local sources = lootNames(step.detail)
+  local bag = step.shoppingItem
+  if step.kind == "collect" and bag and next(sources) then
+    -- Gathering can precede accepting the quest, or supply a summoning item
+    -- different from the quest's final objective. Track that item's bag goal.
+    local have, need = self:ShoppingProgress(step)
+    if need and need > 0 and (not have or have < need) then
+      local items = self.ObjectiveMarkerItemDrops
+      addLootMarkers(byName, byId, items and items[bag.id], sources)
+      for _, ref in ipairs(step.objectives or {}) do
+        local targets = self:ObjectiveMarkerTarget(ref)
+        if targets and targets.item == bag.id then addLootMarkers(byName, byId, targets, sources) end
+      end
+    end
+    return true
+  end
+
+  local id = tonumber(step.npc)
+  id = id and id > 0 and id or nil
+  local direct
+  if step.kind == "collect" then
+    if not next(sources) then return end
+    -- Legacy guides may only provide the explicit single source, with no
+    -- objective metadata from which to identify an alternative.
+    direct = id and step.npcName and (" · " .. step.detail .. " · "):find(" · Loot from " .. step.npcName .. " · ", 1, true)
+  elseif #(step.objectives or {}) <= 1 and (id or not (step.detail or ""):match("^For ")) then
+    direct = true
+  end
+
+  local planned, watchesBags = {}, next(sources) ~= nil
+  for _, ref in ipairs(step.objectives or {}) do
+    local targets = self:ObjectiveMarkerTarget(ref)
+    if targets and targets.kill then
+      planned[targets.kill] = targets.name
+    elseif targets and #targets > 0 then
+      watchesBags = true
+    end
+  end
+  local rows = self:StepObjectives(step)
+  if #rows == 0 and direct and not self:QuestTurnedIn(step.quest) then
+    addNpcMarker(byName, byId, step.kind, stepNpcName(step), id)
+  end
+  for _, row in ipairs(rows) do
+    local objective, ref = row.objective, row.ref
+    local filled = objective.need and objective.need > 0 and objective.have and objective.have >= objective.need
+    if not objective.done and not filled and not self:QuestTurnedIn(row.quest.id) then
+      local targets = self:ObjectiveMarkerTarget(ref)
+      if not ref and objective.label and objective.label ~= "" then
+        -- Older guides can omit refs. Check the live slot and its name together.
+        local name = liveKillName(step, objective) or objective.label
+        targets = self:ObjectiveMarkerTarget({quest=row.quest.id, index=objective.index, name=name})
+      end
+      if direct and (id or not targets or not targets.kill) then
+        addNpcMarker(byName, byId, step.kind, stepNpcName(step), id)
+      elseif targets and targets.kill then
+        addNpcMarker(byName, byId, "kill", targets.name, targets.kill)
+      elseif targets then
+        for _, npc in ipairs(targets) do
+          if planned[npc] then addNpcMarker(byName, byId, "collect", planned[npc], npc) end
+        end
+        addLootMarkers(byName, byId, targets, sources)
+        local items = self.ObjectiveMarkerItemDrops
+        addLootMarkers(byName, byId, items and items[targets.item], sources)
+      elseif step.kind == "kill" then
+        local name = liveKillName(step, objective)
+        if name then addNpcMarker(byName, byId, "kill", name, nil) end
+      end
+    end
+  end
+  return watchesBags
+end
+
 function QuestRelay:NpcMarkerIndex()
   local guide = self:GetGuide()
   if not guide then return nil end
@@ -1443,14 +1557,15 @@ function QuestRelay:NpcMarkerIndex()
     return self.NpcMarkerCache
   end
   local byName, byId = {}, {}
-  if step then
+  local watchesBags
+  if step and (step.kind == "kill" or step.kind == "collect") then
+    watchesBags = indexCombatObjectives(self, step, byName, byId)
+  elseif step then
     local kind = step.kind
     if kind == "accept" and step.title and step.title:match("^Loot:") then
       kind = "kill"
     end
-    local lootSource = kind == "collect" and (tonumber(step.npc) or 0) > 0 and step.npcName and step.npcName ~= ""
-      and type(step.detail) == "string" and (" · "..step.detail.." · "):find(" · Loot from "..step.npcName.." · ", 1, true)
-    local wanted = lootSource or kind == "accept" or kind == "turnin" or kind == "talk" or kind == "kill"
+    local wanted = kind == "accept" or kind == "turnin" or kind == "talk" or kind == "kill"
     local questId = tonumber(step.quest)
     if wanted and questId and questId > 0 then
       -- A finished quest must stop pointing at its NPC. Accept steps also stop
@@ -1458,16 +1573,6 @@ function QuestRelay:NpcMarkerIndex()
       -- while the quest is actually there to hand in.
       if self:QuestTurnedIn(questId) then
         wanted = false
-        if lootSource then
-          -- The same creature can supply two quests at this stop. One
-          -- turn-in leaves its marker useful while the other still needs loot.
-          for _, row in ipairs(self:StepObjectives(step)) do
-            if row.quest.id ~= questId and not row.objective.done then
-              wanted = true
-              break
-            end
-          end
-        end
       elseif kind == "accept" and questInLog(questId) then
         wanted = false
       elseif kind == "turnin" and not questInLog(questId) then
@@ -1477,16 +1582,12 @@ function QuestRelay:NpcMarkerIndex()
     if wanted then
       local name = stepNpcName(step)
       local id = tonumber(step.npc)
-      if (name and name ~= "") or (id and id > 0) then
-        local entry = { kind = kind, name = name, id = id and id > 0 and id or nil }
-        if name then byName[name:lower()] = entry end
-        if id and id > 0 then byId[id] = entry end
-      end
+      addNpcMarker(byName, byId, kind, name, id and id > 0 and id or nil)
     end
   end
   self.NpcMarkerGuide = guide
   self.NpcMarkerStepId = stepId
-  self.NpcMarkerCache = { byName = byName, byId = byId }
+  self.NpcMarkerCache = { byName = byName, byId = byId, watchesBags = watchesBags }
   return self.NpcMarkerCache
 end
 

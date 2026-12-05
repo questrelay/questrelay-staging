@@ -3,6 +3,7 @@
 import argparse
 import filecmp
 import json
+import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDONS = ROOT / "addon"
 ARCHIVE = ROOT / "public/addon/QuestRelay_Addon.zip"
 WAYPOINTS = ADDONS / "QuestRelay_Guide/LootWaypoints.lua"
+MARKER_TARGETS = ADDONS / "QuestRelay_Guide/ObjectiveMarkerTargets.lua"
 
 
 def lua_value(value):
@@ -39,11 +41,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Verify the shipped archive without modifying it.")
     check = parser.parse_args().check
-    generated = waypoint_source()
-    if not WAYPOINTS.exists() or contents(WAYPOINTS) != generated:
-        if check:
-            raise SystemExit("LootWaypoints.lua is stale. Run npm run addon:zip.")
-        WAYPOINTS.write_bytes(generated)
+    marker_source = subprocess.check_output(["node", str(ROOT / "scripts/objective-marker-targets.mjs")], cwd=ROOT)
+    for path, generated in ((WAYPOINTS, waypoint_source()), (MARKER_TARGETS, marker_source)):
+        if not path.exists() or contents(path) != generated:
+            if check:
+                raise SystemExit(f"{path.name} is stale. Run npm run addon:zip.")
+            path.write_bytes(generated)
 
     files = {p.relative_to(ADDONS).as_posix(): p for name in ("QuestRelay_Data", "QuestRelay_Guide")
              for p in sorted((ADDONS / name).rglob("*")) if p.is_file()}
