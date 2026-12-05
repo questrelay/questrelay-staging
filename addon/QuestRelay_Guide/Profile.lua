@@ -355,52 +355,21 @@ end
 -- globals. Collapsed headers hide their factions, so they are opened for the read and
 -- closed again unless the player has the pane open.
 function QuestRelay:Reputations()
-  local out = {}
+  local out, seen = {}, {}
   local countFn, rowFn, expandFn, collapseFn
   if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
-    countFn = function() return C_Reputation.GetNumFactions() end
-    rowFn = function(index)
-      local ok, data = pcall(C_Reputation.GetFactionDataByIndex, index)
-      if not ok or type(data) ~= "table" then return nil end
-      return {
-        id = data.factionID,
-        name = data.name,
-        standing = data.reaction,
-        value = data.currentStanding,
-        min = data.currentReactionThreshold,
-        max = data.nextReactionThreshold,
-        atWar = data.atWar,
-        header = data.isHeader,
-        hasRep = data.isHeaderWithRep,
-        collapsed = data.isCollapsed,
-      }
-    end
+    countFn = C_Reputation.GetNumFactions
+    rowFn = function(index) return self:ReadFactionRow(C_Reputation.GetFactionDataByIndex, nil, index) end
     expandFn = C_Reputation.ExpandFactionHeader
     collapseFn = C_Reputation.CollapseFactionHeader
   elseif GetNumFactions and GetFactionInfo then
-    countFn = function() return GetNumFactions() end
-    rowFn = function(index)
-      local ok, name, _, standing, barMin, barMax, barValue, atWar, _, header, collapsed, hasRep, _, _, id = pcall(GetFactionInfo, index)
-      if not ok or not id then return nil end
-      return {
-        id = id,
-        name = name,
-        standing = standing,
-        value = barValue,
-        min = barMin,
-        max = barMax,
-        atWar = atWar,
-        header = header,
-        hasRep = hasRep,
-        collapsed = collapsed,
-      }
-    end
+    countFn = GetNumFactions
+    rowFn = function(index) return self:ReadFactionRow(nil, GetFactionInfo, index) end
     expandFn = ExpandFactionHeader
     collapseFn = CollapseFactionHeader
   end
-  if not countFn then return out end
-
   local function factionCount()
+    if not countFn then return 0 end
     local ok, value = pcall(countFn)
     return ok and tonumber(value) or 0
   end
@@ -414,7 +383,7 @@ function QuestRelay:Reputations()
       local expanded = false
       for index = 1, count do
         local row = rowFn(index)
-        if row and row.header and row.collapsed then
+        if row and row.isHeader and row.isCollapsed then
           local ok = pcall(expandFn, index)
           if ok then
             opened[#opened + 1] = row.name or index
@@ -427,20 +396,23 @@ function QuestRelay:Reputations()
     end
   end
 
-  local count = factionCount()
-  for index = 1, count do
+  local function record(row, id)
+    if not id or id <= 0 or seen[id] or not self:FactionHasStanding(row, id) then return end
+    local rank = row.reaction
+    if type(rank) ~= "number" or (issecretvalue and issecretvalue(rank)) or rank < 1 or rank > 8 then return end
+    seen[id] = true
+    out[#out + 1] = {
+      id = id, name = row.name or ("Faction " .. tostring(id)), standing = rank,
+      value = math.floor(row.currentStanding), min = math.floor(tonumber(row.currentReactionThreshold) or 0),
+      max = math.floor(tonumber(row.nextReactionThreshold) or 0), atWar = row.atWar and true or false,
+    }
+  end
+  for index = 1, factionCount() do
     local row = rowFn(index)
-    if row and row.id and (not row.header or row.hasRep) then
-      out[#out + 1] = {
-        id = row.id,
-        name = row.name or ("Faction " .. tostring(row.id)),
-        standing = math.max(1, math.min(8, math.floor(tonumber(row.standing) or 4))),
-        value = math.floor(tonumber(row.value) or 0),
-        min = math.floor(tonumber(row.min) or 0),
-        max = math.floor(tonumber(row.max) or 0),
-        atWar = row.atWar and true or false,
-      }
-    end
+    if row then record(row, row.factionID) end
+  end
+  if not seen[169] then
+    record(self:FactionStandingByID(169), 169)
   end
 
   if collapseFn and not panelOpen then
@@ -449,7 +421,7 @@ function QuestRelay:Reputations()
       local total = factionCount()
       for index = total, 1, -1 do
         local row = rowFn(index)
-        if row and row.header and not row.collapsed and row.name == want then
+        if row and row.isHeader and not row.isCollapsed and row.name == want then
           pcall(collapseFn, index)
           break
         end

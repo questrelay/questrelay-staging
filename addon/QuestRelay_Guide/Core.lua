@@ -2,7 +2,7 @@
 -- Works with the Forever client (1.15/1.16) and Classic-era interfaces.
 
 QuestRelay = QuestRelay or {}
-QuestRelay.VERSION = "0.0.71"
+QuestRelay.VERSION = "0.0.72"
 
 QuestRelay.KIND_COLORS = {
   travel = "6ea8fe",
@@ -786,24 +786,48 @@ function QuestRelay:ShoppingProgressText(step)
   return "Check bags and press Done"
 end
 
--- Both APIs return cumulative points across standings, including negative
--- reputation. A direct ID lookup also works when the faction pane is collapsed.
-local function liveFactionStanding(faction)
-  if C_Reputation and C_Reputation.GetFactionDataByID then
-    local row = C_Reputation.GetFactionDataByID(faction)
-    if row and (not row.isHeader or row.isHeaderWithRep) then return row.currentStanding, row.name end
+local function publicNumber(value)
+  return type(value) == "number" and (not issecretvalue or not issecretvalue(value))
+end
+
+-- Use the native FactionData layout for both client APIs.
+function QuestRelay:ReadFactionRow(modern, legacy, key)
+  if modern then
+    local ok, row = pcall(modern, key)
+    if ok and type(row) == "table" then return row end
   end
-  if GetFactionInfoByID then
-    local name, _, _, _, _, value, _, _, header, _, hasRep = GetFactionInfoByID(faction)
-    if name and (not header or hasRep) then return value, name end
+  if legacy then
+    local ok, name, _, rank, lo, hi, value, atWar, _, header, collapsed, hasRep, _, _, id = pcall(legacy, key)
+    if ok and name then
+      return {factionID=id, name=name, reaction=rank, currentStanding=value, currentReactionThreshold=lo,
+        nextReactionThreshold=hi, atWar=atWar, isHeader=header, isCollapsed=collapsed, isHeaderWithRep=hasRep}
+    end
   end
 end
 
+function QuestRelay:FactionHasStanding(row, id)
+  if not row or not publicNumber(row.currentStanding) then return false end
+  if not row.isHeader or row.isHeaderWithRep then return true end
+  if not publicNumber(row.reaction) or row.reaction < 1 or row.reaction > 8 then return false end
+  -- Forever can omit the header-with-reputation flag on Steamwheedle Cartel.
+  -- Other unflagged headers need a real standing inside a nonempty bar.
+  local value, lo, hi = row.currentStanding, row.currentReactionThreshold, row.nextReactionThreshold
+  local insideBar = publicNumber(lo) and publicNumber(hi) and hi > lo and value >= lo and value <= hi
+  if id == 169 then return value ~= 0 or insideBar end
+  return value ~= 0 and insideBar
+end
+
+function QuestRelay:FactionStandingByID(id)
+  local row = self:ReadFactionRow(C_Reputation and C_Reputation.GetFactionDataByID, GetFactionInfoByID, id)
+  if self:FactionHasStanding(row, id) and (not row.factionID or row.factionID == id) then return row end
+end
+
 function QuestRelay:LiveFactionStanding(id)
-  local ok, value, name = pcall(liveFactionStanding, id)
-  if not ok or (issecretvalue and issecretvalue(value)) or type(value) ~= "number" then return end
+  local ok, row = pcall(self.FactionStandingByID, self, id)
+  if not ok or not row then return end
+  local name = row.name
   if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" or name == "" then name = nil end
-  return value, name
+  return row.currentStanding, name
 end
 
 function QuestRelay:ReputationFarmProgress(step)
@@ -827,8 +851,7 @@ local function legacyPirateRates(self, step)
   if faction == 21 then
     standing = self:ReputationFarmProgress(step)
   else
-    local ok, value = pcall(liveFactionStanding, 21)
-    if ok and not (issecretvalue and issecretvalue(value)) then standing = value end
+    standing = self:LiveFactionStanding(21)
   end
   local level = UnitLevel and UnitLevel("player") or step.level
   if type(standing) ~= "number" or standing >= 9000 or type(level) ~= "number" or level <= 0 then return end

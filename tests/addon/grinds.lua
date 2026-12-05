@@ -370,3 +370,66 @@ assert(#leveled == 2 and leveled[1].objective.have == 0 and leveled[2].objective
   and leveled[1].objective.farmKillsLeft < leveled[2].objective.farmKillsLeft,
   "after a level change only pirates still paying the same amount share credit")
 print("Reputation farm live completion, kill credit, persistence and legacy guides passed")
+
+dofile("addon/QuestRelay_Guide/Profile.lua")
+local parent = {factionID=169, name="Steamwheedle Cartel", isHeader=true, reaction=5,
+  currentStanding=8646, currentReactionThreshold=3000, nextReactionThreshold=9000}
+local town = {factionID=2827, name="Powderfuse", reaction=5,
+  currentStanding=8648, currentReactionThreshold=3000, nextReactionThreshold=9000}
+local category = {factionID=999, name="Category", isHeader=true, reaction=4,
+  currentStanding=0, currentReactionThreshold=0, nextReactionThreshold=3000}
+local flagged = {factionID=67, name="Horde", isHeader=true, isHeaderWithRep=true, reaction=4,
+  currentStanding=0, currentReactionThreshold=0, nextReactionThreshold=3000}
+local rows = {parent, category, town}
+C_Reputation = {
+  GetNumFactions=function() return #rows end,
+  GetFactionDataByIndex=function(i) return rows[i] end,
+  GetFactionDataByID=function(id) return id == 169 and parent or id == 999 and category or nil end,
+}
+GetFactionInfoByID = nil
+local function checkCartel()
+  local seen = {}
+  for _, row in ipairs(QuestRelay:Reputations()) do
+    assert(not seen[row.id], "a faction can appear only once in the profile")
+    seen[row.id] = row
+  end
+  assert(seen[169] and seen[169].value == 8646 and seen[169].standing == 5,
+    "capture the actual standing of a reputation-bearing header")
+  assert(seen[2827] and not seen[999], "retain towns, omit decorative headers")
+  assert(QuestRelay:LiveFactionStanding(169) == 8646 and QuestRelay:LiveFactionStanding(999) == nil,
+    "use the same header standing to track farm progress")
+end
+checkCartel()
+rows = {town, category, town}
+checkCartel() -- the pane can omit a collapsed header
+local function legacy(row)
+  if row then return row.name, "", row.reaction, row.currentReactionThreshold, row.nextReactionThreshold,
+    row.currentStanding, false, true, row.isHeader, false, false, false, true, row.factionID end
+end
+C_Reputation = nil
+GetNumFactions = function() return #rows end
+GetFactionInfo = function(i) return legacy(rows[i]) end
+GetFactionInfoByID = function(id) return legacy(id == 169 and parent or id == 999 and category) end
+checkCartel()
+rows = {parent, town, category}
+checkCartel()
+parent.reaction = nil
+assert(#QuestRelay:Reputations() == 1, "never invent a rank for a header with missing native data")
+parent.reaction, parent.currentStanding = 5, nil
+assert(#QuestRelay:Reputations() == 1 and QuestRelay:LiveFactionStanding(169) == nil,
+  "never report zero when the native API omits the standing")
+local placeholder = {factionID=169, name=parent.name, isHeader=true, reaction=4,
+  currentStanding=0, currentReactionThreshold=0, nextReactionThreshold=0}
+parent.currentStanding = 8646
+rows = {placeholder, town, category}
+checkCartel()
+C_Reputation = {
+  GetNumFactions=function() return 3 end,
+  GetFactionDataByIndex=function(i) return ({placeholder, category, flagged})[i] end,
+  GetFactionDataByID=function() return nil end,
+}
+GetFactionInfoByID = nil
+local onlyFlagged = QuestRelay:Reputations()
+assert(#onlyFlagged == 1 and onlyFlagged[1].id == 67 and onlyFlagged[1].value == 0,
+  "export a real neutral header, omit categories and empty cartel placeholders")
+print("Modern and legacy reputation header sync and tracking passed")
