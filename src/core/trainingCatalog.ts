@@ -1,5 +1,4 @@
 import data from "./foreverTraining.json";
-import type { ProfessionState } from "./types";
 
 export interface TrainingLocation {
   zone: number;
@@ -65,11 +64,3 @@ export interface TrainingProfession {
 }
 
 export const trainingCatalog = data as { classes: TrainingClass[]; professions: TrainingProfession[] };
-
-// The addon can also report Jewelcrafting and Inscription. They occupy slots
-// when learned, even though neither has a verified Forever training route.
-const primaryIds = new Set([755, 773, ...trainingCatalog.professions.filter(p => p.primary).map(p => p.id)]);
-
-export function learnedPrimaryProfessionIds(professions: Iterable<ProfessionState>): Set<number> {
-  return new Set(Array.from(professions).filter(p => p.skill > 0 && primaryIds.has(p.id)).map(p => p.id));
-}

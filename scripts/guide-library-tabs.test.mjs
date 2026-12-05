@@ -234,6 +234,47 @@ test("Training keeps profession cards and their independent options reachable by
   await page.getByRole("tabpanel", { name: "Content" }).waitFor();
 });
 
+test("Training allows two distinct primary professions and all three secondary skills", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0] + "#/new");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("tab", { name: /^Training/ }).click();
+  const panel = page.getByRole("tabpanel", { name: /^Training/ });
+  const alchemy = professionControls(panel, "Alchemy");
+  const smithing = professionControls(panel, "Blacksmithing");
+  const enchanting = professionControls(panel, "Enchanting");
+
+  await alchemy.card.click();
+  await smithing.card.click();
+  assert.ok(await panel.getByRole("status").filter({ hasText: /2 of 2 primary profession slots used/i }).isVisible());
+  for (const name of ["Enchanting", "Engineering", "Inscription", "Jewelcrafting"]) {
+    const { card } = professionControls(panel, name);
+    assert.ok(await card.isDisabled(), `Two quest selections must also block ${name}`);
+    await card.evaluate(button => button.click());
+    assert.equal(await card.getAttribute("aria-pressed"), "false");
+  }
+  for (const name of ["Cooking", "Fishing", "First Aid"]) {
+    const secondary = professionControls(panel, name);
+    await secondary.card.click();
+    await secondary.training.click();
+  }
+  for (const name of ["Cooking", "Fishing", "First Aid"]) {
+    const secondary = professionControls(panel, name);
+    assert.equal(await secondary.quests.getAttribute("aria-pressed"), "true");
+    assert.equal(await secondary.training.getAttribute("aria-pressed"), "true");
+  }
+  await alchemy.training.click();
+  await alchemy.quests.click();
+  assert.ok(await enchanting.card.isDisabled(), "Skill-only Alchemy still uses its slot");
+  await alchemy.training.press("Space");
+  assert.ok(await enchanting.card.isEnabled(), "Removing the last active option releases the slot");
+  assert.ok(await panel.getByRole("status").filter({ hasText: /1 of 2 primary profession slots used/i }).isVisible());
+  await enchanting.card.click();
+  assert.ok(await alchemy.card.isDisabled(), "The replacement profession now uses the available slot");
+  assert.equal(await smithing.quests.getAttribute("aria-pressed"), "true");
+});
+
 test("Training preserves the last valid skill, enforces learned primary slots and saves goals with the guide", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -262,15 +303,13 @@ test("Training preserves the last valid skill, enforces learned primary slots an
   await jewelcrafting.quests.press("Space");
   assert.equal(await jewelcrafting.card.getAttribute("aria-pressed"), "false");
   await alchemy.card.click();
+  assert.ok(await skinning.card.isDisabled(), "Learned Jewelcrafting and quest-only Alchemy fill the two slots");
   await alchemy.training.click();
-  await skinning.card.click();
-  assert.equal(await skinning.quests.getAttribute("aria-pressed"), "true");
-  assert.ok(await skinning.training.isDisabled(), "Learned Jewelcrafting plus the Alchemy goal use both primary slots");
-  await skinning.training.press("Space");
-  assert.equal(await skinning.target.count(), 0);
+  assert.ok(await jewelcrafting.card.isEnabled(), "A learned profession can still be configured at the limit");
   await alchemy.card.click();
   assert.equal(await alchemy.training.count(), 0);
-  assert.ok(await skinning.training.isEnabled(), "Removing the profession card frees its training slot");
+  assert.ok(await skinning.card.isEnabled(), "Removing an unlearned profession frees its slot");
+  await jewelcrafting.card.click();
   await alchemy.card.click();
   assert.equal(await alchemy.training.getAttribute("aria-pressed"), "false");
   await alchemy.training.click();
@@ -320,7 +359,7 @@ test("Training preserves the last valid skill, enforces learned primary slots an
   await page.getByRole("button", { name: "Apply & save", exact: true }).click({ timeout: 60000 });
   await page.getByRole("heading", { name: guide.name, exact: true }).waitFor();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))[0]);
-  assert.deepEqual(saved.preferences.professions, [393, 129], "Quest-only Skinning and First Aid are saved independently from Alchemy training");
+  assert.deepEqual(saved.preferences.professions, [755, 129], "Learned Jewelcrafting quests and First Aid are saved alongside Alchemy training");
   assert.deepEqual(saved.preferences.professionTargets, [{ id: 171, target: 8 }, { id: 129, target: 3 }],
     "Editing a target preserves the order of the selected training stops");
   assert.ok(saved.steps.some(step => step.kind === "train" && /Warrior training/.test(step.title)));
@@ -334,13 +373,38 @@ test("Training preserves the last valid skill, enforces learned primary slots an
   assert.equal(await firstAid.target.inputValue(), "3");
   assert.equal(await alchemy.quests.getAttribute("aria-pressed"), "false");
   assert.equal(await firstAid.quests.getAttribute("aria-pressed"), "true");
-  assert.equal(await skinning.quests.getAttribute("aria-pressed"), "true");
-  assert.ok(await skinning.training.isDisabled());
+  assert.equal(await jewelcrafting.quests.getAttribute("aria-pressed"), "true");
+  assert.ok(await skinning.card.isDisabled());
   await page.getByRole("button", { name: "Reset choices" }).click();
   assert.equal(await routine.isChecked(), false);
-  for (const { card } of [alchemy, firstAid, skinning]) assert.equal(await card.getAttribute("aria-pressed"), "false");
+  for (const { card } of [alchemy, firstAid, skinning, jewelcrafting]) assert.equal(await card.getAttribute("aria-pressed"), "false");
   await skinning.card.click();
   assert.ok(await skinning.training.isEnabled());
+});
+
+test("Training reconciles legacy choices with the character's two learned professions on regeneration", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const original = { ...guide, character: { ...guide.character, professions: [
+    { id: 171, name: "Alchemy", skill: 10, max: 75 }, { id: 186, name: "Mining", skill: 12, max: 75 },
+  ] }, preferences: { ...guide.preferences, professions: [164, 333, 171, 186, 185, 356, 129],
+    professionTargets: [{ id: 202, target: 60 }, { id: 356, target: 90 }] } };
+  await page.addInitScript(saved => localStorage.setItem("questrelay.v1.guides", JSON.stringify([saved])), original);
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+  await page.getByRole("tab", { name: /^Training/ }).click();
+  const panel = page.getByRole("tabpanel", { name: /^Training/ });
+  for (const name of ["Alchemy", "Mining", "Cooking", "Fishing", "First Aid"]) {
+    assert.equal(await professionControls(panel, name).card.getAttribute("aria-pressed"), "true", name);
+  }
+  assert.equal(await professionControls(panel, "Fishing").target.inputValue(), "90");
+  for (const name of ["Blacksmithing", "Enchanting", "Engineering"]) {
+    const p = professionControls(panel, name);
+    assert.equal(await p.card.getAttribute("aria-pressed"), "false", name);
+    assert.ok(await p.card.isDisabled(), name);
+    assert.equal(await p.target.count(), 0);
+  }
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))[0]);
+  assert.deepEqual(saved.preferences, original.preferences, "Opening the regeneration draft preserves the saved route");
 });
 
 test("Create my first guide imports a compressed addon route from the character paste field", async t => {

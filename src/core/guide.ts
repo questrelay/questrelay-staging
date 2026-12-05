@@ -25,7 +25,7 @@ import { CLASSIC_RANK_START } from "./reputationSources";
 import { importedQuestTimer } from "./questTimers";
 import { sameCharacterIdentity } from "./characterLocations";
 import { normalizeFlightKnowledge } from "./flightRoutes";
-import { normalizeProfessions } from "./professions";
+import { limitProfessionPreferences, normalizeProfessions } from "./professions";
 import { carriedQuestId, completedQuestHistory, matchedLogObjective, missingTurnInMaterials, openingBagItems, questLogReady, questMaterialCosts, questObjectiveCount, questObjectiveProgress, questsNamed } from "./questInventory";
 
 export const STANDINGS: { key: Standing; label: string; points: number }[] = [
@@ -54,8 +54,9 @@ export function filterExclusiveGoals(
   });
 }
 
-/** Apply the wizard's permanent race/class constraints to the review and submitted request alike. */
+/** Apply the character's selection limits to the review and submitted request alike. */
 export function journeyPreferences(dataset: Dataset, character: CharacterProfile, choices: PlanPreferences): PlanPreferences {
+  choices = limitProfessionPreferences(normalizeProfessions(character.professions, dataset.meta.professions), choices);
   const allowed = new Set(availableDungeons(dataset, character).map(dungeon => dungeon.id));
   const dungeons = choices.dungeons.filter(id => allowed.has(id));
   const mandatoryDungeons = (choices.mandatoryDungeons ?? []).filter(id => allowed.has(id));

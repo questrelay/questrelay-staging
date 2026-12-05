@@ -1,7 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { loadDataset } from "./data";
-import { defaultPreferences, emptyCharacter } from "./guide";
+import { defaultPreferences, emptyCharacter, journeyPreferences } from "./guide";
 import { planRoute } from "./planner";
 import type { Dataset } from "./types";
 import { trainingCatalog } from "./trainingCatalog";
@@ -41,7 +41,7 @@ it("honors faction and two occupied primary slots and skips destinations in excl
   ] };
   const preferences = { ...defaultPreferences(60), professionTargets: [{ id: 165, target: 10 }, { id: 129, target: 1 }] };
   const guide = await planRoute(world, { character: horde, preferences });
-  expect(guide.steps.find(s => s.title.includes("Leatherworking"))?.detail).toContain("both slots");
+  expect(guide.preferences.professionTargets).toEqual([{id: 129, target: 1}]);
   const teacher = guide.steps.find(s => s.professionProgress?.cap === 75)!;
   const aid = trainingCatalog.professions.find(p => p.id === 129)!;
   expect(aid.tiers[0].trainers.some(t => t.id === teacher.npcId && (t.factionMask & 2))).toBe(true);
@@ -64,11 +64,39 @@ it("reserves both primary slots when an imported character has Inscription and J
   const character = { ...emptyCharacter(1, 1, 60), zone: 1519, x: 52, y: 63, professions: [
     { id: 0, name: "Inscription", skill: 12, max: 75 }, { id: 755, name: "Jewelcrafting", skill: 1, max: 75 },
   ] };
-  const guide = await planRoute(world, { character, preferences: { ...defaultPreferences(60),
-    professionTargets: [{ id: 164, target: 1 }, { id: 129, target: 1 }] } });
-  expect(guide.steps.find(step => step.title.includes("Blacksmithing"))?.detail).toContain("both slots");
+  const saved = { ...defaultPreferences(60), professions: [164, 773, 755, 185, 356, 129],
+    professionTargets: [{ id: 164, target: 1 }, { id: 129, target: 1 }] };
+  const review = journeyPreferences(world, character, saved);
+  const guide = await planRoute(world, { character, preferences: saved });
+  expect(review.professions).toEqual([773, 755, 185, 356, 129]);
+  expect(review.professionTargets).toEqual([{id: 129, target: 1}]);
+  expect(guide.preferences.professions).toEqual(review.professions);
+  expect(guide.preferences.professionTargets).toEqual(review.professionTargets);
+  expect(saved.professions).toEqual([164, 773, 755, 185, 356, 129]);
   expect(guide.steps.some(step => step.professionProgress?.id === 164)).toBe(false);
   expect(guide.steps.some(step => step.professionProgress?.id === 129)).toBe(true);
+});
+
+it("shares two slots across quest-only, training-only and combined selections while keeping all secondary skills", () => {
+  const character = emptyCharacter(1, 1, 60);
+  const saved = { ...defaultPreferences(60), professions: [164, 185, 333, 356, 129, 171],
+    professionTargets: [{id: 171, target: 150}, {id: 129, target: 100}] };
+  expect(journeyPreferences(world, character, saved).professions).toEqual([164, 185, 356, 129, 171]);
+  const trainingOnly = {...saved, professionTargets: [{id: 393, target: 75}, {id: 171, target: 150}]};
+  expect(journeyPreferences(world, character, trainingOnly).professions).toEqual([185, 356, 129, 171]);
+  const valid = {...saved, professions: [164, 171, 185, 356, 129]};
+  expect(journeyPreferences(world, character, valid)).toBe(valid);
+});
+
+it("counts legacy string-valued skills and recovers IDs by name when regenerating an imported guide", async () => {
+  const player = emptyCharacter(1, 1, 60);
+  const character = { ...player, professions: [null, {id: "755", name: "Jewelcrafting", skill: "12", max: "75"},
+    {id: -1, name: "Inscription", skill: 30, max: 75}] as unknown as typeof player.professions };
+  const choices = { ...defaultPreferences(60), professions: [171, 755, 773, 356] };
+  expect(journeyPreferences(world, character, choices).professions).toEqual([755, 773, 356]);
+  const guide = await planRoute(world, { character, preferences: choices });
+  expect(guide.preferences.professions).toEqual([755, 773, 356]);
+  expect(guide.character.professions.map(p => [p.id, p.skill])).toEqual([[755, 12], [773, 30]]);
 });
 
 it("requires a friendly book vendor for Expert Fishing unless the character already has the book", async () => {

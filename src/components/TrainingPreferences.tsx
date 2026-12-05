@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Minus, Plus } from "lucide-react";
-import { learnedPrimaryProfessionIds, trainingCatalog } from "../core/trainingCatalog";
+import { Check, LockKeyhole, Minus, Plus } from "lucide-react";
+import { isPrimaryProfession, learnedPrimaryProfessionIds, plannedPrimaryProfessionIds, PRIMARY_PROFESSION_LIMIT } from "../core/professions";
+import { trainingCatalog } from "../core/trainingCatalog";
 import type { PlanPreferences, ProfessionInfo, ProfessionState } from "../core/types";
 import { Toggle } from "./ui";
 
@@ -58,9 +59,9 @@ function SkillTarget({ profession, target, onCommit }: {
   </>;
 }
 
-function ProfessionCard({ profession, current, showProgress, quests, target, canTrain, full, onChange }: {
+function ProfessionCard({ profession, current, showProgress, quests, target, canTrain, unavailable, onChange }: {
   profession: ProfessionInfo; current?: ProfessionState; showProgress: boolean; quests: boolean;
-  target?: number; canTrain: boolean; full: boolean;
+  target?: number; canTrain: boolean; unavailable: boolean;
   onChange: (quests: boolean, target?: number) => void;
 }) {
   const { id, name } = profession;
@@ -75,13 +76,13 @@ function ProfessionCard({ profession, current, showProgress, quests, target, can
     onChange(includeQuests, nextTarget);
   };
   return <div className={`profession-card${selected ? " selected" : ""}`}>
-    <button type="button" className="profession-card-pick" ref={header} aria-label={name} aria-pressed={selected}
+    <button type="button" className="profession-card-pick" ref={header} aria-label={name} aria-pressed={selected} disabled={unavailable}
       title={bonus && progress ? `${name} · ${Math.max(0, progress.skill + bonus)} with bonuses · skill targets use base skill ${progress.skill}` : undefined}
-      aria-describedby={showProgress ? `profession-progress-${id}` : undefined}
+      aria-describedby={[showProgress && `profession-progress-${id}`, unavailable && "training-primary-limit"].filter(Boolean).join(" ") || undefined}
       onClick={() => update(!selected, undefined)}>
       <span className="profession-card-head">
         <span className="profession-card-name">{name}</span>
-        <span className="profession-card-mark" aria-hidden="true">{selected ? <Check size={13} /> : <Plus size={13} />}</span>
+        <span className="profession-card-mark" aria-hidden="true">{selected ? <Check size={13} /> : unavailable ? <LockKeyhole size={13} /> : <Plus size={13} />}</span>
       </span>
       {showProgress && <>
         <small id={`profession-progress-${id}`} className={`profession-card-value${progress ? "" : " unlearned"}`}>{skillLabel}{bonus && progress ? <span className="visually-hidden"> · {Math.max(0, progress.skill + bonus)} with bonuses</span> : null}</small>
@@ -95,9 +96,8 @@ function ProfessionCard({ profession, current, showProgress, quests, target, can
         <button type="button" className="profession-option" aria-label={`${name} quests`} aria-pressed={quests}
           onClick={() => update(!quests, target)}>Quests</button>
         {canTrain && <button type="button" className="profession-option" aria-label={`${name} skill target`}
-          aria-pressed={target !== undefined} aria-disabled={full || undefined}
-          aria-describedby={full ? "training-primary-limit" : undefined}
-          onClick={() => { if (!full) update(quests, target === undefined ? 300 : undefined); }}>Skill target</button>}
+          aria-pressed={target !== undefined}
+          onClick={() => update(quests, target === undefined ? 300 : undefined)}>Skill target</button>}
       </div>
       {target !== undefined && <SkillTarget profession={profession} target={target} onCommit={skill => update(quests, skill)} />}
     </div>}
@@ -110,7 +110,8 @@ export function TrainingPreferences({ value, onChange, professions, professionPr
 }) {
   const targets = value.professionTargets ?? [];
   const learned = learnedPrimaryProfessionIds(professionProgress.values());
-  const primaryCount = learned.size + targets.filter(goal => trainingById.get(goal.id)?.primary && !learned.has(goal.id)).length;
+  const occupied = plannedPrimaryProfessionIds(professionProgress.values(), value);
+  const atLimit = occupied.size >= PRIMARY_PROFESSION_LIMIT;
   const learnedNames = [...learned].map(id => professionProgress.get(id)?.name).filter(Boolean);
   const setProfession = (id: number, quests: boolean, target?: number) => {
     const hasQuests = value.professions.includes(id);
@@ -137,16 +138,17 @@ export function TrainingPreferences({ value, onChange, professions, professionPr
         {showSyncHint && " Import or sync a character to see current skill levels."}</p>
       {[true, false].map(primary => <fieldset className="profession-group" key={String(primary)}>
         <legend>{primary ? "Primary professions" : "Secondary skills"}</legend>
-        {primary && <p className="muted small" id="training-primary-limit">
-          Train up to two primary professions, including any you have learned.
+        {primary && <p className="muted small" id="training-primary-limit" role="status">
+          {Math.min(occupied.size, PRIMARY_PROFESSION_LIMIT)} of {PRIMARY_PROFESSION_LIMIT} primary profession slots used.
           {learnedNames.length > 0 && ` Your character knows ${learnedNames.join(", ")}.`}
+          {atLimit && learned.size < PRIMARY_PROFESSION_LIMIT && " Deselect a planned profession to free a slot."}
         </p>}
         <div className="profession-grid">
-          {professions.filter(p => (trainingById.get(p.id)?.primary ?? true) === primary).map(p => {
+          {professions.filter(p => isPrimaryProfession(p.id) === primary).map(p => {
             const target = targets.find(row => row.id === p.id)?.target;
             return <ProfessionCard key={p.id} profession={p} current={professionProgress.get(p.id)} showProgress={professionProgress.size > 0}
               quests={value.professions.includes(p.id)} target={target} canTrain={trainingById.has(p.id) || target !== undefined}
-              full={primary && primaryCount >= 2 && target === undefined && !learned.has(p.id)}
+              unavailable={primary && atLimit && !occupied.has(p.id)}
               onChange={(quests, skill) => setProfession(p.id, quests, skill)} />;
           })}
         </div>

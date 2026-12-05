@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { trainingCatalog } from "./trainingCatalog";
+import { isPrimaryProfession } from "./professions";
 
 const profession = (id: number) => trainingCatalog.professions.find(p => p.id === id)!;
 
@@ -17,7 +18,10 @@ describe("Forever training evidence", () => {
 
   it("distinguishes cap training, books and quests across the twelve observed professions", () => {
     expect(trainingCatalog.professions).toHaveLength(12);
-    for (const p of trainingCatalog.professions) expect(p.tiers.map(t => t.cap)).toEqual([75, 150, 225, 300]);
+    for (const p of trainingCatalog.professions) {
+      expect(isPrimaryProfession(p.id), p.name).toBe(p.primary);
+      expect(p.tiers.map(t => t.cap)).toEqual([75, 150, 225, 300]);
+    }
     expect(profession(185).tiers[2]).toMatchObject({kind: "book", itemId: 16072, itemName: "Expert Cookbook"});
     expect(profession(129).tiers[3].questIds).toEqual([6622, 6624]);
     expect(profession(129).tiers[3].questContacts).toEqual([{questId: 6622, npcId: 12920}, {questId: 6624, npcId: 12939}]);

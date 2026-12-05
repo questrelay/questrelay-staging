@@ -63,7 +63,7 @@ import type {
 } from "./types";
 import { filterExclusiveGoals, formatMoney, reputationStanding, standingFor, standingLabel, standingPoints, stepQuestIds } from "./guide";
 import { applyPlanningOverrides } from "./planningOverrides";
-import { normalizeProfessions } from "./professions";
+import { limitProfessionPreferences, normalizeProfessions } from "./professions";
 import { carriedQuestId, isCarriedQuestPickup, missingQuestItems, openingBagItems, missingTurnInMaterials, wornQuestMaterials, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
 import { importedQuestTimer, routeTimerExpired, timedRouteStartBy } from "./questTimers";
 import { INN_PLACES, innForHearth } from "./innPlaces";
@@ -76,7 +76,7 @@ import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
 import { FlightRoutes, LEARN_FLIGHT_MINUTES, rideMinutes, transitFare } from "./flightRoutes";
 import { verifiedTaxiMenu } from "./taxiMenu";
-import { learnedPrimaryProfessionIds, trainingCatalog } from "./trainingCatalog";
+import { trainingCatalog } from "./trainingCatalog";
 import { classTrainingVisit, professionTraining, type TrainingRoute } from "./trainingPlan";
 import { CLASS_TRAVEL_SPELLS } from "./classTravel";
 import { sameMapPosition } from "./mapWalks";
@@ -426,10 +426,12 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
       request.character.instanceExit !== position.instanceExit) {
     request = { ...request, character: { ...request.character, ...position } };
   }
-  if (request.character.professions?.some(p => !p.id)) {
+  if (request.character.professions?.length) {
     request = { ...request, character: { ...request.character,
       professions: normalizeProfessions(request.character.professions, dataset.meta.professions) } };
   }
+  const preferences = limitProfessionPreferences(request.character.professions ?? [], request.preferences);
+  if (preferences !== request.preferences) request = { ...request, preferences };
   let character = characterAtOutdoorStart(dataset, request.character);
   if (request.character.source === "addon" && request.character.onTaxi === true) {
     const landing = taxiLandingChoices(dataset, request.character.race).find(p => p.id === request.startingFlightPoint);
@@ -1691,7 +1693,6 @@ function finishTraining(state: PlannerState) {
     return;
   }
   if (state.prefs.routineClassTraining) addClassTraining(state, false);
-  const primary = learnedPrimaryProfessionIds(state.character.professions);
   const planned = new Set<number>();
   for (const { id, target } of targets) {
     if (planned.has(id) || !Number.isInteger(target) || target < 1 || target > 300) continue;
@@ -1701,14 +1702,7 @@ function finishTraining(state: PlannerState) {
       run.add({ kind: "note", title: `Review profession ${id}`, detail: "The training catalog has no verified progression for this skill." });
       continue;
     }
-    if (profession.primary && !primary.has(id) && primary.size >= 2) {
-      run.add({ kind: "note", title: `${profession.name} needs a free primary profession slot`,
-        detail: "The character's existing and earlier selected professions fill both slots." });
-      continue;
-    }
-    const first = state.steps.length;
     professionTraining(profession, target, state.character.professions.find(p => p.id === id), run);
-    if (profession.primary && state.steps.slice(first).some(s => s.professionProgress?.cap === 75)) primary.add(id);
   }
 }
 
