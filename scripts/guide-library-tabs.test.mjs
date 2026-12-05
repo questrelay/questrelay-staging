@@ -13,6 +13,29 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
+test("the new guide editor and character preview center their icons in the circles", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0] + "#/new");
+  await page.getByText("Character preview", { exact: true }).waitFor();
+  for (const width of [1280, 1024, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const selector of [".class-orb", ".preview-orb"]) {
+      const { dx, dy, visible } = await page.locator(selector).evaluate(orb => {
+        const circle = orb.getBoundingClientRect();
+        const icon = orb.querySelector("svg").getBoundingClientRect();
+        return {
+          dx: icon.left + icon.width / 2 - (circle.left + circle.width / 2),
+          dy: icon.top + icon.height / 2 - (circle.top + circle.height / 2),
+          visible: icon.width > 0 && icon.height > 0,
+        };
+      });
+      assert.ok(visible && Math.abs(dx) < 1 && Math.abs(dy) < 1,
+        `${selector} icon at ${width}px should be centered, measured offset (${dx}, ${dy})`);
+    }
+  }
+});
+
 test("the welcome compass shares the center of all three rings", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
