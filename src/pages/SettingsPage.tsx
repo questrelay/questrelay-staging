@@ -17,7 +17,7 @@ import {
 import { defaultSettings } from "../core/guide";
 import { readLibrary, withLibraryLock } from "../core/libraryTransactions";
 import { exportBackup, importBackup, loadCharacterLocations, loadProfile, loadSettings, resetAll } from "../core/storage";
-import { Badge, Button, Card, Field, PageHeader, SectionTitle, Tabs, TextInput, Toggle } from "../components/ui";
+import { Badge, Button, Card, Field, PageHeader, SectionTitle, Tabs, TextInput } from "../components/ui";
 import type { AppSettings } from "../core/types";
 import { CheckCircle2, Download, FolderOpen, HardDrive, Info, Moon, RefreshCw, RotateCcw, Save, Shield, Sun, Upload } from "lucide-react";
 
@@ -162,7 +162,6 @@ export function SettingsPage() {
               ))}
             </div>
           </Field>
-          <Toggle checked={settings.compactSidebar} onChange={(compactSidebar) => update({ compactSidebar })} label="Compact sidebar" hint="More room for the guide and map." />
           <p className="muted small">Language: English</p>
         </Card>
       </div>

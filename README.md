@@ -57,7 +57,7 @@ GPL-3.0; the app, planner and addon are new. See [NOTICE.md](NOTICE.md).
 
 ![The Addon connection tab with downloads, a button to copy the active guide, and in-game commands](docs/addon.png)
 
-[View the Settings screen with theme and sidebar controls](docs/settings.png).
+Use the double chevrons by the Quest Relay logo to collapse or expand the sidebar. [View the Settings screen](docs/settings.png).
 
 ## Quick start
 

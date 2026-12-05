@@ -13,6 +13,55 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
+test("the desktop sidebar toggle shares the saved compact setting and stays keyboard accessible", async t => {
+  const desktop = { width: 1280, height: 800 };
+  const page = await browser.newPage({ viewport: desktop });
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0] + "#/dashboard");
+  const sidebar = page.locator(".sidebar");
+  const width = async () => (await sidebar.boundingBox()).width;
+  const collapse = page.getByRole("button", { name: "Collapse sidebar", exact: true });
+  const expand = page.getByRole("button", { name: "Expand sidebar", exact: true });
+  const navigation = sidebar.getByRole("navigation", { name: "Main navigation" });
+  await navigation.waitFor();
+  assert.ok(await collapse.isVisible(), "the expanded desktop sidebar offers a collapse button");
+  assert.equal(await collapse.getAttribute("aria-expanded"), "true");
+  const expandedWidth = await width();
+
+  await collapse.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await collapse.evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Enter");
+  await expand.waitFor();
+  assert.ok(await expand.evaluate(el => el === document.activeElement));
+  assert.equal(await expand.getAttribute("aria-expanded"), "false");
+  const compactWidth = await width();
+  assert.ok(compactWidth < expandedWidth);
+  assert.ok(await navigation.getByRole("button", { name: "My guides", exact: true }).isVisible());
+
+  await page.reload();
+  await expand.waitFor();
+  assert.equal(await width(), compactWidth);
+  await page.setViewportSize({ width: 1023, height: desktop.height });
+  assert.equal(await expand.isVisible(), false);
+  assert.equal(await collapse.isVisible(), false);
+  assert.ok(await navigation.getByRole("button", { name: "My guides", exact: true }).isVisible());
+  await page.setViewportSize(desktop);
+  await expand.press("Space");
+  await collapse.waitFor();
+  assert.ok(await collapse.evaluate(el => el === document.activeElement));
+  assert.equal(await width(), expandedWidth);
+  await page.evaluate(() => {
+    const key = "questrelay.v1.settings";
+    const settings = JSON.parse(localStorage.getItem(key) || "{}");
+    localStorage.setItem(key, JSON.stringify({ ...settings, compactSidebar: true }));
+  });
+  await page.reload();
+  await expand.waitFor();
+  assert.equal(await width(), compactWidth);
+});
+
 const guide = {
   id: "shared", format: "questrelay", version: 1, edition: "forever", name: "Shared guide",
   createdAt: "2026-01-01T00:00:00Z",

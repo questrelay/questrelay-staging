@@ -4,26 +4,35 @@ import { NavItem } from "./NavItem";
 import { CharacterChip } from "./CharacterChip";
 import { SourceCodeLink } from "./SourceCodeLink";
 import { classInfo, raceInfo } from "../core/data";
-import { Compass, LayoutDashboard, Map, PlusCircle, PlugZap, Settings, Star } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Compass, LayoutDashboard, Map, PlusCircle, PlugZap, Settings, Star } from "lucide-react";
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { route, navigate, settings, profile, dataset } = useApp();
+  const { route, navigate, settings, setSettings, profile, dataset } = useApp();
   const page = route.page;
+  const sidebarAction = settings.compactSidebar ? "Expand sidebar" : "Collapse sidebar";
+  const SidebarChevron = settings.compactSidebar ? ChevronsRight : ChevronsLeft;
   const cls = profile && dataset ? classInfo(dataset, profile.class) : undefined;
   const race = profile && dataset ? raceInfo(dataset, profile.race) : undefined;
 
   return (
     <div className={`shell${settings.compactSidebar ? " compact" : ""}`}>
       <aside className="sidebar">
-        <button className="brand" onClick={() => navigate("dashboard")} aria-label="Quest Relay home">
-          <span className="brand-mark">
-            <Compass size={22} strokeWidth={1.7} />
-          </span>
-          <span className="brand-text">
-            <strong>Quest</strong>
-            <span>Relay</span>
-          </span>
-        </button>
+        <div className="sidebar-heading">
+          <button className="brand" onClick={() => navigate("dashboard")} aria-label="Quest Relay home">
+            <span className="brand-mark">
+              <Compass size={22} strokeWidth={1.7} />
+            </span>
+            <span className="brand-text">
+              <strong>Quest</strong>
+              <span>Relay</span>
+            </span>
+          </button>
+          <button type="button" className="sidebar-toggle" aria-label={sidebarAction} title={sidebarAction}
+            aria-expanded={!settings.compactSidebar}
+            onClick={() => setSettings({ ...settings, compactSidebar: !settings.compactSidebar })}>
+            <SidebarChevron size={18} aria-hidden="true" />
+          </button>
+        </div>
 
         <div className="edition-pill" title="WoW Forever · Levels 1–60">
           <span className="edition-dot" />
