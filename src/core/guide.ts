@@ -1,3 +1,4 @@
+import { verifiedPassengerSnapshot } from "./passengerObservations";
 import { CLASS_TRAVEL_SPELLS, sanitizeClassTravel } from "./classTravel";
 import { savedBundleItems } from "./questBundleItems";
 import { verifiedTaxiMenu } from "./taxiMenu";
@@ -192,6 +193,7 @@ export function cloneGuide(guide: Guide): Guide {
     preferences: {
       ...guide.preferences,
       professions: [...guide.preferences.professions],
+      ...(guide.preferences.professionTargets && { professionTargets: guide.preferences.professionTargets.map(row => ({ ...row })) }),
       preferredZones: [...guide.preferences.preferredZones],
       excludedZones: [...guide.preferences.excludedZones],
       dungeons: [...(guide.preferences.dungeons ?? [])],
@@ -670,6 +672,8 @@ function sanitizeItemCounts(values?: Record<number, number>): Record<number, num
 }
 
 export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dataset): CharacterProfile {
+  const taxiMenu = verifiedTaxiMenu(dataset, profile);
+  const flierRank = profile.frequentFlierRank ?? taxiMenu?.flierRank;
   const race = dataset.meta.races.some((r) => r.id === profile.race) ? profile.race! : 1;
   const cls = dataset.meta.classes.some((c) => c.id === profile.class) ? profile.class! : 1;
   const level = Math.max(1, Math.min(60, Math.round(profile.level ?? 1)));
@@ -707,7 +711,9 @@ export function sanitizeProfile(profile: Partial<CharacterProfile>, dataset: Dat
     bagStackSizes: sanitizeItemCounts(profile.bagStackSizes),
     bagSplitStacks: sanitizeItemCounts(profile.bagSplitStacks),
     classTravel: profile.source === "addon" ? sanitizeClassTravel(profile.classTravel, cls, level) : undefined,
-    taxiMenu: verifiedTaxiMenu(dataset, profile),
+    frequentFlierRank: profile.source === "addon" && (flierRank === 0 || flierRank === 1) ? flierRank : undefined,
+    taxiMenu,
+    passengerSnapshot: verifiedPassengerSnapshot(profile),
     usableMountBuild: Number.isSafeInteger(profile.usableMountBuild) && profile.usableMountBuild! > 0 ? profile.usableMountBuild : undefined,
     usableMountSpells: Array.isArray(profile.usableMountSpells)
       ? [...new Set(profile.usableMountSpells.filter(id => Number.isSafeInteger(id) && id > 0))] : undefined,

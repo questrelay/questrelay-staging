@@ -38,6 +38,7 @@ try {
   const { PlannerQuestIndex } = await server.ssrLoadModule("/src/core/plannerIndex.ts");
   const { defaultPreferences, summonQuestParents } = await server.ssrLoadModule("/src/core/guide.ts");
   const base = await loadDataset();
+  const { trainingCatalog } = await server.ssrLoadModule("/src/core/trainingCatalog.ts");
   const { completeHandins } = await server.ssrLoadModule("/src/core/questItems.ts");
   const handins = Object.entries(completeHandins(base)).map(([id, requirements]) => `  [${id}]=${lua(requirements)},`);
   const contacts = JSON.parse(await readFile(new URL("../public/data/forever/dungeonContacts.json", import.meta.url), "utf8"));
@@ -206,7 +207,8 @@ try {
     if (access || from === to || !flightLandings[from] || !flightLandings[to] || !a.factionMask || !b.factionMask ||
         a.scriptedStop || b.scriptedStop || !(a.factionMask & b.factionMask) || worldDistance(base, a, b) == null ||
         !Number.isSafeInteger(fare) || fare < 0 || !(minutes > 0)) continue;
-    (directFlights[from] ??= {})[to] = { minutes, fare };
+    const seconds = base.taxiRideSeconds[[from, to].join("/")];
+    (directFlights[from] ??= {})[to] = { minutes: seconds === undefined ? minutes : seconds / 60, fare };
   }
   const flightShortcutRestrictions = {};
   for (const quest of base.quests) {
@@ -235,6 +237,9 @@ try {
     "QuestRelay.SummonParents = " + lua(Object.fromEntries(summonQuestParents(base.quests))),
     "QuestRelay.RepeatableQuests = " + lua(Object.fromEntries(repeatable.map(r => [r.id, true]))),
     "QuestRelay.QuestGateSpells = " + lua([...gateSpells].sort((a, b) => a - b)),
+    "QuestRelay.ClassTrainingSpells = " + lua(Object.fromEntries(trainingCatalog.classes.map(c => [c.id, c.lessons.map(s => s.spellId)]))),
+    "QuestRelay.ProfessionTrainingSpells = " + lua(Object.fromEntries(trainingCatalog.professions.map(p => [p.id,
+      [...new Set(p.actions.flatMap(a => a.spellId ? [a.spellId] : []))]]))),
     "QuestRelay.AdditionalHandinMaterials = " + lua(additionalMaterials),
     "QuestRelay.ObjectiveIdentities = {",
     ...Object.entries(identities).map(([id, rows]) => `  [${id}]=${lua(rows)},`),

@@ -1,3 +1,4 @@
+import { validProfessionProgress, validTrainingPreferences } from "./trainingPreferences";
 import type { CharacterProfile, Guide, GuideStep } from "./types";
 import { isCarriedQuestPickup } from "./questInventory";
 import { validBundleItems } from "./questBundleItems";
@@ -133,7 +134,7 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
     || typeof search.budgetMs !== "number" || search.budgetMs < 10000 || search.budgetMs > 1800000 || search.budgetMs % 10000 !== 0
     || (search.startingFlightPoint !== undefined && (typeof search.startingFlightPoint !== "number"
       || !Number.isSafeInteger(search.startingFlightPoint) || search.startingFlightPoint <= 0)))) return null;
-  if (!isRecord(prefs) || !Number.isInteger(prefs.targetLevel) || !Array.isArray(prefs.professions)
+  if (!isRecord(prefs) || !validTrainingPreferences(prefs) || !Number.isInteger(prefs.targetLevel) || !Array.isArray(prefs.professions)
     || !Array.isArray(prefs.preferredZones) || !Array.isArray(prefs.excludedZones)
     || !isRecord(summary) || !Number.isInteger(summary.startLevel) || !Number.isInteger(summary.targetLevel)
     || !Number.isInteger(summary.questCount) || !Number.isFinite(summary.estimatedMinutes)
@@ -142,6 +143,7 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
     || !isRecord(summary.xpBreakdown) || !Number.isFinite(summary.xpBreakdown.quests)
     || !Array.isArray(value.steps) || !value.steps.every(step => isRecord(step)
       && typeof step.id === "string" && typeof step.kind === "string" && typeof step.title === "string"
+      && (step.professionProgress === undefined || (step.kind === "profession" || step.kind === "train") && validProfessionProgress(step.professionProgress))
       && (step.personalNote === undefined || typeof step.personalNote === "string" && step.personalNote.length <= 2000)
       && (step.trainerLesson === undefined || isRecord(step.trainerLesson) &&
         [step.trainerLesson.trainerId, step.trainerLesson.spellId].every(n => typeof n === "number" && Number.isSafeInteger(n) && n > 0))

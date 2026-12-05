@@ -1400,6 +1400,27 @@ describe("objective combat readiness", () => {
     expect(await cards({ ...open, updatedAt: new Date(Date.now() - 180_000).toISOString() })).toEqual([]);
   });
 
+  it("restarts on the current clock if the hand-in deadline passes during generation", async () => {
+    const data = dataset();
+    const delivery = quest({ id: 984, name: "Last-minute delivery", zone: 12, level: 1, timeLimit: 120 });
+    data.quests = [delivery];
+    data.questById = new Map([[delivery.id, delivery]]);
+    const captured = 1_796_200_000_000;
+    const player = { ...character, zone: 12, x: 50, y: 50, updatedAt: new Date(captured).toISOString(),
+      questLog: [{ title: delivery.name, questId: delivery.id, timeLeftSeconds: 120, readyForTurnIn: true }] };
+    const clock = vi.spyOn(Date, "now").mockReturnValue(captured);
+    let attempts = 0;
+    try {
+      const result = await createRoutePlanner(data, { character: player, preferences })({ onProgress: progress => {
+        if (progress.phase !== "done") return;
+        if (++attempts > 2) throw new Error("Retried with the expired clock");
+        clock.mockReturnValue(captured + 180_000);
+      } });
+      expect(attempts).toBe(2);
+      expect(result.steps.some(step => step.questId === delivery.id)).toBe(false);
+    } finally { clock.mockRestore(); }
+  });
+
   it("delivers a carried timed quest across a zone boundary before starting a new chain", async () => {
     const data = dataset();
     const delivery = quest({ id: 985, name: "Deliver before nightfall", zone: 13, level: 1, timeLimit: 3600 });
@@ -4498,3 +4519,24 @@ it("acquires only the remaining items on a partially completed carried quest", a
 });
 
 
+
+it.each(["new", "ready"] as const)("can cross the zone border for a faster %s quest while retaining the regional alternative", async (status) => {
+  const data = dataset();
+  const far = npc(701, 12, 95, 95, "Western trainer");
+  const near = npc(702, 13, 10, 10, "Border hermit");
+  data.quests = [quest({id: 701, name: "Distant errands", level: 1, zone: 12, start: far, end: far, xp: 200}),
+    quest({id: 702, name: "Across the border", level: 1, zone: 13, start: near, end: near, xp: 200})];
+  data.questById = new Map(data.quests.map(q => [q.id, q]));
+  for (const zone of data.zones) if (zone.map) {
+    zone.map.bounds = { map: 0, minX: -10000, maxX: 10000, minY: -10000, maxY: 10000 };
+  }
+  const request = { character: { ...character, zone: 12, x: 10, y: 10,
+    questLog: status === "ready" ? [{ questId: 702, title: "Across the border", readyForTurnIn: true }] : [] },
+    preferences: { ...preferences, targetLevel: 2 } };
+  const local = await planRoute(data, request);
+  const cross = await planRoute(data, request, { compareZoneVisits: true });
+  expect(local.steps.find(s => s.kind === "turnin")?.questId).toBe(701);
+  expect(cross.steps.find(s => s.kind === "turnin")?.questId).toBe(702);
+  expect(cross.summary.estimatedMinutes).toBeLessThan(local.summary.estimatedMinutes);
+  expect(cross.summary.reachedLevel).toBe(local.summary.reachedLevel);
+});

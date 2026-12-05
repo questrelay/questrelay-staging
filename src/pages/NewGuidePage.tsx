@@ -196,6 +196,10 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
     );
   }
 
+  const trainingChoices = [
+    ...(preferences.routineClassTraining ? ["Class trainer visits"] : []),
+    ...(preferences.professionTargets ?? []).map(({id, target}) => `${professionName(dataset, id)} ${target}`),
+  ];
   return (
     <div className="page wide wizard-page">
       <PageHeader
@@ -312,6 +316,7 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
                 <div><span>Dungeons</span><strong>{preferences.dungeons.length ? `${preferences.dungeons.length} selected${mandatoryDungeonCount ? ` · ${mandatoryDungeonCount} required` : ""}` : "None"}</strong></div>
                 <div><span>Reputation goals</span><strong>{preferences.reputationGoals.length ? `${preferences.reputationGoals.length} selected` : "None"}</strong></div>
                 <div><span>Class quests</span><strong>{preferences.includeClassQuests ? "Included" : "Excluded"}</strong></div>
+                {trainingChoices.length > 0 && <div><span>Training</span><strong>{trainingChoices.join(", ")}</strong></div>}
                 <div><span>Outdoor combat</span><strong>{preferences.allowGroupQuests ? "Group" : "Solo"}</strong></div>
                 <div><span>Professions</span><strong>{preferences.professions.length ? preferences.professions.map((id) => professionName(dataset, id)).join(", ") : "None"}</strong></div>
               </div>
@@ -421,6 +426,11 @@ export function NewGuidePage({ regenerateId }: { regenerateId?: string } = {}) {
                   <strong>{preferredZones.length ? `${preferredZones.length} preferred zones` : "All zones open"}</strong>
                   <span>{preferences.allowGroupQuests ? "Outdoor group" : "Solo outdoors"} · {excludedZones.length ? `${excludedZones.length} excluded` : "No zones excluded"} · {preferences.dungeons.length ? `${preferences.dungeons.length} dungeons selected${mandatoryDungeonCount ? ` (${mandatoryDungeonCount} required)` : ""}` : "no dungeons"}</span>
                 </div>
+                {trainingChoices.length > 0 && <div className="review-card">
+                  <span className="eyebrow">Training</span>
+                  <strong>{trainingChoices.join(", ")}</strong>
+                  <span>Travel estimates exclude time gathering materials and practicing skills.</span>
+                </div>}
                 <div className="review-card">
                   <span className="eyebrow">Professions</span>
                   <strong>{preferences.professions.length ? preferences.professions.map((id) => professionName(dataset, id)).join(", ") : "None selected"}</strong>

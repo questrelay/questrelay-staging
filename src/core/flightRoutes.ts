@@ -1,5 +1,6 @@
 import type { Dataset, FlightKnowledge, FlightPoint, FlightTransport, TaxiMenu } from "./types";
 import { terrainTravelMinutes, worldDistance } from "./data";
+import type { PassengerPhase, PassengerTimetable } from "./types";
 
 /** Legacy taxi APIs supply localized names. A name only identifies a station
  * when it matches exactly one entry in the character's faction network. */
@@ -48,9 +49,15 @@ interface TravelLeg {
   usesGroundMount?: boolean;
   startsFlight?: boolean;
   boardingMinutes?: number;
+  /** Part of boardingMinutes spent on shore before the vessel arrives. */
+  dockWaitMinutes?: number;
+  passengerStops?: FlightPoint[];
+  timetable?: PassengerTimetable;
   /** Undiscounted copper for this taxi edge. Older catalogs can lack a quote. */
   fareCopper?: number;
   observedFare?: true;
+  /** Elapsed airborne time for this complete observed ticket, attached to its first leg. */
+  measuredTicketMinutes?: number;
   /** First edge of a through ticket whose stops were recorded on a Forever taxi map. */
   recordedItinerary?: true;
 }
@@ -67,6 +74,7 @@ interface FlightSearch {
   connections: Map<number, Connection[]>;
   fastest: Map<number, Map<number, StationPath[]>>;
   affordable: Map<number, Map<number, StationPath[]>>;
+  timed: Map<string, Map<number, StationPath[]>>;
 }
 
 interface StationPath {
@@ -77,6 +85,7 @@ interface StationPath {
   previous?: StationPath;
   connection?: Connection;
   boardingMinutes?: number;
+  dockWaitMinutes?: number;
   legs?: TravelLeg[];
 }
 
@@ -90,12 +99,45 @@ function arrivalMode(kind: TravelLeg["kind"]): StationPath["arrival"] {
 
 export const LEARN_FLIGHT_MINUTES = 0.25;
 
+export function passengerDepartureWaitMinutes(cycleSeconds: number, departureOffsetSeconds: number, phase?: PassengerPhase, atSeconds?: number): number {
+  if (!phase || atSeconds == null || atSeconds < phase.validFromSeconds || atSeconds >= phase.validUntilSeconds) return cycleSeconds / 120;
+  const sinceDeparture = (atSeconds - phase.cycleStartSeconds - departureOffsetSeconds) % cycleSeconds;
+  const remaining = sinceDeparture < 0 ? -sinceDeparture : cycleSeconds - sinceDeparture;
+  // Unix epoch floats lose fractions of a microsecond when adding a loop.
+  return (remaining < 0.000001 ? cycleSeconds : remaining) / 60;
+}
+
+function passengerBoarding(timetable: PassengerTimetable, phase?: PassengerPhase, at?: number) {
+  const { cycleSeconds: cycle, dwellSeconds: dwell, arrivalOffsetSeconds: offset } = timetable;
+  const boardingMinutes = passengerDepartureWaitMinutes(cycle, offset + dwell, phase, at);
+  if (phase && at != null && at >= phase.validFromSeconds && at < phase.validUntilSeconds)
+    return { boardingMinutes, dockWaitMinutes: Math.max(0, boardingMinutes - dwell / 60) };
+  // A random arrival during the dwell boards immediately and waits out the
+  // remaining dwell on deck. Otherwise it waits for the vessel and the full dwell.
+  return { boardingMinutes, dockWaitMinutes: (cycle - dwell) ** 2 / (2 * cycle * 60) };
+}
+
 export function transitFare(legs: readonly TravelLeg[]): number {
   return legs.reduce((sum, leg) => sum + (leg.kind === "taxi" ? leg.fareCopper ?? Infinity : 0), 0);
 }
 
-type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTransports" | "terrain" | "groundMountBonus"> &
-  Partial<Pick<Dataset, "zoneById" | "druidFlights" | "throughFlights">>;
+export function rideMinutes(legs: readonly TravelLeg[]): number {
+  let total = 0;
+  let measuredTicket = false;
+  for (const leg of legs) {
+    if (leg.kind !== "taxi" || leg.startsFlight) measuredTicket = false;
+    if (leg.measuredTicketMinutes !== undefined) {
+      measuredTicket = true;
+      total += leg.measuredTicketMinutes;
+    } else if (!measuredTicket) {
+      total += leg.minutes;
+    }
+  }
+  return total;
+}
+
+type FlightNetwork = Pick<Dataset, "flightById" | "flightEdges" | "flightTransports" | "passengerPhases" | "terrain" | "groundMountBonus"> &
+  Partial<Pick<Dataset, "zoneById" | "druidFlights" | "throughFlights" | "taxiRideSeconds">>;
 
 /** Each variation uses the same faction-filtered network. Search once per
  * departure station, including unreachable destinations, and reuse the legs. */
@@ -110,7 +152,8 @@ export class FlightRoutes {
   private readonly blocked = new Map<number, Set<number>>();
   private readonly availableFrom: [number, number][];
 
-  constructor(private readonly dataset: FlightNetwork, knowledge?: FlightKnowledge, readonly taxiMenu?: TaxiMenu) {
+  constructor(private readonly dataset: FlightNetwork, knowledge?: FlightKnowledge, readonly taxiMenu?: TaxiMenu,
+    private readonly frequentFlierRank = taxiMenu?.flierRank) {
     this.known = knowledge && new Set(knowledge.known);
     this.availableFrom = knowledge?.availableFrom ?? [];
     this.unavailable = new Set(knowledge?.unavailable?.filter(id => !this.known?.has(id)));
@@ -123,6 +166,16 @@ export class FlightRoutes {
 
   canBook(from: number, to: number): boolean {
     return !this.unavailable.has(to) && !this.blocked.get(from)?.has(to);
+  }
+
+  get hasPassengerPhases(): boolean { return !!this.dataset.passengerPhases?.size; }
+
+  hasPassengerPhaseAt(seconds: number): boolean {
+    if (!this.dataset.passengerPhases) return false;
+    for (const phase of this.dataset.passengerPhases.values()) {
+      if (seconds >= phase.validFromSeconds && seconds < phase.validUntilSeconds) return true;
+    }
+    return false;
   }
 
   /** Without a recorded itinerary, price a destination click only when every
@@ -179,7 +232,7 @@ export class FlightRoutes {
         unavailable: remaining,
         availableFrom: this.availableFrom,
         unavailableFrom: [...this.blocked].flatMap(([from, stops]) => [...stops].map((to): [number, number] => [from, to])),
-      }, this.taxiMenu);
+      }, this.taxiMenu, this.frequentFlierRank);
       network.equivalentKnowledge = states;
       if (states.size >= 256) states.clear();
       states.set(key, new WeakRef(network));
@@ -188,23 +241,26 @@ export class FlightRoutes {
     return network;
   }
 
-  path(fromId: number, toId: number, budget = Infinity, priced = Number.isFinite(budget), openingTaxi = false): readonly TravelLeg[] | null {
+  path(fromId: number, toId: number, budget = Infinity, priced = Number.isFinite(budget), openingTaxi = false,
+    departureSeconds?: number): readonly TravelLeg[] | null {
     if (fromId === toId) return null;
     const opening = openingTaxi && fromId === this.taxiMenu?.from;
     const key = Number(priced) + (opening ? 2 : 0);
     let search = this.searches.get(key);
     if (!search) {
-      this.searches.set(key, search = { priced, opening, connections: new Map(), fastest: new Map(), affordable: new Map() });
+      this.searches.set(key, search = { priced, opening, connections: new Map(), fastest: new Map(), affordable: new Map(), timed: new Map() });
     }
-    const best = this.stationPaths(fromId, search, false).get(toId)?.[0];
+    const clock = departureSeconds != null && this.hasPassengerPhaseAt(departureSeconds) ? departureSeconds : undefined;
+    const best = this.stationPaths(fromId, search, false, clock).get(toId)?.[0];
     if (!best) return null;
-    const chosen = best.fare <= budget ? best : this.stationPaths(fromId, search, true).get(toId)?.find(p => p.fare <= budget);
+    const chosen = best.fare <= budget ? best : this.stationPaths(fromId, search, true, clock).get(toId)?.find(p => p.fare <= budget);
     if (!chosen) return null;
     if (!chosen.legs) {
       const segments: TravelLeg[][] = [];
       for (let leg: StationPath | undefined = chosen; leg?.connection; leg = leg.previous) {
         const [head, ...rest] = leg.connection.legs;
-        segments.push([{ ...head, boardingMinutes: leg.boardingMinutes, startsFlight: head.kind === "taxi" }, ...rest]);
+        segments.push([{ ...head, boardingMinutes: leg.boardingMinutes, dockWaitMinutes: leg.dockWaitMinutes,
+          startsFlight: head.kind === "taxi" }, ...rest]);
       }
       chosen.legs = segments.reverse().flat();
     }
@@ -214,9 +270,10 @@ export class FlightRoutes {
   /** Search between complete bookable rides. The arrival mode determines
    * the next boarding cost. Within that state, a slower,
    * cheaper arrival is retained when the fastest journey exceeds the wallet. */
-  private stationPaths(from: number, search: FlightSearch, alternatives: boolean): Map<number, StationPath[]> {
+  private stationPaths(from: number, search: FlightSearch, alternatives: boolean, departure?: number): Map<number, StationPath[]> {
     const trees = alternatives ? search.affordable : search.fastest;
-    const cached = trees.get(from);
+    const timedKey = departure == null ? undefined : `${from}/${departure}/${alternatives}`;
+    const cached = timedKey == null ? trees.get(from) : search.timed.get(timedKey);
     if (cached) return cached;
     const start: StationPath = { station: from, arrival: "ground", minutes: 0, fare: 0 };
     const states = new Map<StationPath["arrival"], Map<number, StationPath[]>>([["ground", new Map([[from, [start]]])]]);
@@ -233,14 +290,21 @@ export class FlightRoutes {
         for (const leg of this.outgoing(from)) {
           const fare = offers.get(leg.to.id);
           if (leg.kind === "taxi" && fare !== undefined && this.canBook(from, leg.to.id))
-            connections.push({ legs: [{ ...leg, fareCopper: fare, observedFare: true }], minutes: leg.minutes, fare });
+            connections.push(this.timedTicket([from, leg.to.id], [{ ...leg, fareCopper: fare, observedFare: true }]));
         }
       }
       for (const connection of connections) {
         const leg = connection.legs[0];
+        // Every onward landing on this vessel was already offered at its
+        // boarding stop. Rounding a timestamp at the intermediate pier must
+        // not turn a through sailing into two separate boarding instructions.
+        if (leg.timetable && current.connection?.legs[0].timetable?.route === leg.timetable.route) continue;
         const station = connection.legs[connection.legs.length - 1].to.id;
         const arrival = arrivalMode(leg.kind);
-        const boardingMinutes = arrival !== "ground" && (current.arrival === "ground" || (arrival === "taxi" && current.arrival === "taxi")) ? 1 : 0;
+        const boarding = leg.timetable && passengerBoarding(leg.timetable, this.dataset.passengerPhases?.get(leg.timetable.route),
+          departure == null ? undefined : departure + current.minutes * 60);
+        const boardingMinutes = boarding?.boardingMinutes ??
+          (arrival !== "ground" && (current.arrival === "ground" || (arrival === "taxi" && current.arrival === "taxi")) ? 1 : 0);
         const learn = leg.kind === "taxi" && this.unavailable.has(leg.from.id) ? LEARN_FLIGHT_MINUTES : 0;
         const minutes = current.minutes + boardingMinutes + learn + connection.minutes;
         const fare = current.fare + connection.fare;
@@ -249,7 +313,8 @@ export class FlightRoutes {
         if (!arrivals) states.set(arrival, arrivals = new Map());
         const competing = arrivals.get(station);
         if (competing?.some(p => p.minutes <= minutes && (!alternatives || p.fare <= fare))) continue;
-        const next: StationPath = { station, arrival, previous: current, connection, boardingMinutes, minutes, fare };
+        const next: StationPath = { station, arrival, previous: current, connection, boardingMinutes,
+          dockWaitMinutes: boarding?.dockWaitMinutes, minutes, fare };
         const retained = alternatives && competing ? competing.filter(p => p.minutes < minutes || p.fare < fare) : [];
         retained.push(next);
         arrivals.set(station, retained);
@@ -265,7 +330,11 @@ export class FlightRoutes {
       }
     }
     for (const paths of results.values()) paths.sort((a, b) => a.minutes - b.minutes || a.fare - b.fare);
-    trees.set(from, results);
+    if (timedKey == null) trees.set(from, results);
+    else {
+      if (search.timed.size >= 128) search.timed.clear();
+      search.timed.set(timedKey, results);
+    }
     return results;
   }
 
@@ -281,7 +350,16 @@ export class FlightRoutes {
       if (!edge) return;
       legs.push(i === 1 ? { ...edge, recordedItinerary: true } : edge);
     }
-    return { legs, minutes: legs.reduce((sum, leg) => sum + leg.minutes, 0), fare: transitFare(legs) };
+    return this.timedTicket(stops, legs);
+  }
+
+  private timedTicket(stops: number[], legs: TravelLeg[]): Connection {
+    const seconds = this.dataset.taxiRideSeconds?.[stops.join("/")];
+    if (seconds !== undefined) {
+      const measuredTicketMinutes = seconds / 60 / (this.frequentFlierRank === 1 ? 1.2 : 1);
+      legs[0] = { ...legs[0], measuredTicketMinutes };
+    }
+    return { legs, minutes: rideMinutes(legs), fare: transitFare(legs) };
   }
 
   /** A priced through ticket needs a recorded or unambiguous itinerary. A player
@@ -312,6 +390,13 @@ export class FlightRoutes {
         tickets.set(leg.to.id, [...options.filter(p => priced && (p.minutes < minutes || p.fare < fare)), next]);
         queue.push(next);
       }
+    }
+    // The map quotes one ticket per destination. An observed direct ticket
+    // replaces the synthetic route to that stop, but its time must never
+    // become the duration of an intermediate hop on a different ticket.
+    for (const leg of this.outgoing(from)) {
+      if (leg.kind !== "taxi" || this.dataset.taxiRideSeconds?.[[from, leg.to.id].join("/")] === undefined) continue;
+      tickets.set(leg.to.id, [this.timedTicket([from, leg.to.id], [leg])]);
     }
     for (const stops of this.dataset.throughFlights?.get(from) ?? []) {
       const ticket = this.recordedTicket(stops);
@@ -345,6 +430,7 @@ export class FlightRoutes {
         minutes = Math.max(1.5, (yards ?? 0) / (30 * 60));
       }
       const fareCopper = Number.isSafeInteger(edge.cost) && edge.cost >= 0 ? edge.cost : undefined;
+      if (kind === "taxi" && this.frequentFlierRank === 1) minutes /= 1.2;
       legs.push({ from, to, kind, minutes, fareCopper });
     }
     for (const edge of this.dataset.flightTransports.get(id) ?? []) {
@@ -355,6 +441,24 @@ export class FlightRoutes {
         if (yards === undefined || !Number.isFinite(yards)) continue;
         const minutes = terrainTravelMinutes(this.dataset, from, to, yards);
         legs.push({ from, to, kind: edge.kind, minutes, ...(minutes < yards / 420 && { usesGroundMount: true }) });
+      } else if (edge.timetable) {
+        const timetable = edge.timetable;
+        let stop = to, minutes = edge.minutes;
+        const intermediate: FlightPoint[] = [];
+        // Offer each possible landing on this sailing. Reaching an intermediate
+        // dock by land never grants an onward ride without a new boarding.
+        while (stop.id !== from.id && !intermediate.some(p => p.id === stop.id)) {
+          legs.push({ from, to: stop, kind: edge.kind, minutes, timetable,
+            ...(intermediate.length && { passengerStops: [...intermediate] }) });
+          const onward = this.dataset.flightTransports.get(stop.id)?.find(next =>
+            next.kind !== "walk" && next.timetable?.route === timetable.route);
+          if (!onward || onward.kind === "walk" || !onward.timetable || onward.to === from.id) break;
+          const landing = this.dataset.flightById.get(onward.to);
+          if (!landing) break;
+          minutes += onward.timetable.dwellSeconds / 60 + onward.minutes;
+          intermediate.push(stop);
+          stop = landing;
+        }
       } else {
         legs.push({ from, to, kind: edge.kind, minutes: edge.minutes });
       }

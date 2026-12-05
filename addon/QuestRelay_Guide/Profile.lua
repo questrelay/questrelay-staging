@@ -566,12 +566,23 @@ function QuestRelay:QuestSpellKnown(id)
   if modern ~= nil or player ~= nil or legacy ~= nil then return false end
 end
 
-function QuestRelay:KnownQuestSpells()
-  local spells, checked = {}, {}
+function QuestRelay:KnownQuestSpells(class, professions)
+  local spells, checked, seen = {}, {}, {}
   for _, id in ipairs(self.QuestGateSpells or {}) do
+    seen[id] = true
     local known = self:QuestSpellKnown(id)
     if known then spells[#spells + 1] = id end
     if known ~= nil then checked[#checked + 1] = id end
+  end
+  local function includeTraining(ids)
+    for _, id in ipairs(ids or {}) do
+      if not seen[id] and self:QuestSpellKnown(id) then spells[#spells+1] = id end
+      seen[id] = true
+    end
+  end
+  includeTraining(self.ClassTrainingSpells and self.ClassTrainingSpells[class])
+  for _, profession in ipairs(professions or {}) do
+    includeTraining(self.ProfessionTrainingSpells and self.ProfessionTrainingSpells[profession.id])
   end
   return #spells > 0 and spells or nil, #checked > 0 and checked or nil
 end
@@ -782,6 +793,62 @@ local function classTravelSnapshot(class, level)
     mana=mana, manaCost=row.cost, castMs=info.castTime}
 end
 
+-- A MapUtils observation has no permanent layer identifier. Only use a personal
+-- reading made after the last change of world, group or shard in this session.
+local passengerSince, transferPending
+if CreateFrame and GetServerTime then
+  local watch = CreateFrame("Frame")
+  local transferEvents = true
+  for _, event in ipairs({"PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "GROUP_JOINED", "GROUP_LEFT",
+      "SHARD_TRANSFER_IMMINENT", "SHARD_TRANSFER_CANCELLED", "SHARD_TRANSFER"}) do
+    if not pcall(watch.RegisterEvent, watch, event) then transferEvents = false end
+  end
+  if transferEvents then
+    watch:SetScript("OnEvent", function(_, event)
+      passengerSince = GetServerTime()
+      transferPending = event == "SHARD_TRANSFER_IMMINENT" or event == "PLAYER_LEAVING_WORLD" or
+        (transferPending and (event == "GROUP_JOINED" or event == "GROUP_LEFT"))
+    end)
+  end
+end
+
+function QuestRelay:PassengerSnapshot()
+  if not passengerSince or transferPending or not GetBuildInfo or not UnitGUID or not GetRealmName then return end
+  local info = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+  if not info then return end
+  local ok, version = pcall(info, "MapUtils", "Version")
+  if not ok or version ~= "1.10.4" then return end
+  local store = type(MAUTTAB) == "table" and MAUTTAB.TRANSPORTSYNC
+  store = type(store) == "table" and store.forever
+  if type(store) ~= "table" then return end
+  local build, now = select(2, GetBuildInfo()), GetServerTime()
+  local routes = {}
+  for id = 1, 32 do
+    local r = store[id]
+    if type(r) == "table" and r.s == "self" and tostring(r.b) == tostring(build) and type(r.t) == "number"
+      and r.t >= passengerSince + 1 and r.t <= now + 1 and now - r.t < 900 and
+      type(r.p) == "number" and r.p >= 0 and r.p < 3600 then
+      routes[#routes + 1] = {id, r.p, r.t}
+    end
+  end
+  if #routes > 0 then return {realm=GetRealmName(), playerGuid=UnitGUID("player"), build=tonumber(build),
+    since=passengerSince, routes=routes} end
+end
+
+function QuestRelay:ProfessionProgressText(step)
+  local goal = step and step.professionProgress
+  if not goal then return end
+  local target = goal.skill or goal.cap
+  if not target then return end
+  for _, row in ipairs(self:Professions() or {}) do
+    if row.id == goal.id then
+      local value = (goal.skill and row.skill or row.max) or 0
+      return string.format("%s %s: %d / %d", row.name, goal.skill and "skill" or "trained cap", value, target), value >= target
+    end
+  end
+  return "Learn the profession to begin", false
+end
+
 function QuestRelay:BuildProfile()
   local zoneName, x, y, zone = self:PlayerPos()
   local onTaxi = mountCheck(UnitOnTaxi, true, "player")
@@ -797,9 +864,10 @@ function QuestRelay:BuildProfile()
   local okReputations, reputations = pcall(function() return self:Reputations() end)
   if not okReputations or type(reputations) ~= "table" then reputations = {} end
   local bagsOk, bagItems, bagFreeSlots, bagStackSizes, bagSplitStacks = pcall(self.BagItems, self)
-  local knownSpells, checkedSpells = self:KnownQuestSpells()
-  local mountSpells, mountBuild = self:UsableMountSpells()
   local class = self:ClassID()
+  local professions = self:Professions()
+  local knownSpells, checkedSpells = self:KnownQuestSpells(class, professions)
+  local mountSpells, mountBuild = self:UsableMountSpells()
   local door, doorBuild
   if zone then door, doorBuild = self:NearbyInstanceDoor(zone, zoneName) end
   local travelOk, classTravel
@@ -817,6 +885,7 @@ function QuestRelay:BuildProfile()
     hearth = hearth,
     merchantsFavor = self:MerchantsFavor(),
     diplomatRank = self.ProfileDiplomatRank and self:ProfileDiplomatRank(),
+    frequentFlierRank = self.ProfileFrequentFlierRank and self:ProfileFrequentFlierRank(),
     moneyCopper = GetMoney and GetMoney() or nil,
     hearthCooldownSeconds = self:HearthCooldownSeconds(),
     flightPoints = self:FlightKnowledge(),
@@ -824,6 +893,7 @@ function QuestRelay:BuildProfile()
     onTaxi = onTaxi and true or nil,
     zone = zone,
     tramPlatform = tramPlatform(zone),
+    passengerSnapshot = self:PassengerSnapshot(),
     instanceExit = door and {trigger = door, build = doorBuild} or nil,
     x = x,
     y = y,
@@ -833,7 +903,7 @@ function QuestRelay:BuildProfile()
     usableMountSpells = mountSpells, usableMountBuild = mountBuild,
     classTravel = travelOk and classTravel or nil,
     questLog = self:QuestLog(),
-    professions = self:Professions(),
+    professions = professions,
     bagItems = bagsOk and bagItems or nil,
     equippedTrinkets = self:EquippedTrinkets(),
     equippedGear = self:EquippedGear(),
@@ -855,6 +925,13 @@ function QuestRelay:ProfileJSON()
   parts[#parts + 1] = "{"
   parts[#parts + 1] = '"name":' .. jsonString(profile.name) .. ","
   parts[#parts + 1] = '"realm":' .. jsonString(profile.realm) .. ","
+  local transit = profile.passengerSnapshot
+  if transit then
+    local entries = {}
+    for _, r in ipairs(transit.routes) do entries[#entries+1] = string.format("[%d,%.4f,%.4f]", r[1], r[2], r[3]) end
+    parts[#parts+1] = '"passengerSnapshot":{"realm":' .. jsonString(transit.realm) .. ',"playerGuid":' .. jsonString(transit.playerGuid)
+      .. ',"build":' .. transit.build .. ',"since":' .. transit.since .. ',"routes":[' .. table.concat(entries, ",") .. ']},'
+  end
   if profile.playerGuid then parts[#parts + 1] = '"playerGuid":' .. jsonString(profile.playerGuid) .. "," end
   parts[#parts + 1] = '"race":' .. tostring(profile.race or 0) .. ","
   parts[#parts + 1] = '"class":' .. tostring(profile.class or 0) .. ","
@@ -874,6 +951,9 @@ function QuestRelay:ProfileJSON()
   if profile.tramPlatform then parts[#parts + 1] = '"tramPlatform":' .. profile.tramPlatform .. "," end
   if profile.diplomatRank ~= nil then
     parts[#parts + 1] = '"diplomatRank":' .. profile.diplomatRank .. ","
+  end
+  if profile.frequentFlierRank ~= nil then
+    parts[#parts + 1] = '"frequentFlierRank":' .. profile.frequentFlierRank .. ","
   end
   if profile.merchantsFavor ~= nil then
     parts[#parts + 1] = '"merchantsFavor":' .. tostring(profile.merchantsFavor) .. ","

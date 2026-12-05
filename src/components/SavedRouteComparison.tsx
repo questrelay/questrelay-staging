@@ -1,3 +1,4 @@
+import { hasManualTraining, trainingCoverage } from "../core/trainingPreferences";
 import { useMemo, useState } from "react";
 import { classInfo, raceInfo } from "../core/data";
 import { formatDuration, standingLabel } from "../core/guide";
@@ -45,7 +46,12 @@ function RouteOverview({ label, dataset, guide, figures }: { label: string; data
             </span>
           </li>)}</ul>}
       </dd></div>
-      <div><dt>Predicted duration</dt><dd>{figures.minutes == null ? unknown : formatDuration(figures.minutes)}</dd></div>
+      {!!guide.preferences.professionTargets?.length && <div><dt>Profession targets</dt><dd><ul>
+        {trainingCoverage(guide.preferences, profile, guide.steps).map(row => <li key={row.id}>
+          {dataset.meta.professions.find(p => p.id === row.id)?.name ?? "Profession"} · {row.planned} / {row.target} skill planned
+        </li>)}
+      </ul></dd></div>}
+      <div><dt>{hasManualTraining(guide.steps) ? "Duration excluding training and practice" : "Predicted duration"}</dt><dd>{figures.minutes == null ? unknown : formatDuration(figures.minutes)}</dd></div>
       <div><dt>Predicted XP</dt><dd>{figures.xp == null ? unknown : number.format(figures.xp)}</dd></div>
       <div><dt>Quest turn-ins</dt><dd>{number.format(figures.turnIns)}</dd></div>
     </dl>

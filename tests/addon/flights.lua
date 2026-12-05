@@ -162,7 +162,10 @@ end
 exported(0)
 diplomat=5;exported(5)
 rank=1;diplomat=2;exported(2)
+assert(not QuestRelay:ProfileTaxiMenu() and QuestRelay:ProfileJSON():find('"frequentFlierRank":1',1,true),
+  "export the committed speed perk away from the boarding menu")
 rank, staged = 0, true; exported(2); assert(not QuestRelay:ProfileTaxiMenu())
+assert(not QuestRelay:ProfileJSON():find('"frequentFlierRank"',1,true), "a staged rank is unknown")
 staged, draft = false, true; exported(nil); assert(QuestRelay:ProfileTaxiMenu())
 draft=false;config=703;diplomat=3;exported(3)
 hideRank=true;exported(nil)

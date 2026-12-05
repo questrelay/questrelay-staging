@@ -615,7 +615,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return { ...current, guides: [...current.guides, guide], progress: { ...current.progress, [id]: progress } };
     }, "Could not save the edited copy. Check available storage and try again.", epoch, structural ? draft.timedStartBy : undefined);
     if (!library && structural && routeTimerExpired(draft)) {
-      throw new Error("The timed hand-in window has expired. Sync your current quest log and regenerate the guide before editing its order.");
+      throw new Error(draft.timedStartReason === "sailing" ? "The sailing estimate has expired. Regenerate the guide before editing its order."
+        : "The timed hand-in window has expired. Sync your current quest log and regenerate the guide before editing its order.");
     }
     return library?.guides.find(g => g.id === id) ?? null;
   }, [profile, saveLibrary]);

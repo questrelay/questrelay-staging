@@ -562,7 +562,9 @@ function QuestRelay:RefreshCompass()
   else
     frame.navigationStep = step
     updateBearing(self, step)
-    if step.shoppingItem then
+    if step.professionProgress then
+      detail = self:ProfessionProgressText(step)
+    elseif step.shoppingItem then
       detail = self:ShoppingProgressText(step)
     elseif #focused == 0 and not detail then
       detail = compassHint(destination)

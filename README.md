@@ -123,10 +123,18 @@ example, 300 Skinning with a +10 bonus qualifies for a 310-skill Core Hound.
 Sync while your gathering gear or lure is active. Earlier addon exports
 provide the trained rank only.
 
+In **New guide → Your journey → Training**, choose routine class trainer visits or
+set a target base skill for a profession. The guide groups eligible class lessons
+at trainer visits as you level. Profession steps identify a trainer, book or
+quest for the next rank, then give gathering or crafting work for skill points.
+The addon tracks the base skill reported by WoW. Craft counts, reagent acquisition
+time and skill gain chances vary. Check the guide for the highest planned skill
+and any missing source. [Forever training coverage](docs/forever-training.md)
+
 ### Compare or edit a saved guide
 
 In **My guides**, choose **Compare** to see how two routes perform against
-their level, dungeon and reputation goals. Open a guide's **Steps** tab,
+their level, dungeon, reputation and profession goals. Open a guide's **Steps** tab,
 select a step, and choose **Edit a copy** to attach a personal note.
 
 For a newly generated route with a reproducible sequence, **Change quest
@@ -475,10 +483,11 @@ guards for optional modern APIs.
   Other repeatables list the materials needed. Daily resets, material
   availability and Forever-specific rates can affect the result. The guide
   reports remaining shortfalls for each target.
-- **Profession and class training.** The planner reads profession ranks and
-  bonuses, checks quest and gathering requirements, and routes specific trainer
-  lessons and class unlocks. A full profession skill-up route or a schedule
-  for learning every class ability is outside its current coverage.
+- **Training coverage.** Trainer menus, recipe sources, materials and the
+  character's level can limit which profession targets a route covers. The guide
+  reports the planned skill and the next blocker. Some class visits ask you to
+  check the trainer's services. Ordinary class and profession lessons are manual.
+  [Class and profession coverage](docs/forever-training.md)
 - **Character sync is desktop-first.** The browser accepts a pasted profile.
 - **No accounts, no cloud, no telemetry.** Guides are local; share them as
   files or addon strings.
@@ -487,20 +496,25 @@ guards for optional modern APIs.
 
 Development focuses on WoW Forever.
 
-- **Zone order and travel time.** Compare zone visits using measured taxi
-  times for the exact direction and itinerary. For ships and zeppelins,
-  account separately for the walk to the dock, the wait and the ride.
+- **Zone order and travel time.** The search tries staying in the current region
+  and comparing eligible quests across regions. It uses measured times for 105
+  directed taxi tickets, including through-flights, and timetables for 11
+  passenger services. A fresh personal MapUtils observation can refine the
+  wait for a departure. Other trips use estimates.
   [Forever transport timing sources](docs/passenger-transit.md#timing-sources-for-zone-scheduling)
-- **Profession and class coverage.** Existing routes cover individual
-  lessons such as Camping 101, riding fees and class chains such as the
-  shaman's Air Totem. Broader profession leveling and routine class training
-  are separate possible extensions.
+- **Profession and class training.** The Training tab covers all nine classes
+  and twelve Forever professions. Remaining data work includes unmapped trainers
+  and recipe sources that leave gaps in individual routes.
+  [Profession sources and limits](docs/forever-training.md)
 - **Manual editing and comparison.** Saved-route comparison, notes and
   validated edits to independent quest blocks are implemented.
   [Route editing and comparison plan](docs/superpowers/plans/2026-12-05-route-editing-and-comparison.md)
 - **In-game addon automation.** Dungeon arrival, planned vendor purchases and
   budgeted training assistance build on the existing objective tracking,
-  repairs and junk sales. Additional trainer services require verified Forever data.
+  repairs and junk sales. Live-client checks still outstanding include a paid
+  trainer transaction, a dungeon loading transition, and switching between an
+  original and an edited guide. Each new automatic purchase also needs verified
+  Forever trainer data.
   [Addon automation plan](docs/superpowers/plans/2026-12-05-addon-automation.md)
 
 ## License

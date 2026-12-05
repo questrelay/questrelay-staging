@@ -158,6 +158,120 @@ const guide = {
     xpBreakdown: { quests: 0, mobs: 0, dungeons: 0, exploration: 0 } },
 };
 
+test("Training keeps profession controls reachable by keyboard on desktop and narrow screens", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0] + "#/new");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("tab", { name: "Content" }).press("ArrowRight");
+  const panel = page.getByRole("tabpanel", { name: /^Training/ });
+  const trainingTab = page.getByRole("tab", { name: /^Training/ });
+  await page.waitForFunction(() => document.activeElement?.id === "prefs-tab-training");
+  await page.keyboard.press("Tab");
+  const routine = panel.getByRole("switch", { name: /Visit class trainers/ });
+  if (await panel.evaluate(el => el === document.activeElement)) await page.keyboard.press("Tab");
+  assert.ok(await routine.evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Space");
+  assert.ok(await routine.isChecked());
+  const profession = panel.getByRole("checkbox", { name: "Leatherworking", exact: true });
+  await profession.press("Space");
+  await page.keyboard.press("Tab");
+  const target = panel.getByRole("spinbutton", { name: "Leatherworking target skill" });
+  assert.ok(await target.evaluate(el => el === document.activeElement));
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const field = await target.boundingBox();
+    const group = await panel.getByRole("group", { name: "Primary professions" }).boundingBox();
+    assert.ok(field.x + field.width <= group.x + group.width + 1, `Target extends outside its group at ${width}px`);
+  }
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 600 }]) {
+    await page.setViewportSize(viewport);
+    const last = panel.getByRole("group", { name: "Primary professions" }).getByRole("checkbox").last();
+    await last.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    assert.ok(await last.evaluate(el => el === document.activeElement));
+    const field = await last.boundingBox();
+    const reset = await page.getByRole("button", { name: "Reset choices" }).boundingBox();
+    assert.ok(field.y >= 0 && field.y + field.height <= reset.y, `Focused profession overlaps footer at ${viewport.width}px`);
+  }
+  await trainingTab.press("ArrowLeft");
+  await page.getByRole("tabpanel", { name: "Content" }).waitFor();
+});
+
+test("Training preserves the last valid skill, enforces learned primary slots and saves goals with the guide", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(guide => {
+    if (!localStorage.getItem("questrelay.v1.guides")) {
+      localStorage.setItem("questrelay.v1.guides", JSON.stringify([guide]));
+    }
+  }, { ...guide, character: { ...guide.character, race: 1, level: 4,
+    professions: [{ id: 0, name: "Jewelcrafting", skill: 12, max: 75 },
+      { id: 773, name: "Inscription", skill: 0, max: 0 }] },
+    summary: { ...guide.summary, startLevel: 4, targetLevel: 5 }, generationSettings: { workers: 1, budgetMs: 10000 } });
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+  const tab = page.getByRole("tab", { name: /^Training/ });
+  const panel = page.getByRole("tabpanel", { name: /^Training/ });
+  const routine = panel.getByRole("switch", { name: /Visit class trainers/ });
+  const alchemy = panel.getByRole("checkbox", { name: "Alchemy", exact: true });
+  const skill = panel.getByRole("spinbutton", { name: "Alchemy target skill" });
+  const firstAid = panel.getByRole("checkbox", { name: "First Aid", exact: true });
+  const aidSkill = panel.getByRole("spinbutton", { name: "First Aid target skill" });
+  const third = panel.getByRole("checkbox", { name: "Skinning", exact: true });
+  await tab.click();
+  await routine.check();
+  await alchemy.check();
+  await skill.fill("8");
+  await skill.press("Tab");
+  await skill.fill("");
+  await skill.pressSequentially("301");
+  await skill.press("Tab");
+  assert.equal(await skill.inputValue(), "8", "An invalid entry must preserve the previous target");
+  for (const invalid of ["0", "2.5", ""]) {
+    await skill.fill(invalid);
+    assert.equal(await skill.getAttribute("aria-invalid"), "true");
+    const message = await skill.evaluate(el => el.getAttribute("aria-describedby")?.split(" ")
+      .map(id => document.getElementById(id)?.textContent).join(" "));
+    assert.match(message, /1.*300/);
+    await skill.press("Tab");
+    assert.equal(await skill.inputValue(), "8");
+  }
+  assert.ok(await third.isDisabled(), "Jewelcrafting from the older addon format occupies one primary slot");
+  await alchemy.uncheck();
+  assert.ok(await third.isEnabled());
+  await alchemy.check();
+  await firstAid.check();
+  await aidSkill.fill("3");
+  await skill.fill("8");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const review = page.locator(".review-card").filter({ has: page.getByText("Training", { exact: true }) });
+  const choices = await review.innerText();
+  assert.match(choices, /Class trainer visits/);
+  assert.match(choices, /Alchemy 8/);
+  assert.match(choices, /First Aid 3/);
+  await page.getByRole("button", { name: "Regenerate guide", exact: true }).click();
+  await page.getByRole("button", { name: "Apply & save", exact: true }).click({ timeout: 60000 });
+  await page.getByRole("heading", { name: guide.name, exact: true }).waitFor();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.guides"))[0]);
+  assert.deepEqual(saved.preferences.professionTargets, [{ id: 171, target: 8 }, { id: 129, target: 3 }],
+    "Editing a target preserves the order of the selected training stops");
+  assert.ok(saved.steps.some(step => step.kind === "train" && /Warrior training/.test(step.title)));
+  assert.ok(saved.steps.some(step => step.professionProgress?.id === 171 && step.professionProgress.skill === 8));
+  assert.ok(saved.steps.some(step => step.professionProgress?.id === 129 && step.professionProgress.skill === 3));
+  await page.goto(server.resolvedUrls.local[0] + "#/regenerate/shared");
+  await page.reload();
+  await tab.click();
+  assert.ok(await routine.isChecked());
+  assert.equal(await skill.inputValue(), "8");
+  assert.equal(await aidSkill.inputValue(), "3");
+  assert.ok(await third.isDisabled());
+  await page.getByRole("button", { name: "Reset choices" }).click();
+  assert.equal(await routine.isChecked(), false);
+  assert.equal(await alchemy.isChecked(), false);
+  assert.equal(await firstAid.isChecked(), false);
+  assert.ok(await third.isEnabled());
+});
+
 test("Create my first guide imports a compressed addon route from the character paste field", async t => {
   const exported = { ...guide, name: "First saved route", preferences: {
     ...guide.preferences, dungeons: [209], mandatoryDungeons: [209], reputationGoals: [{ factionId: 21, target: "exalted" }],

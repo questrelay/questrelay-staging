@@ -604,11 +604,36 @@ export interface TaxiMenu {
   fares: [destination: number, copper: number][];
 }
 
+export interface PassengerSnapshot {
+  realm: string;
+  playerGuid: string;
+  build: number;
+  /** Server epoch at the last world, group or shard transition. */
+  since: number;
+  routes: [service: number, phase: number, observedAt: number][];
+}
+
+export interface PassengerTimetable {
+  route: number;
+  cycleSeconds: number;
+  arrivalOffsetSeconds: number;
+  dwellSeconds: number;
+}
+
+/** Absolute server seconds. The caller matches the phase to the character's
+ * current realm, build and layer before supplying it to the network. */
+export interface PassengerPhase {
+  cycleStartSeconds: number;
+  validFromSeconds: number;
+  validUntilSeconds: number;
+}
+
 export type FlightTransport = {
   from: number;
   to: number;
   minutes: number;
   kind: "boat" | "zeppelin" | "skycutter" | "tram" | "portal" | "lift";
+  timetable?: PassengerTimetable;
 } | { from: number; to: number; kind: "walk" };
 
 export interface FlightData {
@@ -645,8 +670,11 @@ export interface Dataset {
   druidFlights?: boolean;
   /** Native single-ticket itineraries grouped by departure, including both endpoints. */
   throughFlights?: Map<number, number[][]>;
+  /** Normal-speed seconds for a complete ticket, keyed by its ordered station IDs. */
+  taxiRideSeconds?: Readonly<Record<string, number>>;
   flightEdges: Map<number, { to: number; cost: number; rideMinutes?: number | null; access?: FlightAccess }[]>;
   flightTransports: Map<number, FlightTransport[]>;
+  passengerPhases?: ReadonlyMap<number, PassengerPhase>;
   innByZone: Map<number, Inn[]>;
   children: Map<number, number[]>;
 }
@@ -742,8 +770,10 @@ export interface CharacterProfile {
   merchantsFavor?: number;
   /** Effective rank observed in the committed Forever Legacy tree. */
   diplomatRank?: number;
+  frequentFlierRank?: 0 | 1;
   flightPoints?: FlightKnowledge;
   taxiMenu?: TaxiMenu;
+  passengerSnapshot?: PassengerSnapshot;
   /** Collected mount spells the game confirmed usable by this character at export. */
   usableMountSpells?: number[];
   /** Client build that confirmed mount eligibility. */
@@ -764,6 +794,8 @@ export interface CharacterProfile {
 }
 
 export interface PlanPreferences {
+  routineClassTraining?: boolean;
+  professionTargets?: { id: number; target: number }[];
   targetLevel: number;
   professions: number[];
   preferredZones: number[];
@@ -803,6 +835,7 @@ export interface JourneyOrigin {
 export interface BundleItem { id: number; count: number; result?: number }
 
 export interface GuideStep {
+  professionProgress?: { id: number; skill?: number; cap?: number };
   id: string;
   personalNote?: string;
   trainerLesson?: { trainerId: number; spellId: number };
@@ -866,6 +899,8 @@ export interface GuideStep {
   journeyDestination?: Location;
   /** Portion of this journey's elapsed time spent traveling onward from its final station. */
   landingWalkMinutes?: number;
+  /** Inputs for recalculating departure when an earlier guide action moves the dock arrival. */
+  passengerTiming?: { service: number; departureOffsetSeconds: number; cycleSeconds: number; approachMinutes: number; waitMinutes: number };
   /** Neither the outdoor terrain nor the available transit network connects this leg. */
   manualTransfer?: boolean;
   /** Base fare unless the player's native opening menu supplied the complete ticket price. */
@@ -952,6 +987,7 @@ export interface RouteReplayRecipe {
   startingFlightPoint?: number;
   preferences: PlanPreferences;
   exactDungeonStops: boolean;
+  compareZoneVisits?: boolean;
   reputationSeed?: number;
   preserveDeficits?: [number, number][];
   lockQuestOrder?: true;
@@ -969,8 +1005,9 @@ export interface Guide {
   id: string;
   /** Regenerating an existing library entry starts a new in-game itinerary. */
   routeRevision?: string;
-  /** Latest start in Unix milliseconds for a timed quest already in the imported log. */
+  /** Latest start in Unix milliseconds to make a carried quest deadline or an observed sailing. */
   timedStartBy?: number;
+  timedStartReason?: "sailing";
   name: string;
   createdAt: string;
   edition: Edition;

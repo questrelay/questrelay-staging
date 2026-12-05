@@ -15,6 +15,19 @@ Frequent Flier rank after a reload. [Recorded flights](https://github.com/JIVESC
 [Recording format](https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/DATASETS.md#flights) ·
 [Blizzard’s 71139 Legacy tree UI](https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_LegacySystem/Blizzard_LegacyTree.lua)
 
+Quest Relay derives airborne times for 82 direct tickets and 23 through-tickets
+from Efficient Games' Forever recordings under CC BY 4.0. Run
+`python scripts/recorded-taxi-times.py` to repeat the extraction from nine
+builds, 70790 through 71139. It groups normal-speed rides by the ordered
+stations on one ticket and takes the lower median when at least two rides agree
+within two seconds. The addon uses the direct-ticket results. InFlight's
+Forever measurements corroborate the 74-second Sepulcher–Tarren Mill ride in
+each direction. Its speed calculation also documents the 20% Frequent Flier
+bonus. [Efficient Games recordings](https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf) ·
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ·
+[InFlight's Forever measurements](https://github.com/LudiusMaximus/InFlight/blob/38c6a71a612f9dc0b0fa756f985bc518f21d36e4/Defaults.lua#L22946-L22959) ·
+[Frequent Flier calculation](https://github.com/LudiusMaximus/InFlight/blob/38c6a71a612f9dc0b0fa756f985bc518f21d36e4/Converter.lua#L374-L401)
+
 The Forever quest database, zone metadata, NPC/object/item records, dungeon
 records, reputation catalogs, outdoor walking terrain and map images under `public/data/forever/` are
 derived from the [Factoruide](https://github.com/brouznouf/factoruide) project's

@@ -37,6 +37,52 @@ DOCKS = (
 )
 
 
+# MapUtils 1.10.4 (f7e58fea), selected by the Forever TOC. Each platform's
+# arrival is the sum of the preceding packed point durations; the platform's
+# own duration is its dwell. The published rtt closes the final leg. Keep the
+# full period: MapUtils also expresses its observed epoch modulo that period.
+# (MapUtils route, client path, period in seconds, [(client node, arrival, dwell)])
+TIMETABLES = (
+    (1, 302, 356.28836360078276, ((6747, 0, 60), (6768, 191.139, 60))),
+    (2, 285, 303.4671353784595, ((6283, 0, 60), (6267, 138.314, 60))),
+    (3, 301, 335.2982692023634, ((6725, 0, 60), (6709, 155.978, 60))),
+    (4, 241, 350.8233330757341, ((5047, 0, 60), (5065, 166.808, 60))),
+    (5, 11167, 486.226, ((170116, 0, 60), (170148, 202.265, 60.011), (170133, 345.796, 59.201))),
+    (6, 292, 329.3162968069666, ((6492, 0, 60), (6505, 164.003, 60))),
+    (7, 293, 316.254198816156, ((6517, 0, 60), (6529, 164.465, 60))),
+    (8, 303, 317.0452004189944, ((6817, 0, 60), (6822, 119.881, 60))),
+    (11, 11616, 246.5, ((177218, 17.469, 59.636), (177206, 135.092, 59.999))),
+    (13, 11398, 358.8, ((175202, 0, 62.312), (175848, 191.433, 62.815))),
+    (14, 11391, 271.4125, ((174059, 0, 60), (174070, 133.442, 60))),
+)
+
+
+def apply_timetables(con, transports):
+    edges = {(edge["from"], edge["to"]): edge for edge in transports}
+    for route, path, cycle, stops in TIMETABLES:
+        client = con.execute(
+            "SELECT ID, Delay FROM client_taxipathnode WHERE PathID=? AND Delay>0 ORDER BY NodeIndex", (path,)
+        ).fetchall()
+        # At the same Feathermoon berth, two adjoining 30s stop nodes straddle path zero.
+        durations = dict(client)
+        if path == 303:
+            durations[6817] += durations.pop(12892)
+        nodes = [node for node, _, _ in stops]
+        client_order = list(durations)
+        start = client_order.index(nodes[0])
+        if nodes != client_order[start:] + client_order[:start]:
+            raise ValueError(f"Wrong stop order for passenger path {path}")
+        for index, (node, arrival, dwell) in enumerate(stops):
+            dest, next_arrival, _ = stops[(index + 1) % len(stops)]
+            sailing = (next_arrival - arrival) % cycle - dwell
+            if abs(dwell - durations[node]) > 3 or sailing <= 0:
+                raise ValueError(f"Unverified timetable at client stop {node}")
+            edge = edges[dock_id(node), dock_id(dest)]
+            edge.update(minutes=sailing / 60, timetable={
+                "route": route, "cycleSeconds": cycle, "arrivalOffsetSeconds": arrival, "dwellSeconds": dwell,
+            })
+
+
 def dock_id(node):
     # Keep native taxi IDs and the existing negative area-trigger/GO IDs intact.
     return -1_000_000 - node
@@ -111,6 +157,7 @@ def add_passenger_routes(con, maps, points, transports, tram):
     for a, b, minutes in [(170116, 170148, 6), (170148, 170133, 3.5), (170133, 170116, 3.2),
                           (6817, 6822, 1.7), (6822, 6817, 5.7)]:
         ride(dock_id(a), dock_id(b), "boat", minutes, two_way=False)
+    apply_timetables(con, transports)
 
     # Local transfers cost the measured walk (including its direction and floor).
     groups = [

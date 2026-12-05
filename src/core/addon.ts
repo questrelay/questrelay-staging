@@ -1,3 +1,4 @@
+import { validProfessionProgress } from "./trainingPreferences";
 import { version as appVersion } from "../../package.json";
 import { deflateSync, inflateSync, strToU8 } from "fflate";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep, QuestLogEntry } from "./types";
@@ -213,7 +214,7 @@ export function encodeGuideText(guide: Guide, withPlannerSnapshot = false, progr
     const cursor = guide.steps.findIndex(step => step.id === progress.currentStepId) + 1;
     header[7] = [cursor, ...guide.steps.flatMap((s, i) => completed.has(s.id) ? [i + 1] : [])].join(",");
   }
-  if (guide.editedCopy || guide.steps.some(s => s.personalNote || s.trainerLesson || s.vendorPurchase || s.dungeonId)) {
+  if (guide.editedCopy || guide.steps.some(s => s.personalNote || s.professionProgress || s.trainerLesson || s.vendorPurchase || s.dungeonId)) {
     header[5] ??= "";
     header[6] ??= "";
     header[7] ??= "";
@@ -266,6 +267,7 @@ export function encodeGuideText(guide: Guide, withPlannerSnapshot = false, progr
       step.trainerLesson ? [step.trainerLesson.trainerId, step.trainerLesson.spellId].join(":") : "",
       step.vendorPurchase ? [step.vendorPurchase.npcId, step.vendorPurchase.itemId, step.vendorPurchase.bagTarget].join(":") : "",
       step.personalNote ? "!" + escapeFieldName(step.personalNote) + "!" : "",
+      step.professionProgress ? [step.professionProgress.id, step.professionProgress.skill ? "skill" : "cap", step.professionProgress.skill ?? step.professionProgress.cap].join(":") : "",
     ];
     while (fields.length > 20 && fields.at(-1) === "") fields.pop();
     return fields.join("~");
@@ -346,6 +348,11 @@ function parseAddonGuide(text: string, maxBytes?: number) {
       const dungeonId = Number(fields[35]);
       const lesson = parsePositiveFields(fields[36], 2);
       const purchase = parsePositiveFields(fields[37], 3);
+      const goal = /^(\d+):(skill|cap):(\d+)$/.exec(fields[39] ?? "");
+      const professionProgress = goal && { id: Number(goal[1]), [goal[2]]: Number(goal[3]) };
+      if (fields[39] && (!(kind === "profession" || kind === "train") || !validProfessionProgress(professionProgress))) {
+        throw new Error("The guide contains an invalid profession target.");
+      }
       const note = fields[38]?.startsWith("!") && fields[38].endsWith("!") && unescapeFieldName(fields[38].slice(1, -1));
       if (note && note.length > 2000) throw new Error("A step note exceeds 2,000 characters.");
       const bundleItems = decodeBundleItems(fields[33], item, bagTarget);
@@ -366,6 +373,7 @@ function parseAddonGuide(text: string, maxBytes?: number) {
         ...(lesson && { trainerLesson: { trainerId: lesson[0], spellId: lesson[1] } }),
         ...(purchase && { vendorPurchase: { npcId: purchase[0], itemId: purchase[1], bagTarget: purchase[2] } }),
         ...(note && { personalNote: note }),
+        ...(professionProgress && { professionProgress }),
         zone: Number(zone) || 0,
         zoneName: zoneName || "Azeroth",
         x: mapCoordinate(x),
@@ -518,6 +526,7 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
         step.kind === "dungeon" && step.dungeonId && `dungeonId=${luaNumber(step.dungeonId)}`,
         step.trainerLesson && `trainerLesson={trainerId=${luaNumber(step.trainerLesson.trainerId)},spellId=${luaNumber(step.trainerLesson.spellId)}}`,
         step.vendorPurchase && `vendorPurchase={npcId=${luaNumber(step.vendorPurchase.npcId)},itemId=${luaNumber(step.vendorPurchase.itemId)},bagTarget=${luaNumber(step.vendorPurchase.bagTarget)}}`,
+        step.professionProgress && `professionProgress={id=${luaNumber(step.professionProgress.id)},${step.professionProgress.skill ? "skill" : "cap"}=${luaNumber(step.professionProgress.skill ?? step.professionProgress.cap)}}`,
         step.personalNote && `personalNote=${luaString(step.personalNote)}`,
       ].filter(Boolean).join(", ");
       const paymentField = (extras ? extras + ", " : "") + (payment != null ? `routePaymentCopper=${payment}, ` : "");
@@ -552,7 +561,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.76";
+export const GUIDE_ADDON_VERSION = "0.0.77";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide

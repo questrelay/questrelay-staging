@@ -1,3 +1,6 @@
+import { trainingCoverage } from "./trainingPreferences";
+import { passengerPhaseMap, verifiedPassengerSnapshot } from "./passengerObservations";
+import { passengerDepartureWaitMinutes } from "./flightRoutes";
 import { bundleItem } from "./questBundleItems";
 import { BagSpace } from "./bagSpace";
 import {
@@ -71,8 +74,10 @@ import { APPRENTICE_RIDING, apprenticeFee, openingSpells, ridingReward } from ".
 import { campNearPoint, campPullLocation, DEFAULT_RESPAWN_SECONDS, estimateCampSeconds, planCampFarm, type CampFarmPlan, type CampOffer, type CampStock, type ReputationCamp } from "./reputationCamps";
 import { dropsOneAtATime, lootIdleMinutes, medianRareRespawn, respawnIdleMinutes, sharedCampAt, sharedFarmDelay } from "./lootTiming";
 import { PlannerQuestIndex, regionOf, type PlannedObjective } from "./plannerIndex";
-import { FlightRoutes, LEARN_FLIGHT_MINUTES, transitFare } from "./flightRoutes";
+import { FlightRoutes, LEARN_FLIGHT_MINUTES, rideMinutes, transitFare } from "./flightRoutes";
 import { verifiedTaxiMenu } from "./taxiMenu";
+import { learnedPrimaryProfessionIds, trainingCatalog } from "./trainingCatalog";
+import { classTrainingVisit, professionTraining, type TrainingRoute } from "./trainingPlan";
 import { CLASS_TRAVEL_SPELLS } from "./classTravel";
 import { sameMapPosition } from "./mapWalks";
 import { sourcesBeforeAuction, supportedAuctionPoints } from "./auctionStandings";
@@ -106,6 +111,10 @@ function isBagPickup(place: Point | null): place is BagPickup {
 
 interface PlannerState {
   evaluatedAt: number;
+  passengerStartBy?: number;
+  lastClassTrainingLevel?: number;
+  reviewedClassLessons?: Set<number>;
+  elapsedTimeUnknown?: boolean;
   replayTail?: { action: RouteReplayAction; previous?: PlannerState["replayTail"] };
   lockQuestOrder?: true;
   dataset: Dataset;
@@ -180,6 +189,7 @@ interface PlannerState {
   /** Physical spawns are shared by overlapping camps and different faction goals. */
   farmLastKill?: Map<Location, number>;
   postQuestDeficits?: ReadonlyMap<number, number>;
+  compareZoneVisits?: boolean;
   lockedRegion: number | null;
   visitedRegions: Set<number>;
   cancelled: boolean;
@@ -261,6 +271,7 @@ function forkPlannerState(state: PlannerState): PlannerState {
     xpCounted: new Set(state.xpCounted),
     dungeonRunsDone: new Set(state.dungeonRunsDone),
     visitedRegions: new Set(state.visitedRegions),
+    reviewedClassLessons: state.reviewedClassLessons && new Set(state.reviewedClassLessons),
     reputation: new Map(state.reputation),
     repTurnIns: new Map(state.repTurnIns),
     preservedReputation: state.preservedReputation && new Map(state.preservedReputation),
@@ -289,6 +300,7 @@ function mulberry32(seed: number): () => number {
 }
 
 interface PlanOptions {
+  evaluatedAt?: number;
   /** Strict playback bypasses optimizer substitutions and stops after the last recorded decision. */
   replay?: RouteReplayRecipe;
   onProgress?: (p: PlanProgress) => void;
@@ -296,6 +308,7 @@ interface PlanOptions {
   variation?: RouteVariation;
   background?: boolean;
   exactDungeonStops?: boolean;
+  compareZoneVisits?: boolean;
   batchLookahead?: "late" | "full";
   reputationSeed?: number;
   preserveDeficits?: ReadonlyMap<number, number>;
@@ -320,6 +333,7 @@ interface RouteTrace {
   stride: number;
   reputationSeed?: number;
   exactDungeonStops?: boolean;
+  compareZoneVisits?: boolean;
 }
 
 interface RouteRepair {
@@ -428,7 +442,20 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
   dataset = applyPlanningOverrides(dataset, character, request.preferences.excludedZones);
   const index = new PlannerQuestIndex(dataset, request);
   const menu = character === request.character ? verifiedTaxiMenu(dataset, character) : undefined;
-  const flights = new FlightRoutes(dataset, character.flightPoints, menu);
+  // An in-flight character chooses a future landing, and leaving an instance
+  // changes world. Neither supplies a pier arrival on the observed clock.
+  const phases = character === request.character ? passengerPhaseMap(verifiedPassengerSnapshot(character)) : undefined;
+  if (phases) {
+    const valid = new Map<number, import("./types").PassengerPhase>();
+    for (const edges of dataset.flightTransports.values()) for (const edge of edges) {
+      if (edge.kind === "walk" || !edge.timetable) continue;
+      const phase = phases.get(edge.timetable.route);
+      if (phase && phase.cycleStartSeconds < edge.timetable.cycleSeconds) valid.set(edge.timetable.route, phase);
+    }
+    if (valid.size) dataset = { ...dataset, passengerPhases: valid };
+  }
+  const flights = new FlightRoutes(dataset, character.flightPoints, menu,
+    character.source === "addon" ? character.frequentFlierRank : undefined);
   let lastValid: Guide | undefined;
   const run = async (options: PlanOptions) => {
     const guide = await generateRoute(dataset, index, flights, request, character, options);
@@ -538,6 +565,9 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
   }
   return async (options: PlanOptions = {}): Promise<Guide> => {
     if (options.replay) return run(options);
+    // Variations compared within this evaluation share a departure time. A
+    // later optimizer trial or a retry after a missed departure starts anew.
+    options = { ...options, evaluatedAt: Date.now() };
     let guide: Guide;
     try {
       guide = await evaluate(options);
@@ -556,7 +586,12 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
     // Planning itself takes real time. Discard a stale result together with
     // any saved early decisions that assumed its timed hand-in was feasible.
     while (routeTimerExpired(guide)) {
-      guide = await run({ ...options, repair: undefined, trace: undefined });
+      if (options.trace) {
+        options.trace.actions.length = 0;
+        options.trace.branches.length = 0;
+        options.trace.checkpoints.length = 0;
+      }
+      guide = await run({ ...options, evaluatedAt: Date.now(), repair: undefined, trace: options.trace });
     }
     lastValid = guide;
     return guide;
@@ -662,7 +697,7 @@ function preservesEarlyRewards(candidate: Guide, incumbent: Guide, dataset: Data
 function preferFarmRoute(candidate: Guide, incumbent: Guide, acceptTimeSaving = false): boolean {
   const next = scoreRoute(candidate);
   const current = scoreRoute(incumbent);
-  const progress = compareReputationProgress(next, current);
+  const progress = compareGoalProgress(next, current);
   const required = incumbent.preferences.mandatoryDungeons ?? [];
   if (required.length) {
     const covered = new Set(candidate.steps.filter(step => step.kind === "dungeon").map(step => step.dungeonId));
@@ -721,7 +756,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   const importedDeadlines = new Map<number, number>();
   const unmeasuredTimers = new Set<number>();
   const captured = Date.parse(character.updatedAt ?? "");
-  const now = options.replay?.evaluatedAt ?? Date.now();
+  const now = options.replay?.evaluatedAt ?? options.evaluatedAt ?? Date.now();
   const snapshotAge = Number.isFinite(captured) ? Math.max(0, (now - captured) / 1000) : 0;
   for (const entry of request.character.questLog ?? []) {
     if (entry.failed) continue;
@@ -811,6 +846,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     repTurnIns: new Map(),
     repFactions: new Set(reputationGoals.map((goal) => goal.factionId)),
     repTargets: new Map(reputationGoals.map((goal) => [goal.factionId, goal.target])),
+    compareZoneVisits: options.replay?.compareZoneVisits ?? options.compareZoneVisits,
     lockedRegion: regionOf(character.zone ?? startZone(dataset, character)),
     visitedRegions: new Set(),
     cancelled: false,
@@ -848,7 +884,10 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   const { trace, repair } = options;
   let iterations = 0;
   if (repair) {
+    const hearthReady = state.initialHearthReadyMinutes;
     state = forkPlannerState(repair.checkpoint.state);
+    state.evaluatedAt = now;
+    state.initialHearthReadyMinutes = hearthReady;
     state.importedDeadlines = importedDeadlines;
     // The incumbent may have used a different RNG, callback or cancellation signal.
     state.rng = undefined;
@@ -865,6 +904,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   while (state.level < target && state.steps.length < MAX_STEPS &&
     (!options.replay || iterations < options.replay.actions.length)) {
     throwIfAborted(state);
+    if (state.prefs.routineClassTraining && !trainingInterruptsQuest(state)) addClassTraining(state, true);
     const at = iterations;
     if (trace) checkpointRoute(trace, at, state);
     if (nearby && tryNearbyFarm(state, nearby)) {
@@ -892,7 +932,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     const expiring = allCandidates.filter(c => c.quest?.timeLimit && state.inLog.has(c.quest.id) &&
       (c.kind === "quest" || c.kind === "turnin"));
     const candidates = expiring.length ? expiring :
-      inLockedRegion.length ? [...inLockedRegion, ...dungeonCandidates] : allCandidates;
+      inLockedRegion.length && !state.compareZoneVisits ? [...inLockedRegion, ...dungeonCandidates] : allCandidates;
     if (!inLockedRegion.length && state.lockedRegion) {
       state.visitedRegions.add(state.lockedRegion);
       state.lockedRegion = null;
@@ -997,8 +1037,9 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
     addReputationPhase(alternative, false, options.reputationSeed, options.preserveDeficits, exactDungeonStops);
     const rejected = finishTravel(alternative);
     const required = state.prefs.mandatoryDungeons;
-    if (!rejected && (failure || !betterRoute(routeScore(summarize(state), state.steps, required),
-      routeScore(summarize(alternative), alternative.steps, required)))) {
+    const compare = () => compareRouteScores(routeScore(summarize(alternative), alternative.steps, required, state.character, state.prefs),
+      routeScore(summarize(state), state.steps, required, state.character, state.prefs));
+    if (!rejected && (failure || (compare() ?? -1) >= 0)) {
       state = alternative;
       failure = undefined;
     }
@@ -1019,6 +1060,7 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
     for (let node: PlannerState["replayTail"] = state.replayTail; node; node = node.previous) actions.push(node.action);
     replayRecipe = { version: 1, dataVersion: dataset.meta.dataVersion, dataBuiltAt: dataset.meta.builtAt,
       terrain: Boolean(dataset.terrain), evaluatedAt: state.evaluatedAt, preferences: request.preferences,
+      ...(state.compareZoneVisits && {compareZoneVisits: true}),
       startingFlightPoint: request.startingFlightPoint, exactDungeonStops, reputationSeed: options.reputationSeed,
       preserveDeficits: options.preserveDeficits && [...options.preserveDeficits], actions: actions.reverse(), lockQuestOrder: state.lockQuestOrder };
   }
@@ -1035,13 +1077,16 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
     partialSteps: state.steps,
   });
 
+  const questStartBy = timedRouteStartBy(dataset, request.character, state.steps, state.evaluatedAt);
+  const sailingDeadline = state.passengerStartBy !== undefined && state.passengerStartBy < (questStartBy ?? Infinity);
   const guide: Guide = {
     format: "questrelay",
     version: 1,
     id: makeId(),
     name: request.name?.trim() || defaultName(dataset, request.character, target),
     createdAt: new Date().toISOString(),
-    timedStartBy: timedRouteStartBy(dataset, request.character, state.steps, state.evaluatedAt),
+    timedStartBy: sailingDeadline ? state.passengerStartBy : questStartBy,
+    ...(sailingDeadline && { timedStartReason: "sailing" as const }),
     ...(replayRecipe && { replayRecipe }),
     edition: "forever",
     character: cloneCharacter(request.character),
@@ -1077,12 +1122,13 @@ export interface RouteScore {
   manualTransfers?: number;
   /** Remaining points for each selected standing, capped at zero once reached. */
   reputationDeficits: Record<number, number>;
+  trainingDeficits?: Record<number, number>;
   /** Shortfalls larger than the projected deficit if auction purchases are unavailable. */
   auctionDeficits?: Record<number, number>;
 }
 
 export function scoreRoute(guide: Guide, mandatoryDungeons = guide.preferences.mandatoryDungeons ?? []): RouteScore {
-  return routeScore(guide.summary, guide.steps, mandatoryDungeons, guide.character);
+  return routeScore(guide.summary, guide.steps, mandatoryDungeons, guide.character, guide.preferences);
 }
 
 export function missingRequiredDungeons(steps: GuideStep[], required: number[]): number[] {
@@ -1091,7 +1137,8 @@ export function missingRequiredDungeons(steps: GuideStep[], required: number[]):
   return required.filter(id => !run.has(id));
 }
 
-function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons: number[] = [], character?: CharacterProfile): RouteScore {
+function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons: number[], character: CharacterProfile, preferences: PlanPreferences): RouteScore {
+  const training = trainingCoverage(preferences, character, steps);
   const deficits: Record<number, number> = {};
   let auctionDeficits: Record<number, number> | undefined;
   const goals = summary.reputations ?? [];
@@ -1116,6 +1163,7 @@ function routeScore(summary: GuideSummary, steps: GuideStep[], mandatoryDungeons
     missingMandatory: missingRequiredDungeons(steps, mandatoryDungeons).length,
     manualTransfers: steps.filter(s => s.manualTransfer).length,
     reputationDeficits: deficits,
+    ...(training.length && {trainingDeficits: Object.fromEntries(training.map(row => [row.id, row.target - row.planned]))}),
     ...(auctionDeficits && { auctionDeficits }),
   };
 }
@@ -1126,12 +1174,28 @@ export function compareRouteScores(candidate: RouteScore, best: RouteScore): num
   if (candidate.reached !== best.reached) return candidate.reached ? 1 : -1;
   if (candidate.missingMandatory !== best.missingMandatory) return best.missingMandatory - candidate.missingMandatory;
   if (!candidate.reached && candidate.level !== best.level) return candidate.level - best.level;
-  const progress = compareReputationProgress(candidate, best);
-  if (progress !== 0) return progress;
+  const goalProgress = compareGoalProgress(candidate, best);
+  if (goalProgress === null) return null;
+  if (goalProgress !== 0) return goalProgress;
   if (!candidate.reached && candidate.totalXp !== best.totalXp) return candidate.totalXp - best.totalXp;
   if ((candidate.manualTransfers ?? 0) !== (best.manualTransfers ?? 0)) return (best.manualTransfers ?? 0) - (candidate.manualTransfers ?? 0);
   if (Math.abs(candidate.minutes - best.minutes) > 1e-8) return best.minutes - candidate.minutes;
   return candidate.quests - best.quests;
+}
+
+function compareGoalProgress(candidate: RouteScore, best: RouteScore): number | null {
+  const progress = compareReputationProgress(candidate, best);
+  if (progress === null) return null;
+  let goalProgress = progress;
+  const training = candidate.trainingDeficits ?? {};
+  const prior = best.trainingDeficits ?? {};
+  for (const id of new Set([...Object.keys(training), ...Object.keys(prior)])) {
+    if (!(Number(id) in training) || !(Number(id) in prior)) return null;
+    const direction = Math.sign(prior[Number(id)] - training[Number(id)]);
+    if (goalProgress && direction && direction !== goalProgress) return null;
+    if (direction) goalProgress = direction;
+  }
+  return goalProgress;
 }
 
 /** Both projected and independently supported progress must be non-regressive for each goal. */
@@ -1180,6 +1244,7 @@ export class RouteSearch {
       stride: repair?.parent.stride ?? 8,
       reputationSeed: options.reputationSeed,
       exactDungeonStops: options.exactDungeonStops,
+      compareZoneVisits: options.compareZoneVisits,
     };
     return { ...options, trace: this.current };
   }
@@ -1193,7 +1258,7 @@ export class RouteSearch {
     // Only the first lane builds the deterministic alternatives. On a single
     // core it still tries both, immediately after reporting the greedy route.
     if (this.lane === 0 && trial === 0) return this.record({ batchLookahead: "late", reputationSeed: 0 });
-    if (this.lane === 0 && trial === 1) return this.record({ batchLookahead: "full", reputationSeed: 1, exactDungeonStops: true });
+    if (this.lane === 0 && trial === 1) return this.record({ batchLookahead: "full", reputationSeed: 1, exactDungeonStops: true, compareZoneVisits: true });
 
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
     const seed = this.seed || 1;
@@ -1204,7 +1269,9 @@ export class RouteSearch {
     // restarts when there are too few distinct positions to repair.
     const slot = cycle % 4;
     const repairSlots = (parent?.branches.length ?? 0) < 4 ? 1 : 3;
-    if (parent?.branches.length && slot > 0 && slot <= repairSlots) {
+    const opening = parent?.checkpoints[0]?.state;
+    const phasedPrefix = opening?.flights.hasPassengerPhaseAt(opening.evaluatedAt / 1000);
+    if (parent?.branches.length && !phasedPrefix && slot > 0 && slot <= repairSlots) {
       const at = parent.branches[Math.floor(this.randomSplit() * parent.branches.length)];
       const checkpoint = parent.checkpoints.filter(point => point.at <= at).at(-1)!;
       const rank = Math.floor(this.randomSplit() * 5);
@@ -1212,12 +1279,14 @@ export class RouteSearch {
         repair: { parent, checkpoint, at, rank },
         reputationSeed: cycle % 4 === 3 ? seed : parent.reputationSeed,
         exactDungeonStops: parent.exactDungeonStops,
+        compareZoneVisits: parent.compareZoneVisits,
       });
     }
     return this.record({
       variation: { seed, jitter: 0.35, explore: 0.1 },
       reputationSeed: cycle % 8 === 0 ? undefined : seed,
       exactDungeonStops: cycle % 8 === 0 ? undefined : true,
+      compareZoneVisits: (cycle + this.lane) % 2 === 1,
     });
   }
 
@@ -1372,6 +1441,7 @@ function yieldToBrowser(): Promise<void> {
 }
 
 function addStep(state: PlannerState, step: Omit<GuideStep, "id" | "zoneName" | "level" | "time"> & { level?: number; time?: number }): GuideStep {
+  if (step.manualTransfer) state.elapsedTimeUnknown = true;
   // Using an item from the bag can be the first action without moving at all.
   // Replace the point so other candidate routes retain their opening snapshot.
   if (state.position.departureSpell || state.position.openingTaxi)
@@ -1561,7 +1631,89 @@ function addHammerfallReminder(dataset: Dataset, steps: GuideStep[]): void {
   steps[contactIndex] = { ...step, detail: [contact ? `${contact}. ${hint}` : hint, ...details].join(" · ") };
 }
 
+function trainingInterruptsQuest(state: PlannerState): boolean {
+  if ((state.importedDeadlines.get(0) ?? 0) > state.minutes) return true;
+  for (const id of state.inLog) {
+    const q = state.dataset.questById.get(id);
+    if ((state.importedDeadlines.get(id) ?? 0) > state.minutes || q?.timeLimit ||
+        q?.objectives.some(o => o.followNpc || o.leadFollower)) return true;
+  }
+  const last = state.steps.at(-1);
+  return !!(last?.kind === "turnin" && last.questId && state.dataset.children.get(last.questId)?.some(id =>
+    state.dataset.questById.get(id)?.offeredAtTurnIn === last.questId && !state.done.has(id) && !state.inLog.has(id)));
+}
+
+function trainingRoute(state: PlannerState, nearby = false): TrainingRoute {
+  const side = raceInfo(state.dataset, state.character.race)?.faction;
+  return {
+    level: state.level, factionMask: side === "Horde" ? 2 : side === "Alliance" ? 1 : 0,
+    knownSpells: state.knownSpells, bags: state.bagItems,
+    minutesTo: p => {
+      const faction = p.reputationFaction ?? (p.id && state.dataset.npcs[p.id]?.reputationFaction);
+      if (faction && ((state.reputation.get(faction) ?? 0) < 0 || state.character.reputations?.some(r => r.id === faction && r.atWar))) return Infinity;
+      if (!state.dataset.zoneById.has(p.zone) || state.prefs.excludedZones.includes(p.zone) ||
+          (nearby && p.zone !== state.position.zone)) return Infinity;
+      return journeyMinutes(state, state.position, p);
+    },
+    itemName: id => state.dataset.items[id]?.name,
+    questNames: (ids, trainer) => ids.flatMap(id => {
+      const q = state.dataset.questById.get(id);
+      return q && hasRace(q, state.character.race) && hasClass(q, state.character.class) &&
+        (!trainer || !q.start || q.start.id === trainer.id) ? [q.name] : [];
+    }),
+    add: ({ location, ...card }) => {
+      if (location) moveTo(state, location);
+      addStep(state, { ...card, zone: location?.zone ?? state.position.zone ?? 0,
+        x: location?.x, y: location?.y, z: location?.z, npcName: card.npcId ? location?.name : undefined });
+      if (card.kind !== "note") state.elapsedTimeUnknown = true;
+    },
+  };
+}
+
+function addClassTraining(state: PlannerState, nearby: boolean) {
+  const cls = trainingCatalog.classes.find(c => c.id === state.character.class);
+  if (!cls || !raceInfo(state.dataset, state.character.race)?.classes.includes(cls.id)) return;
+  const reviewed = state.reviewedClassLessons ??= new Set();
+  const run = trainingRoute(state, nearby);
+  while (classTrainingVisit(cls, state.lastClassTrainingLevel ?? 0, run, nearby, reviewed)) {
+    state.lastClassTrainingLevel = state.level;
+    if (nearby) break;
+  }
+}
+
+function finishTraining(state: PlannerState) {
+  const targets = state.prefs.professionTargets ?? [];
+  if (!targets.length && !state.prefs.routineClassTraining) return;
+  const run = trainingRoute(state);
+  if (trainingInterruptsQuest(state)) {
+    run.add({ kind: "note", title: "Resume elective training after the quest",
+      detail: "Finish the current timed quest, escort or temporary quest handoff, then regenerate to schedule the remaining training." });
+    return;
+  }
+  if (state.prefs.routineClassTraining) addClassTraining(state, false);
+  const primary = learnedPrimaryProfessionIds(state.character.professions);
+  const planned = new Set<number>();
+  for (const { id, target } of targets) {
+    if (planned.has(id) || !Number.isInteger(target) || target < 1 || target > 300) continue;
+    planned.add(id);
+    const profession = trainingCatalog.professions.find(p => p.id === id);
+    if (!profession) {
+      run.add({ kind: "note", title: `Review profession ${id}`, detail: "The training catalog has no verified progression for this skill." });
+      continue;
+    }
+    if (profession.primary && !primary.has(id) && primary.size >= 2) {
+      run.add({ kind: "note", title: `${profession.name} needs a free primary profession slot`,
+        detail: "The character's existing and earlier selected professions fill both slots." });
+      continue;
+    }
+    const first = state.steps.length;
+    professionTraining(profession, target, state.character.professions.find(p => p.id === id), run);
+    if (profession.primary && state.steps.slice(first).some(s => s.professionProgress?.cap === 75)) primary.add(id);
+  }
+}
+
 function finishTravel(state: PlannerState): string | undefined {
+  finishTraining(state);
   const original = { steps: state.steps, minutes: state.minutes, stepId: state.stepId };
   const steps = combineAuctionTrips(state.dataset, state.character, state.steps, state.contactStandingChanges);
   if (steps !== state.steps) {
@@ -1572,12 +1724,44 @@ function finishTravel(state: PlannerState): string | undefined {
   applyHearthstone(state);
   const validate = () => {
     budgetRouteFlights(state);
+    retimePassengerSteps(state);
     return validateRoute(state.dataset, state.character, state.index, state.steps, state.importedDeadlines, state.evaluatedAt);
   };
   const failure = validate();
   if (!failure || original.steps === state.steps) return failure;
   Object.assign(state, original);
   return validate();
+}
+
+/** An earlier hearth, route edit or fare adjustment can change which sailing is caught. */
+function retimePassengerSteps(state: PlannerState): void {
+  const phases = state.dataset.passengerPhases;
+  if (!phases?.size) return;
+  state.passengerStartBy = undefined;
+  let offset = 0;
+  let previousTime = 0;
+  let elapsedTimeUnknown = false;
+  state.steps = state.steps.map(step => {
+    if (step.manualTransfer || (!step.questId && (step.kind === "train" || step.kind === "profession"))) elapsedTimeUnknown = true;
+    const timing = step.passengerTiming;
+    let result = step;
+    if (timing) {
+      const at = state.evaluatedAt / 1000 + (previousTime + timing.approachMinutes) * 60;
+      const phase = elapsedTimeUnknown ? undefined : phases.get(timing.service);
+      const wait = passengerDepartureWaitMinutes(timing.cycleSeconds, timing.departureOffsetSeconds, phase, at);
+      if (state.passengerStartBy === undefined && phase && at >= phase.validFromSeconds && at < phase.validUntilSeconds) {
+        // The first scheduled departure absorbs a later start while the
+        // player can still catch it. Later connections keep their arrival times.
+        const slackSeconds = Math.min(wait * 60, phase.validUntilSeconds - at);
+        state.passengerStartBy = state.evaluatedAt + Math.max(1, Math.round(slackSeconds * 1000));
+      }
+      offset += wait - timing.waitMinutes;
+      result = { ...step, passengerTiming: { ...timing, waitMinutes: wait } };
+    }
+    previousTime = (step.time ?? 0) + offset;
+    return offset ? { ...result, time: previousTime } : result;
+  });
+  state.minutes += offset;
 }
 
 /** Reserve the minimum balance needed by later quest work, counting each
@@ -1627,7 +1811,7 @@ function budgetRouteFlights(state: PlannerState): void {
     const origin = step.journeyOrigin ?? step.walkFrom ?? prev?.journeyDestination ?? prev?.arrival ?? prev ??
       { zone: state.character.zone, x: state.character.x, y: state.character.y };
     const trip = materializeJourney({ ...state, moneyCopper: budget, spentOnFlights: 0 }, knowledge?.[i] ?? state.flights,
-      origin, destination, step.level!, state.stepId);
+      origin, destination, step.level!, state.stepId, (steps[i - 1]?.time ?? 0) + offset);
     if (trip.pendingWalkMinutes) {
       addStep(trip, { kind: "travel", title: `${trip.pendingRide ? "Ride" : "Walk"} to ${steps[last + 1]?.npcName ?? zoneName(state.dataset, destination.zone)}`,
         zone: destination.zone, x: destination.x, y: destination.y, z: destination.z, journeyDestination: destination });
@@ -1897,12 +2081,12 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, maxWai
       let onward = walk;
       let transfers: GuideStep[] | undefined;
       if (!sameMap || (walk > 0.6 && localStations(state.dataset, inn.zone).length >= 2)) {
-        const journey = chooseJourney(travelState, inn, destination);
+        const journey = chooseJourney({ ...travelState, minutes: clock + costToInn }, inn, destination);
         // A city's coordinates use a different map from the surrounding zone.
         // Require a known connection and replay any lift, portal or flight.
         if ((journey.legs || (!sameMap && journey.walk.terrainYards !== undefined)) &&
             journey.minutes < walk && costToInn + journey.minutes < bestCost) {
-          const actual = materializeJourney(state, travelState.flights, inn, destination, level ?? state.level, 0);
+          const actual = materializeJourney(state, travelState.flights, inn, destination, level ?? state.level, 0, clock + costToInn);
           if (actual.minutes < walk && !actual.steps.some(s => s.manualTransfer)) {
             onward = actual.minutes;
             if (actual.steps.length && actual.pendingWalkMinutes) {
@@ -2008,8 +2192,8 @@ function scheduleHearthstones(state: PlannerState, minimumSaving: number, maxWai
 }
 
 /** Replay just the travel instructions and elapsed time between two existing stops. */
-function materializeJourney(state: PlannerState, flights: FlightRoutes, from: Point, to: Location, level: number, stepId: number): PlannerState {
-  const trip: PlannerState = { ...state, flights, position: from, level, stepId, steps: [], minutes: 0,
+function materializeJourney(state: PlannerState, flights: FlightRoutes, from: Point, to: Location, level: number, stepId: number, departureMinutes = state.minutes): PlannerState {
+  const trip: PlannerState = { ...state, evaluatedAt: state.evaluatedAt + departureMinutes * 60000, flights, position: from, level, stepId, steps: [], minutes: 0,
     pendingWalkMinutes: undefined, pendingWalkFrom: undefined, pendingRide: undefined, pendingTravelSpell: undefined };
   moveTo(trip, to);
   return trip;
@@ -2041,15 +2225,15 @@ function stationTravelMode(dataset: Dataset, from: Point, to: Location) {
 }
 
 type TransitLegs = NonNullable<ReturnType<FlightRoutes["path"]>>;
-type TransitState = Pick<PlannerState, "dataset" | "flights" | "character" | "moneyCopper" | "spentOnFlights">;
+type TransitState = Pick<PlannerState, "dataset" | "flights" | "character" | "moneyCopper" | "spentOnFlights" | "evaluatedAt" | "minutes" | "elapsedTimeUnknown">;
 const transitCosts = new WeakMap<TransitLegs, number>();
 
 function transitMinutes(flights: FlightRoutes, legs: TransitLegs): number {
   const cached = transitCosts.get(legs);
   if (cached !== undefined) return cached;
-  let minutes = 0;
+  let minutes = rideMinutes(legs);
   for (const leg of legs) {
-    minutes += leg.minutes + (leg.boardingMinutes ?? 0);
+    minutes += leg.boardingMinutes ?? 0;
     if (leg.startsFlight && flights.unavailable.has(leg.from.id)) minutes += LEARN_FLIGHT_MINUTES;
   }
   if (legs.every(leg => leg.kind === "walk")) minutes = Infinity;
@@ -2064,10 +2248,11 @@ function bestStationPair(state: TransitState, position: Point, destination: Loca
   let bestMinutes = Infinity;
   for (const entry of entries) {
     const approach = stationWalk(state.dataset, position, entry);
+    const dockTime = !state.elapsedTimeUnknown && state.flights.hasPassengerPhases ? state.evaluatedAt / 1000 + (state.minutes + approach) * 60 : undefined;
     for (const exit of exits) {
       const walking = approach + exit.walk;
       if (walking >= bestMinutes) continue;
-      const legs = state.flights.path(entry.id, exit.station.id, budget, state.character.moneyCopper != null, position.openingTaxi);
+      const legs = state.flights.path(entry.id, exit.station.id, budget, state.character.moneyCopper != null, position.openingTaxi, dockTime);
       if (!legs) continue;
       const minutes = walking + transitMinutes(state.flights, legs);
       if (minutes < bestMinutes) { bestMinutes = minutes; best = legs; }
@@ -2146,7 +2331,7 @@ function chooseJourney(state: TransitState, from: Point, to: Location): Journey 
       if (edge?.kind !== "tram") continue;
       const station = state.dataset.flightById.get(edge.to);
       if (!station) continue;
-      const onward = chooseJourney(state, station, to);
+      const onward = chooseJourney({ ...state, minutes: state.minutes + edge.minutes + 1 }, station, to);
       const tramStart = { station, minutes: edge.minutes + 1 }; // includes waiting to board
       const minutes = onward.minutes + tramStart.minutes;
       if (!best || minutes < best.minutes) best = { ...onward, minutes, tramStart };
@@ -2159,7 +2344,7 @@ function chooseJourney(state: TransitState, from: Point, to: Location): Journey 
   const discovery = departureDiscovery(state, from);
   if (!discovery) return onwardJourney(state, from, to);
   const flights = state.flights.discover(discovery.station.id);
-  const onward = onwardJourney({ ...state, flights }, discovery.station, to);
+  const onward = onwardJourney({ ...state, flights, minutes: state.minutes + discovery.approach + LEARN_FLIGHT_MINUTES }, discovery.station, to);
   const remaining = atJourneyDestination(state.dataset, discovery.station, to, onward.walk) ? 0 : onward.minutes;
   return { ...onward, discovery, minutes: discovery.approach + LEARN_FLIGHT_MINUTES + remaining };
 }
@@ -2168,8 +2353,10 @@ function onwardJourney(state: TransitState, from: Point, to: Location): Journey 
   let cache = journeyCaches.get(state.flights);
   if (!cache) journeyCaches.set(state.flights, cache = new Map());
   const spell = from.departureSpell;
+  const departure = state.evaluatedAt / 1000 + state.minutes * 60;
+  const phaseKey = !state.elapsedTimeUnknown && state.flights.hasPassengerPhaseAt(departure) ? "/" + departure : "";
   const key = `${from.zone}/${from.x}/${from.y}/${from.z}>${to.zone}/${to.x}/${to.y}/${to.z}` +
-    (from.openingTaxi ? "/menu" : "") + (to.walkOnly ? "/walk" : "") + (spell ? `/${spell.spellId}/${spell.active}/${spell.castMs}` : "");
+    phaseKey + (from.openingTaxi ? "/menu" : "") + (to.walkOnly ? "/walk" : "") + (spell ? `/${spell.spellId}/${spell.active}/${spell.castMs}` : "");
   let best = cache.get(key);
   if (!best) {
     const walk = travelEstimate(state.dataset, from, to);
@@ -2218,9 +2405,9 @@ function priceJourney(state: TransitState, from: Point, to: Location, walk: Jour
   return journey;
 }
 
-function journeyMinutes(state: PlannerState, from: Point, to: QuestStart): number {
+function journeyMinutes(state: PlannerState, from: Point, to: QuestStart, elapsed = 0): number {
   if (isBagPickup(to)) return 0;
-  return chooseJourney(state, from, to).minutes;
+  return chooseJourney(elapsed && state.flights.hasPassengerPhases ? { ...state, minutes: state.minutes + elapsed } : state, from, to).minutes;
 }
 
 function spawnTravel(state: PlannerState) {
@@ -2285,6 +2472,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
       state.minutes += stationWalk(state.dataset, state.position, board);
       for (let index = 0; index < legs.length; ) {
         const leg = legs[index];
+        const approachMinutes = leg.timetable ? state.minutes - (state.steps.at(-1)?.time ?? 0) : 0;
         state.minutes += leg.boardingMinutes ?? 0;
         if (leg.kind === "taxi") {
           let last = index;
@@ -2294,7 +2482,7 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           const end = legs[last].to;
           if (state.flights.unavailable.has(start.id)) learnFlightPoint(state, start);
           const via = legs.slice(index, last).map((item) => shortFlightName(item.to.name));
-          const riding = legs.slice(index, last + 1).reduce((sum, item) => sum + item.minutes, 0);
+          const riding = rideMinutes(legs.slice(index, last + 1));
           const fare = transitFare(legs.slice(index, last + 1));
           if (state.character.moneyCopper != null && Number.isFinite(fare)) state.spentOnFlights += fare;
           const rideLabel = riding < 1 ? `${Math.round(riding * 60)} sec` : `${Math.round(riding)} min`;
@@ -2330,12 +2518,18 @@ function moveTo(state: PlannerState, location: QuestStart, title?: string): void
           state.minutes += leg.minutes;
           if (index === legs.length - 1) state.minutes += landingWalkMinutes;
           const floorCheck = leg.kind === "lift" ? " · Select Done after stepping off at the destination platform" : "";
+          const rideTime = leg.minutes < 1 ? Math.round(leg.minutes * 60) + " sec" : Number(leg.minutes.toFixed(1)) + " min";
+          const through = leg.passengerStops?.length
+            ? ` · Stay aboard at ${leg.passengerStops.map(stop => shortFlightName(stop.name)).join(", ")}` : "";
           addStep(state, {
             kind: "transport",
             title: leg.kind === "druid flight"
               ? `Ask ${leg.from.id === 62 ? "Silva Fil'naveth" : "Bunthen Plainswind"} for a free flight to ${shortFlightName(leg.to.name)}`
               : `Take the ${leg.kind} to ${shortFlightName(leg.to.name)}`,
-            detail: `${index === 0 ? approach : ""}From ${shortFlightName(leg.from.name)} · about ${leg.minutes < 1 ? Math.round(leg.minutes * 60) + " sec" : leg.minutes + " min"}${floorCheck}${index === legs.length - 1 ? walkOn : ""}`,
+            detail: `${index === 0 ? approach : ""}From ${shortFlightName(leg.from.name)} · about ${rideTime}${leg.timetable ? " after departure" : ""}${through}${floorCheck}${index === legs.length - 1 ? walkOn : ""}`,
+            ...(leg.timetable && { passengerTiming: { service: leg.timetable.route, cycleSeconds: leg.timetable.cycleSeconds,
+              departureOffsetSeconds: leg.timetable.arrivalOffsetSeconds + leg.timetable.dwellSeconds,
+              approachMinutes, waitMinutes: leg.boardingMinutes ?? 0 } }),
             zone: leg.from.zone,
             x: leg.from.x,
             y: leg.from.y,
@@ -2918,9 +3112,9 @@ function pickupMinutes(state: PlannerState, quest: Quest, location: QuestStart):
   return 0.2 + (quest.sourceItem && location.source ? sourceWorkMinutes(state, quest.level, 1, location) : 0);
 }
 
-function pickupTripMinutes(state: PlannerState, quest: Quest, from: Point, start: QuestStart): number {
+function pickupTripMinutes(state: PlannerState, quest: Quest, from: Point, start: QuestStart, elapsed = 0): number {
   return start.encounterPlan ? start.encounterPlan.tripMinutes + 0.2 :
-    journeyMinutes(state, from, start) + pickupMinutes(state, quest, start);
+    journeyMinutes(state, from, start, elapsed) + pickupMinutes(state, quest, start);
 }
 
 function starterMobXp(state: PlannerState, quest: Quest, location: QuestStart): number {
@@ -4660,16 +4854,16 @@ function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: n
     const supply = shadowHoldSupply(state, quest);
     if (supply) {
       if (supply.copper && supply.point) {
-        minutes += journeyMinutes(state, cursor, supply.point) + AUCTION_PURCHASE_MINUTES;
+        minutes += journeyMinutes(state, cursor, supply.point, minutes) + AUCTION_PURCHASE_MINUTES;
         cursor = supply.point;
       }
       const at = shadowHoldPotionPoint(state, cursor);
-      minutes += journeyMinutes(state, cursor, at);
+      minutes += journeyMinutes(state, cursor, at, minutes);
       cursor = at;
     }
   }
   if (!alreadyAccepted || recovery) {
-    minutes += pickupTripMinutes(state, quest, cursor, start);
+    minutes += pickupTripMinutes(state, quest, cursor, start, minutes);
     cursor = start;
   }
   let xp = quest.xp * questXpFactor(state.level, quest.level) + (alreadyAccepted && !recovery ? 0 : starterMobXp(state, quest, start));
@@ -4682,7 +4876,7 @@ function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: n
     if (location) {
       const region = regionOf(location.zone);
       if (region != null) regions.add(region);
-      if (!objective.followNpc && (location.source !== "escort" || alreadyAccepted)) minutes += journeyMinutes(state, cursor, location);
+      if (!objective.followNpc && (location.source !== "escort" || alreadyAccepted)) minutes += journeyMinutes(state, cursor, location, minutes);
       cursor = objective.returnEachTo ?? location;
     }
     minutes += workMinutes ?? objectiveWorkMinutes(state, quest, objective, location);
@@ -4691,7 +4885,7 @@ function questValue(state: PlannerState, quest: Quest): { xp: number; minutes: n
   if (end) {
     const region = regionOf(end.zone);
     if (region != null) regions.add(region);
-    minutes += journeyMinutes(state, cursor, end);
+    minutes += journeyMinutes(state, cursor, end, minutes);
   }
   return { xp, minutes: minutes + 0.25, start, end, crossRegion: regions.size > 1 };
 }
@@ -4970,11 +5164,13 @@ function buildCandidates(state: PlannerState): Candidate[] {
     // Stay in the region the character is already in. Without this, a global
     // greedy score produces a zig-zag across both continents.
     const questRegion = regionOf(quest.zone);
-    if (currentRegion && questRegion === currentRegion) score *= 1.7;
-    else if (questRegion != null && state.visitedRegions.has(questRegion)) score *= 0.12;
-    else {
-      const questContinent = questZone.continent;
-      score *= currentContinent != null && questContinent === currentContinent ? 0.78 : 0.42;
+    if (!state.compareZoneVisits) {
+      if (currentRegion && questRegion === currentRegion) score *= 1.7;
+      else if (questRegion != null && state.visitedRegions.has(questRegion)) score *= 0.12;
+      else {
+        const questContinent = questZone.continent;
+        score *= currentContinent != null && questContinent === currentContinent ? 0.78 : 0.42;
+      }
     }
     if (value.minutes > 12) score *= 0.82;
     if (value.minutes > 22) score *= 0.7;
@@ -5068,7 +5264,8 @@ function buildCandidates(state: PlannerState): Candidate[] {
     const reputationGain = reputationGainFor(state, quest);
     if (reputationGain > 0) score *= 1 + Math.min(0.9, reputationGain / 200);
     if (quest.timeLimit) score = Infinity;
-    (distant ? distantReady : candidates).push({ kind: "turnin", quest, dungeon, score, xp: questXp, minutes, start: end, end });
+    const turnins = distant && !state.compareZoneVisits ? distantReady : candidates;
+    turnins.push({ kind: "turnin", quest, dungeon, score, xp: questXp, minutes, start: end, end });
   }
 
   const available = candidates.concat(dungeonCandidates(state, candidates.some(c => c.xp > 0)));
@@ -6656,13 +6853,13 @@ function shortestDungeonStops(state: PlannerState, original: DungeonStop[], dest
     preview.position = from;
     preview.flights = state.flights;
     preview.spentOnFlights = state.spentOnFlights;
-    preview.minutes = 0;
+    preview.minutes = state.minutes;
     preview.steps.length = 0;
     preview.pendingWalkMinutes = 0;
     preview.pendingRide = undefined;
     preview.pendingTravelSpell = undefined;
     moveTo(preview, to);
-    return preview.steps.some(s => s.manualTransfer) ? Infinity : preview.minutes;
+    return preview.steps.some(s => s.manualTransfer) ? Infinity : preview.minutes - state.minutes;
   }));
   const width = count + 1;
   const all = (1 << count) - 1;
@@ -6692,6 +6889,17 @@ function shortestDungeonStops(state: PlannerState, original: DungeonStop[], dest
     from = next[mask * width + from];
     ordered.push(...groups[from]);
     mask ^= 1 << from;
+  }
+  if (state.flights.hasPassengerPhaseAt(state.evaluatedAt / 1000 + state.minutes * 60)) {
+    // A different visit order can miss a sailing. Compare both tours with a running clock.
+    const elapsed = (stops: DungeonStop[]) => {
+      const trial = forkPlannerState(state);
+      trial.steps = [];
+      for (const stop of stops) moveTo(trial, stop.location);
+      moveTo(trial, destination);
+      return trial.steps.some(step => step.manualTransfer) ? Infinity : trial.minutes;
+    };
+    if (elapsed(ordered) >= elapsed(original) - 0.01) return original;
   }
   return ordered;
 }
@@ -6737,7 +6945,7 @@ function estimateDungeonRoute(
   let minutes = 0;
   let end: Location | null = null;
   for (const stop of pickups.outside) {
-    minutes += journeyMinutes(state, cursor, stop.location) + pickupMinutes(state, stop.quest, stop.location) +
+    minutes += journeyMinutes(state, cursor, stop.location, minutes) + pickupMinutes(state, stop.quest, stop.location) +
       (stop.contact ? DUNGEON_VISIT_MINUTES : 0);
     cursor = stop.location;
   }
@@ -6745,7 +6953,7 @@ function estimateDungeonRoute(
   const turnIns = dungeonTurnInStops(state, dungeon, quests);
   const needsInstance = runQuests.length > 0 || turnIns.some((item) => item.inside);
   if (entrance && needsInstance) {
-    minutes += journeyMinutes(state, cursor, entrance);
+    minutes += journeyMinutes(state, cursor, entrance, minutes);
     cursor = entrance;
     if (!start) start = entrance;
     end = entrance;
@@ -6756,7 +6964,7 @@ function estimateDungeonRoute(
   const outside = turnIns.filter(item => !item.inside);
   const orderedOutside = hasDungeonDeliveryConditions(state, quests) ? outside : nearestStops(state, outside, cursor);
   for (const stop of orderedOutside) {
-    minutes += journeyMinutes(state, cursor, stop.location) + 0.25 + (stop.contact ? DUNGEON_VISIT_MINUTES : 0);
+    minutes += journeyMinutes(state, cursor, stop.location, minutes) + 0.25 + (stop.contact ? DUNGEON_VISIT_MINUTES : 0);
     cursor = stop.location;
     end = stop.location;
   }

@@ -9,6 +9,9 @@ https://github.com/brouznouf/factoruide/blob/main/NOTICE.md
 
 Supplemental Forever observations from Efficient Games' EG Link, licensed CC BY 4.0
 Includes quest requirements and recorded quest contacts used in the dungeon checklist.
+Direct flight times are derived from repeated normal-speed rides on Forever builds
+70790 through 71139, grouped by the exact directed ticket.
+https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf
 Trainers.lua uses recorded Apprentice Riding service IDs and copper prices from
 Forever builds 70888, 70959, 71091 and 71139.
 https://github.com/JIVESCORP/eg-link-output-wowf

@@ -119,6 +119,11 @@ function QuestRelay:CheckCurrentObjectives(bagsSettled)
   if self:IsBrowsing() then return end
   local step = self:CurrentStep()
   if not step or interruptedFollower(self, step) then return end
+  if step.professionProgress then
+    local _, complete = self:ProfessionProgressText(step)
+    if complete then self:MarkDone(step.id, true) end
+    return
+  end
   if self:IsShadowyPotionStep(step) then
     if hasDisguiseForVisit(self, step) then self:MarkDone(step.id, true) end
     return
@@ -1471,6 +1476,10 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if QuestRelay.Frame and QuestRelay.UpdateTrainer then
       QuestRelay:UpdateTrainer(event)
       local step = QuestRelay:CurrentStep()
+      if step and step.professionProgress and event == "SKILL_LINES_CHANGED" then
+        QuestRelay:CheckCurrentObjectives()
+        QuestRelay:RefreshAll()
+      end
       if step and step.trainerLesson then
         if event == "SPELLS_CHANGED" or event == "SKILL_LINES_CHANGED" then QuestRelay:CheckCurrentObjectives() end
         QuestRelay:RefreshAll()

@@ -50,7 +50,8 @@ it.each(["mapped street", "inn", "no terrain"] as const)(
     expect(result.approach[0]).toMatchObject({ kind: "fly", flightTo: 20, zone: 33, x: departure.x, y: departure.y,
       walkFrom: { zone: 33, x: start.x, y: start.y }, arrival: { zone: 33, x: landing.x, y: landing.y } });
     expect(result.pickup.npcId).toBe(2464);
-    const ride = world.flightEdges.get(18)!.find(edge => edge.to === 20)!.rideMinutes!;
+    // All 16 normal-speed Booty Bay → Grom'gol recordings timed this ticket at 102 seconds.
+    const ride = 102 / 60;
     const profilePosition = { zone: start.zone, x: start.x, y: start.y };
     const walkToMaster = Math.max(0.3, (terrain?.distance(profilePosition, departure) ?? 0) / 420);
     const walkFromMaster = Math.max(0.3, (terrain?.distance(landing, commander) ?? 0) / 420);

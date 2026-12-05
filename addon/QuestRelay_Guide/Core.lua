@@ -354,6 +354,7 @@ local function inheritRouteData(imported, written)
     if written.stepDataVersion == 1 and (step.trainerLesson or source.trainerLesson) then
       step.routePaymentCopper = source.routePaymentCopper
     end
+    if written.stepDataVersion == 1 or source.professionProgress then step.professionProgress = source.professionProgress end
     if written.stepDataVersion == 1 or source.trainerLesson then step.trainerLesson = source.trainerLesson end
     if written.stepDataVersion == 1 or source.vendorPurchase then
       if source.vendorPurchase or step.vendorPurchase then step.shoppingItem = source.shoppingItem end

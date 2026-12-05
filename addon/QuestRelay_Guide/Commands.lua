@@ -255,6 +255,8 @@ function QuestRelay:EncodeGuideText(guide, compareItinerary, progress, previousS
       not compareItinerary and step.trainerLesson and table.concat({step.trainerLesson.trainerId, step.trainerLesson.spellId}, ":") or "",
       not compareItinerary and step.vendorPurchase and table.concat({step.vendorPurchase.npcId, step.vendorPurchase.itemId, step.vendorPurchase.bagTarget}, ":") or "",
       not compareItinerary and step.personalNote and ("!" .. escapeName(step.personalNote) .. "!") or "",
+      step.professionProgress and table.concat({step.professionProgress.id, step.professionProgress.skill and "skill" or "cap",
+        step.professionProgress.skill or step.professionProgress.cap}, ":") or "",
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -350,6 +352,17 @@ function QuestRelay:ImportGuideString(text)
       local seller, itemId, bagTarget = (fields[38] or ""):match("^(%d+):(%d+):(%d+)$")
       trainer, spell = tonumber(trainer), tonumber(spell)
       seller, itemId, bagTarget = tonumber(seller), tonumber(itemId), tonumber(bagTarget)
+      local professionProgress
+      if fields[40] and fields[40] ~= "" then
+        local id, key, target = fields[40]:match("^(%d+):(%a+):(%d+)$")
+        id, target = tonumber(id), tonumber(target)
+        if not id or id <= 0 or (key ~= "skill" and key ~= "cap") or target < 1 or target > 300
+          or (fields[2] ~= "profession" and fields[2] ~= "train") then
+          self:Print("The guide contains an invalid profession target.")
+          return false
+        end
+        professionProgress = {id=id, [key]=target}
+      end
       local dungeonId = tonumber((fields[36] or ""):match("^%d+$") or "")
       if fields[34] and fields[34] ~= "" and (not bundleItems or fields[2] ~= "use") then
         self:Print("The guide contains invalid quest box contents.")
@@ -377,6 +390,7 @@ function QuestRelay:ImportGuideString(text)
       end
       guide.steps[#guide.steps + 1] = {
         id = fields[1],
+        professionProgress = professionProgress,
         personalNote = fields[39] and fields[39]:sub(1,1) == "!" and fields[39]:sub(-1) == "!" and unescapeName(fields[39]:sub(2,-2)) or nil,
         dungeonId = fields[2] == "dungeon" and dungeonId and dungeonId > 0 and dungeonId or nil,
         trainerLesson = trainer and trainer > 0 and spell > 0 and {trainerId=trainer,spellId=spell} or nil,
@@ -452,6 +466,7 @@ function QuestRelay:ImportGuideString(text)
       if (previous.steps[i].trainerLesson or step.trainerLesson) and guide.noteMetadata then
         previous.steps[i].routePaymentCopper = step.routePaymentCopper
       end
+      previous.steps[i].professionProgress = step.professionProgress
       previous.steps[i].personalNote = step.personalNote
       previous.steps[i].dungeonId, previous.steps[i].trainerLesson, previous.steps[i].vendorPurchase =
         step.dungeonId, step.trainerLesson, step.vendorPurchase

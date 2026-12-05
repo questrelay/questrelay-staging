@@ -56,7 +56,7 @@ it("includes the faster onward flight when a long journey is replaced by a heart
   const { steps, summary } = await run(commanderQuest, true);
   expect(steps.slice(0, 3).map(s => s.kind)).toEqual(["hearth", "fly", "accept"]);
   expect(steps[1]).toMatchObject({ zone: 33, flightTo: 20, walkFrom: { zone: 33, x: 27.04, y: 77.31 } });
-  expect(steps[2].time).toBeCloseTo(0.5 + 0.3 + 1 + 1.693 + 0.3 + 0.2);
+  expect(steps[2].time).toBeCloseTo(0.5 + 0.3 + 1 + 102 / 60 + 0.3 + 0.2);
   expect(summary.estimatedMinutes).toBeCloseTo(steps.at(-1)!.time!);
   expect(new Set(steps.map(s => s.id)).size).toBe(steps.length);
 });

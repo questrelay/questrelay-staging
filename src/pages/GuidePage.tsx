@@ -1,3 +1,4 @@
+import { hasManualTraining } from "../core/trainingPreferences";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { profileForGuide, useApp } from "../state";
 import { GuideMapCard } from "../components/MapView";
@@ -178,7 +179,7 @@ export function GuidePage({ id }: { id: string }) {
         {tab === "overview" && (
           <>
             <div className="summary-grid">
-              <Stat label="Estimated time" value={formatDuration(guide.summary.estimatedMinutes)} hint={`${guide.summary.startLevel} → ${reached}`} tone="gold" />
+              <Stat label="Estimated time" value={formatDuration(guide.summary.estimatedMinutes)} hint={hasManualTraining(guide.steps) ? "Excludes training and practice time" : `${guide.summary.startLevel} → ${reached}`} tone="gold" />
               <Stat label="Quests" value={guide.summary.questCount} hint={`${guide.summary.stepCount} steps`} tone="blue" />
               <Stat label="Zones" value={guide.summary.zones.length} hint={guide.summary.zones.slice(0, 3).map((z) => z.name).join(", ") || "—"} tone="green" />
               <Stat label="Dungeons" value={guide.summary.dungeons} hint={`${guide.summary.classQuests} class quests`} tone="purple" />

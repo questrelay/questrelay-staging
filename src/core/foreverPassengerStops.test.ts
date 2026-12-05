@@ -3,7 +3,7 @@ import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { decodeGuide, encodeGuideText, guideToLua, parseProfile } from "./addon";
 import { loadDataset } from "./data";
 import { defaultPreferences, emptyCharacter } from "./guide";
-import { planRoute } from "./planner";
+import { createRoutePlanner, planRoute } from "./planner";
 import type { Dataset } from "./types";
 
 let world: Dataset;
@@ -60,6 +60,67 @@ it("uses passenger docks for both factions, including the one-way Southshore cal
   expect(world.flightById.get(org.to)).toMatchObject({ zone: 85, x: 60.74, y: 58.87, z: 97 });
 });
 
+it("guides a Menethil passenger to Auberdine with one boarding and a stay-aboard instruction at Southshore", async () => {
+  const quest = world.questById.get(730)!;
+  const data = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const dock = world.flightById.get(-1170116)!;
+  const guide = await planRoute(data, {
+    character: { ...emptyCharacter(3, 1, 14), zone: dock.zone, x: dock.x, y: dock.y, bagItems: {},
+      questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }],
+      flightPoints: { known: [], unavailable: world.flightPoints.filter(s => s.id > 0).map(s => s.id) } },
+    preferences: { ...defaultPreferences(15), dungeons: [] },
+  });
+  const cards = guide.steps.filter(s => s.kind === "transport");
+  expect(cards).toHaveLength(1);
+  expect(cards[0]).toMatchObject({ zone: 11, arrival: { zone: 148 }, passengerTiming: { service: 5 },
+    detail: expect.stringMatching(/stay aboard at Southshore/i) });
+  expect(decodeGuide(encodeGuideText(guide)).steps.find(s => s.kind === "transport")).toMatchObject({
+    zone: 11, arrival: { zone: 148 }, detail: expect.stringMatching(/stay aboard at Southshore/i),
+  });
+});
+
+it("catches the Feathermoon ferry for Zapped Giants or crosses directly when the approach misses it", async () => {
+  const quest = world.questById.get(7003)!;
+  const scope = { ...world, quests: [quest], questById: new Map([[quest.id, quest]]), dungeons: [], repeatables: [], mobReputation: [] };
+  const dock = world.flightById.get(-1006817)!;
+  const cycleStart = 1_796_200_000, period = 317.0452004189944;
+  const realm = "Forever", playerGuid = "Player-1-AB";
+  const request = { character: { ...emptyCharacter(1, 1, 50), source: "addon" as const, realm, playerGuid,
+    zone: dock.zone, x: dock.x, y: dock.y, z: dock.z, hearth: "", updatedAt: new Date(cycleStart * 1000).toISOString(),
+    questLog: [{ questId: quest.id, title: quest.name, readyForTurnIn: true }],
+    passengerSnapshot: { realm, playerGuid, build: 71309, since: cycleStart - 90,
+      routes: [[8, cycleStart % period, cycleStart - 1] as [number, number, number]] },
+    flightPoints: { known: [], unavailable: world.flightPoints.filter(s => s.id > 0).map(s => s.id) } },
+    preferences: { ...defaultPreferences(51), dungeons: [] } };
+  const now = vi.spyOn(Date, "now");
+  try {
+    // The planner includes 18 seconds to reach the pier. The ferry departs at second 60.
+    now.mockReturnValue((cycleStart + 41) * 1000);
+    const generate = createRoutePlanner(scope, request);
+    const aboard = await generate();
+    now.mockReturnValue((cycleStart + 43) * 1000);
+    const missed = await generate();
+    expect(aboard.steps.map(s => s.kind)).toEqual(["transport", "turnin"]);
+    expect(aboard.steps[0]).toMatchObject({ title: expect.stringContaining("Forgotten Coast dock") });
+    expect(aboard.steps[0].passengerTiming!.waitMinutes * 60).toBeCloseTo(1, 4);
+    expect(aboard.timedStartBy).toBe((cycleStart + 42) * 1000);
+    expect(missed.steps.map(s => s.kind)).toEqual(["turnin"]);
+    expect(missed.steps[0].travelMinutes).toBeGreaterThan(3);
+    expect(aboard.summary.estimatedMinutes).toBeLessThan(missed.summary.estimatedMinutes);
+    now.mockReturnValue((cycleStart + 941) * 1000);
+    const expired = await generate();
+    expect(expired.steps.map(s => s.kind)).toEqual(["turnin"]);
+    expect(expired.timedStartBy).toBeUndefined();
+    // A character still airborne cannot establish an arrival time at the pier.
+    now.mockReturnValue((cycleStart + 20) * 1000);
+    const inbound = await planRoute(scope, { ...request, startingFlightPoint: 41,
+      character: { ...request.character, onTaxi: true, x: undefined, y: undefined,
+        flightPoints: { known: [41], unavailable: request.character.flightPoints.unavailable.filter(id => id !== 41) } } });
+    expect(inbound.timedStartBy).toBeUndefined();
+    expect(inbound.steps.map(s => s.kind)).toEqual(["turnin"]);
+  } finally { now.mockRestore(); }
+});
+
 it("prices a confirmed flight-point discovery before choosing which ready quest to visit", async () => {
   const quests = [773, 1115].map(id => world.questById.get(id)!); // Rite of Wisdom and The Rumormonger
   const data = { ...world, quests, questById: new Map(quests.map(q => [q.id, q])), dungeons: [], repeatables: [], mobReputation: [] };
@@ -81,11 +142,13 @@ it("prices a confirmed flight-point discovery before choosing which ready quest 
 
   const connections = await run(otherStops, [23], byMaster);
   expect(connections.steps[0]).toMatchObject({ kind: "talk", flightTo: 23 });
-  expect(connections.steps[1]).toMatchObject({ kind: "fly", flightTo: 22 });
-  expect(connections.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([773, 1115]);
+  expect(connections.steps[1].title).toMatch(/zeppelin to Grom'gol/);
+  expect(connections.steps.filter(s => s.kind === "fly").map(s => s.flightTo)).toEqual([18, 22]);
+  expect(connections.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([1115, 773]);
+  expect(connections.summary.estimatedMinutes).toBeLessThan(harbor.summary.estimatedMinutes);
 
   const known = await run([23], otherStops, byMaster);
-  expect(known.steps[0].title).toBe("Walk to Mulgore");
+  expect(known.steps[0].title).toMatch(/zeppelin to Grom'gol/);
   const cityOnly = await run([], stops, {});
   expect(cityOnly.steps[0].title).toMatch(/zeppelin to Grom'gol/);
   expect(cityOnly.steps[0].walkFrom).toBeUndefined();

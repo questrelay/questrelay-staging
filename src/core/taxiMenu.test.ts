@@ -32,6 +32,11 @@ it.each([[6, 23, 40, 3310, 76, 2864, 730, 657], [3, 5, 2, 931, 72, 2948, 210, 18
     });
     const exact = await run(fee + observed, menu);
     expect(exact.steps[0]).toMatchObject({ kind: "fly", flightTo: to, fareCopper: observed, observedFare: true });
+    const boosted = await run(fee + observed, { ...menu, flierRank: 1 });
+    expect(boosted.character.frequentFlierRank).toBe(1);
+    expect(boosted.steps[0]).toMatchObject({ kind: "fly", flightTo: to, fareCopper: observed });
+    const baseRide = world.taxiRideSeconds![[from, to].join("/")] / 60;
+    expect(exact.steps[0].time! - boosted.steps[0].time!).toBeCloseTo(baseRide - baseRide / 1.2);
     expect(exact.steps.at(-1)).toMatchObject({ kind: "turnin", questId: id });
     const decoded = decodeGuide(encodeGuide(exact)).steps[0];
     expect(decoded).toMatchObject({ fareCopper: observed, observedFare: true });

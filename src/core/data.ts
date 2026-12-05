@@ -21,6 +21,7 @@ import type {
 import { applyCommonQuestOverrides } from "./foreverData";
 import { TerrainRouter, terrainWorldPoint } from "./terrain";
 import recordedTaxiItineraries from "./recordedTaxiItineraries.json";
+import recordedTaxiTimes from "./recordedTaxiTimes.json";
 
 const DATA_ROOT = `${import.meta.env.BASE_URL}data/forever`;
 
@@ -185,6 +186,7 @@ export async function loadDataset(onProgress?: CatalogProgress): Promise<Dataset
       flightByZone: flightZones(flight.points),
       flightEdges: flightEdges(flight.links),
       throughFlights,
+      taxiRideSeconds: recordedTaxiTimes,
       flightTransports: transportsByFrom(flight.transports),
       inns,
       innByZone: innZones(inns),

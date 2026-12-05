@@ -121,10 +121,10 @@ export function restoreAddonRoute(route: AddonRoute): { guide: Guide; progress?:
     }
     const steps = snapshot.steps.map((step, i) => {
       const row = route.steps[i];
-      if (!route.noteMetadata && !row.personalNote && !row.trainerLesson && !row.vendorPurchase && !row.dungeonId) return step;
+      if (!route.noteMetadata && !row.personalNote && !row.professionProgress && !row.trainerLesson && !row.vendorPurchase && !row.dungeonId) return step;
       return { ...step, personalNote: row.personalNote, dungeonId: step.kind === "dungeon"
         ? row.dungeonId ?? (route.noteMetadata ? undefined : step.dungeonId) : step.dungeonId,
-        trainerLesson: row.trainerLesson, vendorPurchase: row.vendorPurchase,
+        professionProgress: row.professionProgress, trainerLesson: row.trainerLesson, vendorPurchase: row.vendorPurchase,
         ...(route.noteMetadata && (row.trainerLesson || step.trainerLesson) && {
           routePaymentCopper: step.routePaymentCopper != null ? row.routePaymentCopper : undefined,
           ridingFee: row.trainerLesson ? row.routePaymentCopper : undefined }),

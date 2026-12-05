@@ -41,8 +41,8 @@ local function committedRank(treeKey, nodeId, spellId, maxRank)
   end
 end
 
-local function flierRank()
-  return committedRank("LEGACY_TREE_ADVENTURE_ID", 110300, 1225490, 1)
+function QuestRelay:ProfileFrequentFlierRank()
+  return value(committedRank, "LEGACY_TREE_ADVENTURE_ID", 110300, 1225490, 1)
 end
 
 function QuestRelay:ProfileDiplomatRank()
@@ -60,12 +60,12 @@ function QuestRelay:ObserveTaxiFares(nodes, origin)
   local master = value(UnitGUID, "npc")
   master = type(master) == "string" and tonumber(master:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
   local standing = value(UnitReaction, "npc", "player")
-  local ok, rank = pcall(flierRank)
+  local rank = self:ProfileFrequentFlierRank()
   QuestRelayDB.taxiMenus = QuestRelayDB.taxiMenus or {}
   -- A newly opened menu supersedes an older reading, even if it is unreadable.
   local prior = QuestRelayDB.taxiMenus[guid]
   QuestRelayDB.taxiMenus[guid] = nil
-  if not master or not integer(standing) or standing < 4 or standing > 8 or not ok or rank == nil then return prior ~= nil end
+  if not master or not integer(standing) or standing < 4 or standing > 8 or rank == nil then return prior ~= nil end
   local fares = {}
   for _, node in ipairs(nodes) do
     if node.native and node.state == "REACHABLE" and integer(node.id) and integer(node.slot) and node.id ~= origin.id
@@ -84,7 +84,7 @@ end
 function QuestRelay:ProfileTaxiMenu()
   local guid = playerAndBuild()
   local menu = guid and QuestRelayDB and QuestRelayDB.taxiMenus and QuestRelayDB.taxiMenus[guid]
-  if menu and menu.build == 71139 and menu.playerGuid == guid and integer(menu.flierRank) and value(flierRank) == menu.flierRank then return menu end
+  if menu and menu.build == 71139 and menu.playerGuid == guid and integer(menu.flierRank) and self:ProfileFrequentFlierRank() == menu.flierRank then return menu end
 end
 
 local function distance(an, aw, bn, bw)
@@ -126,6 +126,7 @@ local function nearbyFlight(self, step, checkingMenu)
     if ok and not (issecretvalue and issecretvalue(run)) and type(run) == "number" then speed = math.max(speed, run) end
   end
   local pace = speed * 60
+  local taxiSpeed
   local best = distance(pn, pw, tn, tw) / pace + .3
   local connections = QuestRelayDB.flightConnectionsByCharacter and QuestRelayDB.flightConnectionsByCharacter[key] or {}
   local function learned(id, station)
@@ -147,7 +148,8 @@ local function nearbyFlight(self, step, checkingMenu)
               and money >= flight.fare then
             local lc, ln, lw = self:WorldPos(landing.mapID, landing.x/100, landing.y/100)
             if lc == tc and ln and lw then
-              local minutes = math.max(.3, approach / pace) + 1 + flight.minutes + math.max(.3, distance(ln, lw, tn, tw) / pace)
+              taxiSpeed = taxiSpeed or (self:ProfileFrequentFlierRank() == 1 and 1.2 or 1)
+              local minutes = math.max(.3, approach / pace) + 1 + flight.minutes / taxiSpeed + math.max(.3, distance(ln, lw, tn, tw) / pace)
               if minutes < best then best, bestFrom, bestTo = minutes, from, to end
             end
           end

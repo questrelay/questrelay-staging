@@ -160,6 +160,11 @@ export function structuralGoalIssue(source: Guide, candidate: Guide): string | u
   const lost = missingRequiredDungeons(candidate.steps, required).find(id => !missing.has(id));
   if (lost != null) return `This change would remove the required dungeon ${source.steps.find(s => s.kind === "dungeon" && s.dungeonId === lost)?.title ?? lost}.`;
   const before = scoreRoute(source), after = scoreRoute(candidate);
+  for (const goal of source.preferences.professionTargets ?? []) {
+    if ((after.trainingDeficits?.[goal.id] ?? Infinity) > (before.trainingDeficits?.[goal.id] ?? 0)) {
+      return `This change would reduce planned progress toward skill ${goal.target} in ${source.character.professions.find(p => p.id === goal.id)?.name ?? "profession " + goal.id}.`;
+    }
+  }
   for (const goal of source.preferences.reputationGoals) {
     const id = goal.factionId;
     const target = source.summary.reputations.find(g => g.factionId === id);
@@ -248,6 +253,6 @@ export async function editQuestBlock(data: Dataset, source: Guide, progress: Gui
     }
     const lostNotes = transferNotes(source, guide, work);
     return { guide: { ...source, steps: guide.steps, summary: guide.summary, replayRecipe: guide.replayRecipe,
-      timedStartBy: guide.timedStartBy }, lostNotes };
+      timedStartBy: guide.timedStartBy, timedStartReason: guide.timedStartReason }, lostNotes };
   } catch (error) { return { issue: error instanceof Error ? error.message : "The edited route could not be replayed." }; }
 }

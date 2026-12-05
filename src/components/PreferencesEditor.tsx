@@ -1,3 +1,4 @@
+import { TrainingPreferences } from "./TrainingPreferences";
 import { useMemo, useState } from "react";
 import type { CharacterProfile, PlanPreferences, Standing, Zone } from "../core/types";
 import { availableDungeons, factionAvailable } from "../core/data";
@@ -7,7 +8,7 @@ import { useApp } from "../state";
 import { Badge, Button, SearchInput, Tabs, Toggle } from "./ui";
 import { Ban, Check, Compass, MapPin, RefreshCw, Sparkles, Star } from "lucide-react";
 
-type PreferenceTab = "general" | "zones" | "dungeons" | "reputation";
+type PreferenceTab = "training" | "general" | "zones" | "dungeons" | "reputation";
 
 export function PreferencesEditor({ value, onChange, character }: { value: PlanPreferences; onChange: (value: PlanPreferences) => void; character: CharacterProfile }) {
   const { dataset, syncProfile, notify } = useApp();
@@ -171,6 +172,7 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
         onChange={setTab}
         options={[
           { value: "general", label: "Content", icon: <Sparkles size={15} /> },
+          { value: "training", label: "Training", count: (value.professionTargets?.length ?? 0) + Number(!!value.routineClassTraining) || undefined },
           {
             value: "zones",
             label: "Zones",
@@ -235,6 +237,8 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
           </div>
         </div>
       )}
+
+      {tab === "training" && <TrainingPreferences value={value} onChange={onChange} professionProgress={professionProgress} />}
 
       {tab === "zones" && (
         <div id="prefs-panel-zones" role="tabpanel" aria-labelledby="prefs-tab-zones" className="tab-panel preference-tab-panel">
@@ -372,7 +376,7 @@ export function PreferencesEditor({ value, onChange, character }: { value: PlanP
       )}
 
       <div className="preference-footer">
-        <Button variant="ghost" size="sm" onClick={() => onChange({ ...value, preferredZones: [], excludedZones: [], dungeons: [], mandatoryDungeons: [], reputationGoals: [], professions: [] })}>
+        <Button variant="ghost" size="sm" onClick={() => onChange({ ...value, preferredZones: [], excludedZones: [], dungeons: [], mandatoryDungeons: [], reputationGoals: [], professions: [], routineClassTraining: false, professionTargets: [] })}>
           Reset choices
         </Button>
         <span className="muted small">You can change these at any time and generate a new version.</span>

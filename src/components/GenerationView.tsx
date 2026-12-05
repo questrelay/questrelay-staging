@@ -1,3 +1,4 @@
+import { hasManualTraining, trainingCoverage } from "../core/trainingPreferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../state";
 import { confirmAction, isDesktop } from "../core/desktop";
@@ -230,7 +231,8 @@ export function GenerationView({
     const route = savedGuide ? best : pending.current.best ?? best;
     if (!route) return;
     const refreshExpiredRoute = () => {
-      notify("A timed hand-in can no longer be reached. Updating the route for review.");
+      notify(route.timedStartReason === "sailing" ? "The sailing estimate has expired. Updating the route for review."
+        : "A timed hand-in can no longer be reached. Updating the route for review.");
       onTimerExpired();
     };
     if (routeTimerExpired(route)) {
@@ -290,6 +292,9 @@ export function GenerationView({
     if (!best) return [];
     const { reachedLevel, targetLevel, reputations } = best.summary;
     const goals = reachedLevel < targetLevel ? [`Level ${reachedLevel} of ${targetLevel}`] : [];
+    for (const row of trainingCoverage(best.preferences, best.character, best.steps)) {
+      if (row.planned < row.target) goals.push(`${dataset.meta.professions.find(p => p.id === row.id)?.name ?? "Profession"} · skill ${row.planned} of ${row.target} planned`);
+    }
     for (const id of missingRequiredDungeons(best.steps, best.preferences.mandatoryDungeons ?? [])) {
       goals.push(`${dataset.dungeonById.get(id)?.name ?? `Dungeon ${id}`} · required run missing`);
     }
@@ -322,6 +327,7 @@ export function GenerationView({
               ? `${formatDuration(minutes)} · level ${level} · ${formatNumber(quests)} quests · ${formatNumber(best.summary.stepCount)} steps`
               : (progress?.message ?? "Opening the map of Forever…")}
             {outlook.total > 0 && ` · ${outlook.label}`}
+            {best && hasManualTraining(best.steps) && " · excludes training and practice time"}
           </p>
           {searching && (
             <div className="search-status" role="status" aria-live="polite">
@@ -353,7 +359,9 @@ export function GenerationView({
               />
             </div>
           )}
-          {best && pastStart && <p className="muted small generation-note">The remaining quest timer is too short for this route. Refresh it to update the hand-in.</p>}
+          {best && pastStart && <p className="muted small generation-note">{best.timedStartReason === "sailing"
+            ? "The sailing estimate has expired. Refresh the route to check the next departure."
+            : "The remaining quest timer is too short for this route. Refresh it to update the hand-in."}</p>}
           {best && !pastStart && searching && (
             <p className="muted small generation-note">
               {partial ? (

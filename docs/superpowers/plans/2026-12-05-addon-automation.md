@@ -45,3 +45,8 @@ The addon already tracks quest objectives and item counts, handles guide quest d
 Ship dungeon presence and manual trainer guidance as independently usable milestones. Release budgeted purchases once a Forever recording confirms unambiguous lesson identity, live price and learned-state feedback for the supported lessons. Extend coverage to additional class or profession lessons one verified mapping at a time.
 
 For each milestone, run the affected Vitest and Lua fixtures first. Before packaging, run `npm test`, `npm run test:addon`, `npm run build` and `npm run addon:zip`. Import a browser-generated guide, repeat with a desktop-generated Lua guide, then export the in-game guide back to the browser and compare route, options and progress. Record which lesson and instance were exercised in the real client alongside the automated results.
+
+
+### Outstanding live-client checks
+
+The addon tests simulate dungeon entry, an exact trainer purchase, and switching guide copies. The current Forever installation was checked for saved observations. A real dungeon loading transition, a paid trainer transaction, and switching the player's active guide still require an in-game session exercising those actions. The Training tab adds manual class and profession lessons and verifies skill or rank using the live profession panel. Automatic purchases remain limited to the supported riding lessons.

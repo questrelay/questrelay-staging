@@ -3,6 +3,7 @@ import { fetchForeverFixture } from "../../tests/foreverFixture";
 import { decodeGuide, encodeGuideText, parseProfile } from "./addon";
 import { lastCharacterLocation } from "./characterLocations";
 import { loadDataset, taxiLandingChoices } from "./data";
+import { FlightRoutes, rideMinutes } from "./flightRoutes";
 import { defaultPreferences, emptyCharacter } from "./guide";
 import { createRoutePlanner, planRoute } from "./planner";
 import type { Dataset } from "./types";
@@ -11,6 +12,21 @@ let world: Dataset;
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchForeverFixture);
   try { world = await loadDataset(); } finally { vi.unstubAllGlobals(); }
+});
+
+it("loads the two 74-second Hillsbrad tickets and uses only a committed rank from an imported profile", () => {
+  const raw = { ...emptyCharacter(6, 1, 44), name: "Rider", frequentFlierRank: 1 };
+  const boosted = parseProfile(JSON.stringify(raw), world);
+  const unknown = parseProfile(JSON.stringify({ ...raw, frequentFlierRank: 2 }), world);
+  expect(boosted.frequentFlierRank).toBe(1);
+  expect(unknown.frequentFlierRank).toBeUndefined();
+  for (const [from, to] of [[10, 13], [13, 10]]) {
+    expect(rideMinutes(new FlightRoutes(world).path(from, to)!)).toBeCloseTo(74 / 60);
+    expect(rideMinutes(new FlightRoutes(world, undefined, undefined, boosted.frequentFlierRank).path(from, to)!))
+      .toBeCloseTo(74 / 72);
+  }
+  expect(world.taxiRideSeconds?.["6/2/4"]).toBe(274);
+  expect(world.taxiRideSeconds?.["3203/56/20"]).toBeUndefined();
 });
 
 it.each([{ race: 6, from: 42, outboundStops: [40], landing: 40, otherFaction: 39 },

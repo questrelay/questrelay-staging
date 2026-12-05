@@ -21,6 +21,18 @@ function route(): Guide {
   };
 }
 
+it("retains elective training options and skill goals across both addon transports", () => {
+  const guide = route();
+  guide.preferences.routineClassTraining = true;
+  guide.preferences.professionTargets = [{id: 393, target: 150}];
+  guide.steps[0] = { ...guide.steps[0], kind: "profession", professionProgress: { id: 393, skill: 125 } };
+  expect(decodeGuide(encodeGuideText(guide)).steps[0].professionProgress).toEqual({ id: 393, skill: 125 });
+  expect(guideToLua([guide], guide.id)).toContain("professionProgress={id=393,skill=125}");
+  const restored = readAddonRoute(encodeGuide(guide, true)).guide;
+  expect(restored.preferences).toEqual(guide.preferences);
+  expect(restored.steps[0].professionProgress).toEqual(guide.steps[0].professionProgress);
+});
+
 it("transfers edit notes, service targets, dungeon identity and a copied route's resume position", () => {
   const guide = route();
   const note = "Wait ~ here 50% |\r\n買い物\u3000";
