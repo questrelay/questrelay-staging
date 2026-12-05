@@ -6,6 +6,29 @@ import mobData from "../../public/data/forever/mobReputation.json?raw";
 const mobs: MobReputation[] = JSON.parse(mobData);
 const mob = (id: number) => mobs.find(record => record.creatureId === id)!;
 
+it("credits ordinary Eastsea pirates toward Honored Powderfuse and shares each kill with the cartel", () => {
+  const recipients = [21, 169, 369, 470, 577];
+  const before = new Map([...recipients, 2827].map(id => [id, 4000]));
+  for (const id of [257901, 257910, 257915, 257916]) {
+    const pirate = mob(id);
+    expect(pirate, String(id)).toBeDefined();
+    const after = killStandings(pirate, before, 47);
+    expect(after.get(2827)).toBe(4005);
+    for (const faction of recipients) expect(after.get(faction)).toBe(4002.5);
+    expect(killStandings(pirate, before, 60).get(2827)).toBe(4001);
+    expect(killStandings(pirate, new Map(before).set(169, 21000), 47).has(169)).toBe(false);
+    expect(killStandings(pirate, new Map(before).set(2827, 9000), 47).size).toBe(0);
+    expect(pirate.outdoor).toBe(true);
+    expect(pirate.spawnPoints?.length).toBeGreaterThan(0);
+    expect(pirate.spawnPoints?.every(point => point.zone === 16591)).toBe(true);
+  }
+  // One recorded kill corroborates this camp. Further sightings need not be separate spawns.
+  expect(mob(257916).spawnPoints).toEqual([{ zone: 16591, x: 78.23, y: 34.71 }]);
+  for (const id of [257901, 257910]) {
+    expect(mob(id).spawnPoints).not.toContainEqual({ zone: 16591, x: 86.26, y: 34 });
+  }
+});
+
 it("credits the mapped Strip Miner camp and its observed cartel spillover at the player's level", () => {
   const miner = mob(674);
   expect(miner.spawnPoints?.some(p => p.zone === 33 && Math.hypot(p.x - 42.1, p.y - 44.9) < 0.4)).toBe(true);

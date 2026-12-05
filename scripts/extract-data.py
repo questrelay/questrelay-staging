@@ -97,6 +97,13 @@ DEFAULT_OUT = ROOT / "public" / "data" / "forever"
 # Payouts at Honored have not been observed.
 OBSERVED_BLOODSAIL_CREW = (1561, 1562, 1563, 1564, 1565, 1653, 4505, 4506)
 
+# Build 70938 recorded 47 Eastsea kills at +5 Powderfuse, with +2/+3 for
+# all five other recipients. A Forever player reports farming toward Honored.
+# Use Friendly as the last payable rank until higher-standing kills are measured.
+# https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.70938/creatures.json
+# https://www.reddit.com/r/wowforever/comments/1y0ucai/how_do_i_get_reputation_with_powderfuse/
+EASTSEA_CREW = (257901, 257910, 257915, 257916)
+
 # Original Classic: regular Lost Rigger Cove and Ratchet pirates paid the local
 # town through 11,999/12,000 Honored. Other original towns still gained after
 # that local cap. The Forever beta reproduced the direct cutoff for Ratchet.
@@ -191,7 +198,7 @@ OBSERVED_WASTEWANDER = {5615, 5616, 5617, 5618, 5623}
 FOREVER_CARTEL_SPILLOVER = {
     3381, 3382, 3383, 3384, *OBSERVED_WASTEWANDER,
     674, 921, 1094, 1096, 1097, 3467, 4723, 7855, 7856, 7857, 7858, 7883,
-    *OBSERVED_BLOODSAIL_CREW,
+    *OBSERVED_BLOODSAIL_CREW, *EASTSEA_CREW,
 }
 
 # Classic 1-60 XP required to reach the next level (index 1 = level 1).
@@ -601,6 +608,20 @@ def add_cartel_deliveries(records, quest_by_id, pulls):
         for reward in quest["reputationRewards"]:
             factions = (169, 21, 369, 470, 577) if reward["faction"] == 169 else (reward["faction"],)
             rewards.extend({"faction": faction, "amount": reward["amount"]} for faction in factions)
+        if qid in (7003, 7721, 7726):
+            # Build 71139 turn_ins.json, withLegacy: the three rank-five hand-ins
+            # gave all six factions 165, 165 and 27 respectively. Packets for
+            # 70938 and 71139 list the parent at tier 6 (150) or tier 2 (25).
+            # https://github.com/JIVESCORP/eg-link-output-wowf/tree/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf/1.60.1.71139
+            amount = 25 if qid == 7726 else 150
+            if quest["reputationRewards"] != [{"faction": 169, "amount": amount}]:
+                raise ValueError(f"Review the changed Zorbin reputation for quest {qid}")
+            rewards.append({"faction": 2827, "amount": amount, "standingBelow": 21000})
+            for reward in rewards:
+                reward["diplomat"] = True
+                if qid == 7726:
+                    reward["diplomatRank5Amount"] = 27
+            quest["reputationRewards"] = rewards
         once = qid in (5518, 5525, 7003, 7721)
         records.append({
             "id": qid, "name": quest["name"], "minLevel": quest["minLevel"],
@@ -2377,11 +2398,22 @@ def main() -> None:
             for source_id, source in cartel_recipients.items() if source["ParentFactionID"] == 169
         }
         parents = {f["faction"]: f["parent"] for f in classic_catalog.get("faction_metadata", [])}
-        for record in recorded_clan_farms.with_recorded_farms(classic_catalog.get("kill_records", []), npcs, farm_points):
+        records = list(recorded_clan_farms.with_recorded_farms(classic_catalog.get("kill_records", []), npcs, farm_points))
+        for creature_id in EASTSEA_CREW:
+            # These enemies first appeared in Forever and have no Classic award row.
+            record = {"creature_id": creature_id, "recorded_amounts": True, "outdoor_farming_candidate": True,
+                      "awards": [{"faction": 2827, "base_value": 5, "max_standing_rank_inclusive": 4}]}
+            if creature_id == 257916 and not farm_points[creature_id]:
+                # Multiple sightings could be the same pirate. Count one corroborated camp.
+                point = {"zone": 16591, **reviewed_creature_actions.EASTSEA_BOMBARDIER_COORDINATES}
+                record["fixed_spawns"] = [point]
+                record["locations"] = [dict(point, count=1, area=point["zone"])]
+            records.append(record)
+        for record in records:
             creature_id = int(record.get("creature_id") or 0)
             if not creature_id:
                 continue
-            locations = spawns.get(("npc", creature_id), [])
+            locations = record.get("locations") or spawns.get(("npc", creature_id), [])
             if not locations:
                 continue
             awards = []

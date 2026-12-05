@@ -3108,11 +3108,14 @@ function reputationGainFor(state: PlannerState, quest: Quest): number {
 }
 
 function addReputationRewards(state: PlannerState, rewards: Quest["reputationRewards"], ceiling = Infinity,
-  sourceKey?: string, name?: string, card?: PayoutCard): void {
+  sourceKey?: string, name?: string, card?: PayoutCard, count = 1): void {
   for (const reward of rewards ?? []) {
     if (!questRewardApplies(reward, state)) continue;
     const current = state.reputation.get(reward.faction) ?? 0;
-    const amount = questRewardAmount(reward, state.character.diplomatRank);
+    const perTurnIn = questRewardAmount(reward, state.character.diplomatRank);
+    const payable = reward.standingBelow != null && perTurnIn > 0
+      ? Math.min(count, Math.ceil((reward.standingBelow - current) / perTurnIn)) : count;
+    const amount = perTurnIn * payable;
     const gain = amount > 0 ? Math.min(amount, Math.max(0, ceiling - current)) : amount;
     const after = clampReputation(current + gain);
     if (sourceKey && name) recordPayout(state, reward.faction, after - current, sourceKey, name, card);
@@ -3616,15 +3619,17 @@ function addReputationQuests(state: PlannerState, factionId: number, targetPoint
 function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQuest, faction: number, name: string, target: number): boolean {
   const farm = record.farm!;
   const before = state.reputation.get(faction) ?? 0;
-  const targetPoints = Math.min(target, farm.ceiling);
-  if (before >= targetPoints) return false;
+  const rewards = record.rewards.filter(r => r.faction === faction && questRewardApplies(r, state));
+  const perTurnIn = factionGain(rewards, faction, state);
+  const targetPoints = Math.min(target, farm.ceiling, ...rewards.map(r => r.standingBelow ?? Infinity));
+  if (before >= targetPoints || perTurnIn <= 0) return false;
   const dungeon = deliveryDungeon(state, record);
   const end = farmEnd(state, record, dungeon);
   const input = record.requiredItems.find(item => item.id === farm.item);
   if (!end || !input) return false;
   const ready = state.ready.has(quest.id);
   let count = Math.min(deliveryLimit(record) - (state.repTurnIns.get(quest.id) ?? 0),
-    Math.ceil((targetPoints - before) / factionGain(record.rewards, faction)));
+    Math.ceil((targetPoints - before) / perTurnIn));
   // Price the bagged batch separately so it can beat an otherwise faster camp.
   const batchesInBags = Math.min(...record.requiredItems.map(item => Math.floor((state.bagItems.get(item.id) ?? 0) / item.amount)));
   if (ready || batchesInBags > 0) count = Math.min(count, Math.max(1, batchesInBags));
@@ -3708,8 +3713,7 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
     state.moneyCopper += (count - 1) * quest.rewardMoney;
     for (const item of record.requiredItems) spendBagItem(state, item.id, (count - 1) * item.amount);
     refreshMaterialReadiness(state);
-    addReputationRewards(state, record.rewards.map(r => ({ ...r, amount: r.amount * (count - 1) })), farm.ceiling,
-      `delivery/${record.id}`, record.name, card);
+    addReputationRewards(state, record.rewards, farm.ceiling, `delivery/${record.id}`, record.name, card, count - 1);
     state.repTurnIns.set(quest.id, (state.repTurnIns.get(quest.id) ?? 0) + count - 1);
   }
   state.done.add(quest.id);
@@ -3720,7 +3724,9 @@ function addFarmDelivery(state: PlannerState, quest: Quest, record: RepeatableQu
   const destination = dungeon ? `${record.end!.name} in Dire Maul North with your group` : record.end!.name;
   const notes = [missing ? farm.instruction : `Deliver the materials to ${destination}.`, supplies.join(", ") + "."];
   if (source) notes.push(`${itemSourceHint(state.dataset, source) ?? "Collect"} near ${source.x.toFixed(0)}, ${source.y.toFixed(0)}. Return to ${destination} after each batch.`);
-  if (record.rewards.length > 1) notes.push(`Each turn-in awards ${factionGain(record.rewards, faction)} reputation with Booty Bay, Gadgetzan, Ratchet and Everlook. High-standing payouts are Classic estimates.`);
+  if (record.rewards.some(r => r.faction === 2827 && r.standingBelow === 21000))
+    notes.push(`Each eligible faction earns ${perTurnIn} reputation per turn-in. Forever records show Powderfuse gains at Honored. The guide counts its share until Revered. Higher-standing payouts to the other cartel factions are Classic estimates.`);
+  else if (record.rewards.length > 1) notes.push(`Each turn-in awards ${perTurnIn} reputation with Booty Bay, Gadgetzan, Ratchet and Everlook. High-standing payouts are Classic estimates.`);
   else notes.push("Classic estimate for Gadgetzan through Honored. The reward at Revered is unverified.");
   const xp = record.schedule === "once" ? Math.round(quest.xp * questXpFactor(state.level, quest.level)) : 0;
   if (record.schedule === "once") state.questCount++;
@@ -4294,10 +4300,14 @@ function addReputationGrind(state: PlannerState, faction: number, name: string, 
   }).join(" · ");
   const used = best.plan.kills.filter(({ mob }) => counts.has(mob.creatureId));
   const direct = used.every(({ mob }) => mob.awards.some(a => a.faction === faction && a.source === "forever"));
-  const southsea = used.some(({ mob }) => mob.awards.some(a => a.classicStandingCap !== undefined));
-  const sourceNote = southsea
-    ? "Classic reports put the local pirate reward ceiling at 11,999/12,000 Honored. High-standing spillover to the other original cartel towns is a Classic estimate, unverified on live Forever."
-    : "Rank caps and spillover are estimates.";
+  const southsea = used.flatMap(({ mob }) => mob.awards).find(a => a.classicStandingCap != null);
+  let sourceNote = "Rank caps and spillover are estimates.";
+  if (southsea) {
+    const town = state.dataset.factionById.get(southsea.faction)?.name ?? "the local town";
+    sourceNote = `Classic reports put the pirate reward ceiling for ${town} at 11,999/12,000 Honored. ` +
+      (faction === 2827 ? `The guide counts Powderfuse while the pirates still pay ${town}. Later Powderfuse gains are unverified.` :
+        "High-standing spillover to the other original cartel towns is a Classic estimate, unverified on live Forever.");
+  }
   card.id = addStep(state, {
     kind: "reputation", title: onlyMob ? `Grind ${single.count.toLocaleString()} ${single.npcName}` : `Farm ${name} reputation in ${zoneName(state.dataset, location.zone)}`,
     reputationFarm: { faction, gain: earned, seconds },
@@ -4542,12 +4552,22 @@ function addReputationPhase(state: PlannerState, optimizeQuestOrder: boolean, se
         source.maxTurnInsPerReset == null && state.repTurnIns.get(source.id) === ESTIMATED_DELIVERY_LIMIT &&
         factionGain(source.rewards, goal.factionId) > 0);
       const cappedPouches = goal.factionId === 369 && earned >= 20999 && state.repTurnIns.has(1878);
-      const shortfall = `${standingLabel(goal.target)} needs ${(targetPoints - earned).toLocaleString()} more ${factionName} reputation.`;
+      const cappedCove = goal.factionId === 2827 && !state.prefs.excludedZones.includes(440) &&
+        state.index.forKillReputation(2827).some(mob => mob.locations.some(p => p.zone === 440) &&
+          mob.awards.some(a => a.faction === 369 && a.classicStandingCap != null &&
+            (state.reputation.get(369) ?? -Infinity) >= a.classicStandingCap &&
+            a.spillover?.some(s => s.faction === 2827 && !s.continuesAfterCap)));
+      const reasons = [`${standingLabel(goal.target)} needs ${(targetPoints - earned).toLocaleString()} more ${factionName} reputation.`];
+      if (cappedPouches) reasons.push("Water Pouch Bounty rewards are estimated through Honored. Payouts at Revered are unverified.");
+      if (cappedCove) reasons.push("The guide counts Powderfuse from Lost Rigger Cove pirates while they still pay Gadgetzan reputation. Whether they keep paying Powderfuse after the Gadgetzan cap is unverified on Forever.");
+      if (goal.factionId === 2827 && earned >= standingPoints("revered") && state.repTurnIns.has(7726)) {
+        reasons.push("Refuel for the Zapping has paid Powderfuse while Honored. Its payout at Revered is unverified.");
+      }
+      for (const source of limited) reasons.push(`The guide includes ${ESTIMATED_DELIVERY_LIMIT} turn-ins of ${source.name}. The live reward ceiling is unknown.`);
       addStep(state, {
         kind: "reputation",
         title: limited.length ? `${factionName} repeatable estimate reached` : `No reliable ${factionName} source left`,
-        detail: [shortfall, ...(cappedPouches ? ["Water Pouch Bounty rewards are estimated through Honored. Payouts at Revered are unverified."] : []), ...limited.map(source =>
-          `The guide includes ${ESTIMATED_DELIVERY_LIMIT} turn-ins of ${source.name}. The live reward ceiling is unknown.`)].join(" "),
+        detail: reasons.join(" "),
         zone: state.position.zone ?? 0,
         x: state.position.x ?? 50,
         y: state.position.y ?? 50,

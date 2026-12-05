@@ -91,6 +91,47 @@ it("counts both Zorbin repeatables for each original town and requires a feasibl
   expect((await route(7726, 41950, {}, { excludedZones: [357] })).steps.some(s => s.reputationFarm)).toBe(false);
 });
 
+it.each([7003, 7721])("pays Powderfuse once for Zorbin's introductory quest %i", async id => {
+  const quest = world.questById.get(id)!;
+  const record = world.repeatables.find(r => r.id === id)!;
+  expect(quest.reputationRewards).toEqual(record.rewards);
+  expect(new Set(record.rewards.map(r => r.faction)).size).toBe(6);
+  const powderfuse = { id: 2827, name: "Powderfuse", standing: 6, value: 10000, min: 9000, max: 21000 };
+  for (const [rank, gain] of [[0, 150], [5, 165]]) {
+    const guide = await route(id, 0, { diplomatRank: rank, reputations: [powderfuse],
+      bagItems: Object.fromEntries(record.requiredItems.map(item => [item.id, item.amount])),
+      questLog: [{ questId: id, title: quest.name, readyForTurnIn: true }] },
+      { reputationGoals: [{ factionId: 2827, target: "revered" }] });
+    expect(guide.summary.reputations[0].earned).toBe(10000 + gain);
+    expect(guide.summary.reputations[0].sources).toHaveLength(1);
+  }
+});
+
+it.each([[0, 21000], [3, 21003], [5, 21004]])("ends Zorbin's Powderfuse farm at the crossing turn-in with Diplomat rank %i", async (rank, earned) => {
+  const quest = world.questById.get(7726)!;
+  const record = world.repeatables.find(r => r.id === quest.id)!;
+  expect(quest.reputationRewards).toEqual(record.rewards);
+  expect(world.repeatables.find(r => r.id === 7725)!.rewards.some(r => r.faction === 2827)).toBe(false);
+  const guide = await route(7726, 0, { diplomatRank: rank, bagItems: { 18958: 30 }, reputations: [
+    { id: 2827, name: "Powderfuse", standing: 6, value: 20950, min: 9000, max: 21000 },
+  ] }, { reputationGoals: [{ factionId: 2827, target: "exalted" }] });
+  expect(guide.steps.filter(s => s.reputationFarm).map(s => s.deliveryCount)).toEqual([2]);
+  expect(guide.summary.reputations[0]).toMatchObject({ earned, reached: false });
+});
+
+it("checks Powderfuse on each turn-in while five rank-five deliveries finish Gadgetzan", async () => {
+  const reputations = [
+    { id: 369, name: "Gadgetzan", standing: 7, value: 41865, min: 21000, max: 42000 },
+    { id: 2827, name: "Powderfuse", standing: 6, value: 20950, min: 9000, max: 21000 },
+    { id: 169, name: "Steamwheedle Cartel", standing: 6, value: 9205, min: 9000, max: 21000 },
+  ];
+  const guide = await route(7726, 0, { reputations, diplomatRank: 5, bagItems: { 18958: 30 } },
+    { reputationGoals: [{ factionId: 369, target: "exalted" }, { factionId: 2827, target: "friendly" },
+      { factionId: 169, target: "friendly" }] });
+  expect(guide.steps.filter(s => s.reputationFarm).map(s => s.deliveryCount)).toEqual([5]);
+  expect(guide.summary.reputations.map(r => r.earned)).toEqual([42000, 21004, 9340]);
+});
+
 it.each([59, 60])("turns in Zorbin's introductory quest once at level %i, then unlocks the repeat and preserves a legacy ready log", async level => {
   const guide = await route(7726, 41800, { level, xp: level === 59 ? xpForLevel(world.meta, 59) - 1 : 0,
     questsDone: [], questLog: [{ questId: 7721, title: "Fuel for the Zapping",

@@ -34,7 +34,7 @@ it("credits each confirmed furbolg but counts only independently matched populat
     expect(killStandings(mob, new Map([[576, 20999]]), 57)).toEqual(new Map([[576, 21004]]));
     expect(killStandings(mob, new Map([[576, 21004]]), 57).size).toBe(0);
   }
-  for (const id of [5601, 10916, 14372, 252063, 257916]) expect(world.mobReputation.find(mob => mob.creatureId === id)?.outdoor).toBeFalsy();
+  for (const id of [5601, 10916, 14372, 252063]) expect(world.mobReputation.find(mob => mob.creatureId === id)?.outdoor).toBeFalsy();
 });
 
 function standing(id: number, value: number, atWar = false) {

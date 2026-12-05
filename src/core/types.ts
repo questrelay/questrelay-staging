@@ -229,6 +229,8 @@ export interface ReputationReward {
   amount: number;
   /** Forever turn-ins confirm this positive award receives the Diplomat talent bonus. */
   diplomat?: true;
+  /** Observed whole-point payout at rank five when fractional carry is unverified. */
+  diplomatRank5Amount?: number;
   /** Absolute standing below which this recipient earns the hand-in award, checked before payment. */
   standingBelow?: number;
   /** Set when a shared quest's reward is explicitly restricted by character race. */
@@ -275,8 +277,8 @@ export interface MobReputation {
   awards: (ReputationReward & {
     /** Classic rank, 0 Hated to 7 Exalted; tested before each award. */
     maxRank: number;
-    /** Exact direct payout ceiling estimated from Classic evidence, in points from Neutral.
-     * The regular rank gate still controls spillovers lacking separate evidence. */
+    /** Exact positive direct payout ceiling estimated from Classic evidence, in points from Neutral.
+     * Dependent spillovers pay on each eligible kill, including the last partial direct payout. */
     classicStandingCap?: number;
     source?: "forever";
     side?: string;

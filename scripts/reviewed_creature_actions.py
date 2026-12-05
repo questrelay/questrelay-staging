@@ -29,6 +29,10 @@ WORK = {
     3625: (7802, 5, "Wait for Galvan to forge the weaponry"),
 }
 
+# Build 71037 recorded this Bombardier kill during Unchecked Expansion.
+# The outdoor map independently places it at 78.2, 34.7.
+EASTSEA_BOMBARDIER_COORDINATES = {"x": 78.23, "y": 34.71}
+
 
 def interact(obj, kind, title, instruction):
     obj.update(type=kind, actionTitle=title, instruction=instruction)
@@ -46,7 +50,7 @@ def apply(quest, row, spawns):
             # 71037: Bombardier corpse in a window scoped solely to this kill
             # quest. The Forever map corroborates the camp at 78.2, 34.7.
             # A kill waypoint supplies no evidence for a particular item drop.
-            obj["locations"] = [{"zone": 16591, "area": 16591, "x": 78.23, "y": 34.71}]
+            obj["locations"] = [{"zone": 16591, "area": 16591, **EASTSEA_BOMBARDIER_COORDINATES}]
         elif (qid, target) in DIALOGUE:
             interact(obj, "talk", *DIALOGUE[qid, target])
             if qid == 95647:

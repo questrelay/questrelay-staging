@@ -22,6 +22,7 @@ type QuestStanding = { character: Pick<CharacterProfile, "race" | "diplomatRank"
 
 export function questRewardAmount(reward: ReputationReward, rank = 0): number {
   if (!reward.diplomat || reward.amount <= 0 || !Number.isInteger(rank) || rank < 1 || rank > 5) return reward.amount;
+  if (rank === 5 && reward.diplomatRank5Amount != null) return reward.diplomatRank5Amount;
   return reward.amount * (50 + rank) / 50;
 }
 
@@ -68,8 +69,7 @@ export function killBatchLimit(mob: MobReputation, before: Map<number, number>, 
     }
   };
   for (const award of mob.awards) {
-    checkGate(award.faction, award.maxRank);
-    if (award.classicStandingCap != null) {
+    if (award.classicStandingCap != null && award.amount > 0) {
       const current = before.get(award.faction) ?? 0;
       const delta = (after.get(award.faction) ?? current) - current;
       if (delta > 0 && current < award.classicStandingCap) {
@@ -77,7 +77,7 @@ export function killBatchLimit(mob: MobReputation, before: Map<number, number>, 
         // Reprice the last, partial direct payout. Other towns still get their full share.
         limit = Math.min(limit, wholeKills ? Math.floor(fullPayouts) : fullPayouts);
       }
-    }
+    } else checkGate(award.faction, award.maxRank);
     for (const spill of award.spillover ?? []) checkGate(spill.faction, spill.maxRank);
   }
   for (const [id, points] of after) {
@@ -108,9 +108,10 @@ export function expiringKills(mob: MobReputation, faction: number, before: Map<n
     if (award.side && award.side !== side && award.side !== side?.[0]) continue;
     const amount = killAmount(award.amount, mob.minLevel, level);
     if (amount <= 0) continue;
+    const directAllowance = (points: Map<number, number>) =>
+      allowance(points, award.faction, award.maxRank, amount, award.classicStandingCap);
     if (award.faction === faction) {
-      consider(allowance(before, faction, award.maxRank, amount, award.classicStandingCap),
-        allowance(after, faction, award.maxRank, amount, award.classicStandingCap));
+      consider(directAllowance(before), directAllowance(after));
     }
     for (const spill of award.spillover ?? []) {
       if (spill.faction !== faction) continue;
@@ -118,7 +119,7 @@ export function expiringKills(mob: MobReputation, faction: number, before: Map<n
       if (payout <= 0) continue;
       const payable = (points: Map<number, number>) => {
         const recipient = allowance(points, faction, spill.maxRank, payout);
-        return spill.continuesAfterCap ? recipient : Math.min(recipient, allowance(points, award.faction, award.maxRank, amount));
+        return spill.continuesAfterCap ? recipient : Math.min(recipient, directAllowance(points));
       };
       consider(payable(before), payable(after));
     }
@@ -146,19 +147,19 @@ export function killStandings(mob: MobReputation, before: Map<number, number>, l
   for (const award of mob.awards) {
     if (award.side && award.side !== side && award.side !== side?.[0]) continue;
     const amount = killAmount(award.amount, mob.minLevel, level);
-    const withinRank = allowed(award.faction, award.maxRank);
+    let directAmount = allowed(award.faction, award.maxRank) ? amount : 0;
+    if (award.classicStandingCap != null && amount > 0) {
+      const remaining = award.classicStandingCap - current(award.faction);
+      directAmount = before.has(award.faction) ? Math.max(0, Math.min(amount, remaining)) : 0;
+    }
     let sharedWithParent = false;
     for (const effect of award.spillover ?? []) {
-      if ((withinRank || effect.continuesAfterCap) && allowed(effect.faction, effect.maxRank)) {
+      if ((directAmount !== 0 || effect.continuesAfterCap) && allowed(effect.faction, effect.maxRank)) {
         gain(effect.faction, spilloverAmount(amount, effect.rate, effect.fractional));
         if (effect.faction === award.teamParent) sharedWithParent = true;
       }
     }
-    if (award.classicStandingCap != null && amount > 0) {
-      if (before.has(award.faction)) gain(award.faction, Math.max(0, Math.min(amount, award.classicStandingCap - current(award.faction))));
-    } else if (withinRank) {
-      gain(award.faction, amount);
-    }
+    gain(award.faction, directAmount);
     if (award.teamParent && !sharedWithParent) gain(award.teamParent, Math.trunc(amount / 2));
   }
   return changed;

@@ -86,6 +86,21 @@ Level-60 Forever players have also reported reduced rewards for gray pirates.
 [Forever beta Ratchet test](https://www.reddit.com/r/wowforever/comments/1wojcfx/revered_with_ratchet/) ·
 [Level-60 Forever kill test](https://www.reddit.com/r/classicwow/comments/1xz1dv8/npcs_that_give_goblin_rep_on_kill_only_give_1_rep/)
 
+On Forever, ordinary Southsea Pirates, Freebooters, Dock Workers and
+Swashbucklers at Lost Rigger Cove have paid 5 Gadgetzan and 2 or 3 Powderfuse
+on the same kind of kill. The planner credits the half share while the crew
+still pays Gadgetzan, including the final kill that fills its estimated cap.
+Whether Powderfuse continues after Gadgetzan stops paying is unknown. The
+recordings identify the recipients and amounts but omit their starting standings.
+[Forever kill recordings](https://github.com/JIVESCORP/eg-link-output-wowf/blob/62b0bbc6786fb719ace03c57b39f3255e908f06f/data/wowf/1.60.1.70959/creatures.json)
+
+In Riverglades, Eastsea Buccaneers, Musketeers, Raiders and Bombardiers give
+5 Powderfuse directly and half shares to the other towns and the cartel.
+The planner counts these kills through Friendly, including the kill that
+reaches Honored. Higher-standing payouts and respawn times are unverified.
+[Eastsea kill recordings](https://github.com/JIVESCORP/eg-link-output-wowf/blob/58ca87ef508e58bdf2b548f69d5609b75dd4bab7/data/wowf/1.60.1.70938/creatures.json) ·
+[Powderfuse kill rewards](https://zephras.com/forever/enUS/faction/2827/)
+
 Water Pouch Bounty lists 10 Gadgetzan reputation per five pouches on repeat
 deliveries. A live Forever player confirmed repeat gains. The upper standing is
 estimated from a historical report. The repeatable Free Knot! lists 150 cartel
@@ -99,6 +114,13 @@ the original giant spawn once when estimating how many can be farmed.
 [Refuel for the Zapping](https://www.wowhead.com/forever/quest=7726/refuel-for-the-zapping) ·
 [Again With the Zapped Giants](https://www.wowhead.com/forever/quest=7725/again-with-the-zapped-giants) ·
 [Zorbin's Ultra-Shrinker](https://www.wowhead.com/forever/item=18904/zorbins-ultra-shrinker)
+
+Forever turn-in receipts for *Zapped Giants*, *Fuel for the Zapping* and the
+repeatable *Refuel for the Zapping* include Powderfuse. A character with five
+ranks of Diplomat gained 27 Powderfuse on the repeat, moving from 10,563 to
+10,590 cumulative reputation while Honored. The quest lists a base reward of
+25. A payment at Revered remains unverified.
+[Forever turn-in recordings](https://github.com/JIVESCORP/eg-link-output-wowf/blob/a76050122d3e8cbec7bf0d24653c14d1fcdc0233/data/wowf/1.60.1.71139/turn_ins.json)
 
 Selected vendor prices pair the Forever client's full lot price and quantity with a
 regular merchant quote for the same NPC and item. The observations come from
