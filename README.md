@@ -86,11 +86,16 @@ the text from `/qr profile`, and download the addon zip from the Addon page.
 
 ### Desktop app
 
-Quest Relay for Windows x64 includes the desktop planner and the in-game guide addon. Download the `.msi` or `-setup.exe` installer from [GitHub releases](https://github.com/questrelay/questrelay.github.io/releases/latest).
+Quest Relay for Windows x64 includes the desktop planner and the in-game guide addon. [Download the portable ZIP or a Windows installer from GitHub Releases](https://github.com/questrelay/questrelay.github.io/releases/latest).
+
+- **Portable ZIP** — Extract the entire `-portable.zip` into a folder you can write to and open `Start Quest Relay.cmd`. Your guides and settings live in the `Data` folder beside the launcher. Close the app before moving the whole folder. The portable app uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download).
+- **Windows installer** — Run the `-setup.exe` or `.msi`, then open **Quest Relay** from the Start menu.
+
+To move existing guides between editions or PCs, use **Settings → Data & backups → Export backup** in the original copy, then **Restore backup** in the new one.
 
 Before upgrading from v0.0.2 or earlier, open **Settings → Data & backups → Export backup** in the desktop app and close it. After installing the new version, use **Restore backup** to bring over your guides, settings and progress. Browser saves on the same site migrate automatically.
 
-Open **Quest Relay** from the Start menu. Use **Settings → Install / update addon** to update the in-game guide.
+In either edition, use **Settings → Install / update addon** to update the in-game guide.
 
 To build the desktop app from source, you'll need Node.js 22+, Rust 1.82+, and the
 [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS
@@ -100,6 +105,7 @@ To build the desktop app from source, you'll need Node.js 22+, Rust 1.82+, and t
 npm install
 npm run desktop:dev      # development with hot reload
 npm run desktop:build    # release installers in src-tauri/target/release/bundle
+npm run desktop:portable # Windows x64 portable ZIP (requires Python 3)
 ```
 
 On Windows the desktop app can find a World of Warcraft install containing
