@@ -804,6 +804,9 @@ export interface BundleItem { id: number; count: number; result?: number }
 
 export interface GuideStep {
   id: string;
+  personalNote?: string;
+  trainerLesson?: { trainerId: number; spellId: number };
+  vendorPurchase?: { npcId: number; itemId: number; bagTarget: number };
   kind: StepKind;
   title: string;
   detail?: string;
@@ -932,7 +935,33 @@ export interface GuideSummary {
   reputations: ReputationResult[];
 }
 
+/** One committed leveling decision. Step numbers locate its cards before travel finalization. */
+export interface RouteReplayAction {
+  key: string;
+  first: number;
+  last: number;
+  questIds: number[];
+}
+
+export interface RouteReplayRecipe {
+  version: 1;
+  dataVersion: string;
+  dataBuiltAt: string;
+  terrain: boolean;
+  evaluatedAt: number;
+  startingFlightPoint?: number;
+  preferences: PlanPreferences;
+  exactDungeonStops: boolean;
+  reputationSeed?: number;
+  preserveDeficits?: [number, number][];
+  lockQuestOrder?: true;
+  actions: RouteReplayAction[];
+}
+
 export interface Guide {
+  /** Seed this independent copy with its saved position on its first in-game import. */
+  editedCopy?: true;
+  editedFromId?: string;
   format: "questrelay";
   /** Older addon strings held playable steps but omitted the original planning options. */
   generationOptionsUnavailable?: true;
@@ -949,6 +978,7 @@ export interface Guide {
   preferences: PlanPreferences;
   /** Search controls chosen when this revision was generated. */
   generationSettings?: { workers: number; budgetMs: number; startingFlightPoint?: number };
+  replayRecipe?: RouteReplayRecipe;
   steps: GuideStep[];
   summary: GuideSummary;
 }

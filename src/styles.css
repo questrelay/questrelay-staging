@@ -30,6 +30,9 @@
   --sidebar-width: clamp(164px, 14vw, 208px);
 }
 
+.step-personal-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin: 4px 0; }
+.step-personal-note strong { color: var(--gold); margin-right: 6px; }
+
 [data-theme="slate"] {
   --bg: #0d1118;
   --bg-soft: #111620;

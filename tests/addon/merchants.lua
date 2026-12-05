@@ -245,3 +245,34 @@ fire("PLAYER_MONEY")
 close()
 assert(repairs == 1 and #messages == 0, "manual repair remains under the player's control")
 print("Merchant repairs and junk sales passed")
+local shopping = row("Buy cloth", "collect", "", 50)
+shopping.npc, shopping.shoppingItem = 123, {id=42,bagTarget=5}
+shopping.vendorPurchase = {npcId=123,itemId=42,bagTarget=5}
+useGuide({shopping})
+local merchant = 123
+UnitGUID = function(unit) return unit == "npc" and ("Creature-0-1-0-0-"..merchant.."-1") end
+GetMerchantNumItems = function() return 1 end
+GetMerchantItemID = function() return 42 end
+local stock = {name="Cloth",price=25,stackCount=2,numAvailable=-1}
+C_MerchantFrame = {GetItemInfo=function() return stock end}
+QuestRelay.BagItemCount = function() return 2 end
+open()
+local text = assert(QuestRelay:MerchantShoppingText(shopping))
+assert(text:find("3 needed",1,true) and text:find("2 lots",1,true) and text:find("50",1,true), text)
+stock.numAvailable, stock.hasExtendedCost = 0,true
+fire("MERCHANT_UPDATE")
+text = assert(QuestRelay:MerchantShoppingText(shopping))
+assert(text:find("out of stock",1,true) and text:find("additional cost",1,true), text)
+local tokenOffer = {name="Cloth",stackCount=2,price=0,hasExtendedCost=true,numAvailable=-1,isPurchasable=true}
+stock.isPurchasable,stock.numAvailable = false,-1
+assert(QuestRelay:MerchantShoppingText(shopping):find("unavailable",1,true), "locked stock must be identified")
+GetMerchantNumItems = function() return 2 end
+C_MerchantFrame.GetItemInfo = function(i) return i == 1 and stock or tokenOffer end
+text = assert(QuestRelay:MerchantShoppingText(shopping))
+assert(text:find("currency or items",1,true) and not text:find("0 copper",1,true) and not text:find("unavailable",1,true),
+  "an available barter offer must beat a locked offer and disclose its non-coin cost")
+merchant = 456
+assert(not QuestRelay:MerchantShoppingText(shopping), "another shop can sell the same item")
+merchant,shopping.vendorPurchase = 123,nil
+assert(not QuestRelay:MerchantShoppingText(shopping), "loot/auction/bundle targets are not vendor purchases")
+close()

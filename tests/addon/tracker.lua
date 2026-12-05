@@ -7,6 +7,7 @@ dofile("addon/QuestRelay_Guide/ObjectiveMarkerTargets.lua")
 dofile("addon/QuestRelay_Guide/Walking.lua")
 dofile("addon/QuestRelay_Guide/WalkingMaps.lua")
 dofile("addon/QuestRelay_Guide/Profile.lua")
+dofile("addon/QuestRelay_Guide/Trainers.lua")
 dofile("addon/QuestRelay_Guide/UI.lua")
 do
   local original = QuestRelayDB
@@ -736,6 +737,31 @@ QuestRelay.SettingsSlider:SetValue(0.85)
 for _, key in ipairs(categories) do
   tabs[key]:RunScript("OnClick")
   expectPage(key)
+end
+do
+  local priorGuid, guid = UnitGUID, "Player-1-AA"
+  UnitGUID = function(unit) if unit == "player" then return guid end end
+  QuestRelay:ShowSettings("automation")
+  assert(QuestRelay.TrainingCheck:GetChecked() == false and QuestRelay.TrainingEdit:GetText() == "0")
+  QuestRelay.TrainingCheck:SetChecked(true)
+  QuestRelay.TrainingCheck:RunScript("OnClick")
+  QuestRelay.TrainingEdit:SetText("900000")
+  QuestRelay.TrainingEdit:RunScript("OnEnterPressed")
+  assert(QuestRelay:TrainingSettings().allowance == 900000 and QuestRelay:TrainingSettings().enabled)
+  guid = "Player-2-AA"
+  QuestRelay:ShowSettings("automation")
+  assert(QuestRelay.TrainingEdit:GetText() == "0" and not QuestRelay.TrainingCheck:GetChecked())
+  guid = "Player-1-AA"
+  QuestRelay:ShowSettings("automation")
+  assert(QuestRelay.TrainingEdit:GetText() == "900000" and QuestRelay.TrainingCheck:GetChecked())
+  local settings = QuestRelay:TrainingSettings()
+  settings.pending, settings.allowance = {spellId=33388,amount=900000},0
+  QuestRelay:RefreshTrainingControls(true)
+  assert(QuestRelay.TrainingSpent:IsVisible() and QuestRelay.TrainingRefund:IsVisible())
+  QuestRelay.TrainingRefund:RunScript("OnClick")
+  assert(QuestRelay.TrainingEdit:GetText() == "900000" and not QuestRelay.TrainingRefund:IsVisible())
+  UnitGUID = priorGuid
+  QuestRelay:ShowSettings("weights")
 end
 QuestRelay.SettingsFrame:Hide()
 QuestRelay:ShowSettings()

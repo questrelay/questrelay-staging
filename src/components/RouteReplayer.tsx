@@ -69,6 +69,7 @@ export function RouteReplayer({ guide, dataset, index, onSeek, playing, onPlayin
           <strong>{current.title}</strong>
           {onMakeCurrent && <Button variant="ghost" size="sm" onClick={() => { onPlayingChange(false); onMakeCurrent(); }}>Make current step</Button>}
         </div>
+        {current.personalNote && <p className="step-personal-note"><strong>My note</strong> {current.personalNote}</p>}
         <div className="replay-buttons" role="group" aria-label="Replay controls">
           <Button variant="primary" size="sm" onClick={togglePlay} disabled={lastIndex === 0} icon={playing ? <Pause size={15} /> : <Play size={15} />}>
             {playing ? "Pause" : index === lastIndex ? "Replay" : "Play"}

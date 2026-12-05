@@ -124,6 +124,8 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
     || value.version !== 1 || value.edition !== "forever" || typeof value.id !== "string" || !value.id
     || typeof value.name !== "string" || typeof value.createdAt !== "string"
     || !Number.isFinite(Date.parse(value.createdAt)) || !isStoredProfile(value.character)) return null;
+  if ((value.editedCopy !== undefined && value.editedCopy !== true) ||
+      (value.editedFromId !== undefined && (typeof value.editedFromId !== "string" || !value.editedCopy))) return null;
   const prefs = value.preferences, summary = value.summary;
   const search = value.generationSettings;
   if (search !== undefined && (!isRecord(search)
@@ -140,6 +142,11 @@ export function readGuideFile(value: unknown, expectedFormat?: string): Guide | 
     || !isRecord(summary.xpBreakdown) || !Number.isFinite(summary.xpBreakdown.quests)
     || !Array.isArray(value.steps) || !value.steps.every(step => isRecord(step)
       && typeof step.id === "string" && typeof step.kind === "string" && typeof step.title === "string"
+      && (step.personalNote === undefined || typeof step.personalNote === "string" && step.personalNote.length <= 2000)
+      && (step.trainerLesson === undefined || isRecord(step.trainerLesson) &&
+        [step.trainerLesson.trainerId, step.trainerLesson.spellId].every(n => typeof n === "number" && Number.isSafeInteger(n) && n > 0))
+      && (step.vendorPurchase === undefined || isRecord(step.vendorPurchase) &&
+        [step.vendorPurchase.npcId, step.vendorPurchase.itemId, step.vendorPurchase.bagTarget].every(n => typeof n === "number" && Number.isSafeInteger(n) && n > 0))
       && Number.isInteger(step.zone) && typeof step.zoneName === "string"
       && (!isRecord(step.shoppingItem) || step.shoppingItem.bundleItems === undefined ||
         validBundleItems(step.shoppingItem.bundleItems, step.shoppingItem.id, step.shoppingItem.bagTarget)))) return null;

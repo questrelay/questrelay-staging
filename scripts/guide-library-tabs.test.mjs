@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import { firefox } from "playwright";
 import { preview } from "vite";
 import { addonProfileExport } from "../tests/addonProfileExport.mjs";
+import { loadOfflinePlanner } from "./offline-planner.mjs";
 
 let server, browser;
 before(async () => {
@@ -408,6 +409,190 @@ async function twoTabs(t, { withoutWebLocks = false, guides = [guide] } = {}) {
   }));
   return [first, second];
 }
+
+test("edit a saved copy, recover from a storage failure and resume its notes and cursor in the addon", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0]);
+  await page.evaluate(g => {
+    localStorage.setItem("questrelay.v1.guides", JSON.stringify([g]));
+    localStorage.setItem("questrelay.v1.active", JSON.stringify(g.id));
+    const progress = { guideId: g.id, completed: [], currentStepId: "1", level: 46, xp: 0, source: "manual", updatedAt: g.createdAt };
+    localStorage.setItem("questrelay.v1.progress", JSON.stringify({[g.id]:progress}));
+  }, guide);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  await page.reload();
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  await page.getByRole("button", { name: "Edit a copy" }).click();
+  const dialog = page.getByRole("dialog", {name:"Edit a copy"}), note = "Wait ~ here 50%\n持ち物";
+  const field = dialog.getByRole("textbox", {name:"My note"});
+  await field.fill("discard this");
+  await dialog.getByRole("button", {name:"Undo"}).click();
+  assert.equal(await field.inputValue(), "");
+  await field.fill(note);
+  await page.evaluate(() => {
+    const previous = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "questrelay.v1.guides") { Storage.prototype.setItem = previous; throw new DOMException("Storage full", "QuotaExceededError"); }
+      previous.call(this, key, value);
+    };
+  });
+  await dialog.getByRole("button", {name:"Save edited copy"}).click();
+  await dialog.getByText(/could not be saved/i).waitFor();
+  assert.equal(await field.inputValue(), note);
+  await dialog.getByRole("button", {name:"Save edited copy"}).click();
+  await page.getByRole("heading", {name:"Shared guide (edited)",exact:true}).waitFor();
+  const copyId = page.url().split("/").at(-1);
+  assert.notEqual(copyId, guide.id);
+  await page.reload();
+  await page.getByRole("tab", {name:/^Steps/}).click();
+  assert.equal(await page.locator(".step-personal-note").innerText(), "My note " + note);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.active"))), guide.id);
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable:true, value:{
+    writeText: text => { window.copiedGuide = text; return Promise.resolve(); }
+  } }));
+  await page.getByRole("button", { name: "Copy addon string", exact:true }).click();
+  await page.waitForFunction(() => window.copiedGuide?.startsWith("QRZ1:"));
+  const transferred = await page.evaluate(() => window.copiedGuide);
+  const reexported = execFileSync("luajit", ["-e", `
+    time=os.time; SlashCmdList={}; LibDeflate=dofile("addon/QuestRelay_Guide/Libs/LibDeflate/LibDeflate.lua")
+    dofile("addon/QuestRelay_Guide/Core.lua"); dofile("addon/QuestRelay_Guide/Profile.lua"); dofile("addon/QuestRelay_Guide/Commands.lua")
+    function UnitName() return "Warrior" end; function GetRealmName() return "Test" end
+    function QuestRelay:RefreshAll() end; function QuestRelay:Print() end
+    QuestRelay:InitDB(); assert(QuestRelay:ImportGuideString(io.read("*a")))
+    assert(QuestRelay:CurrentStep().id=="1"); assert(QuestRelay:CurrentStep().personalNote:match("Wait ~ here 50%%"))
+    io.write(QuestRelay:EncodeGuide())
+  `], {input:transferred, encoding:"utf8"});
+  assert.match(reexported, /^QRZ1:/);
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  assert.equal(await page.locator(".step-personal-note").count(), 0);
+});
+
+test("save and reload a reordered Northshire route, and reject a stale structural copy", async t => {
+  const offline = await loadOfflinePlanner();
+  t.after(() => offline.close());
+  const [{ loadDataset, setDataRoot }, { emptyCharacter, defaultPreferences }, { planRoute }, { unpack }] =
+    await Promise.all(["/src/core/data.ts", "/src/core/guide.ts", "/src/core/planner.ts", "/src/core/storageMigration.ts"]
+      .map(file => offline.ssrLoadModule(file)));
+  setDataRoot(new URL("data/forever", server.resolvedUrls.local[0]).href);
+  const world = await loadDataset();
+  const original = await planRoute(world, { name: "Northshire errands",
+    character: { ...emptyCharacter(1, 1, 1), xp: 70, zone: 12, x: 48, y: 43 }, preferences: defaultPreferences(3) });
+  const source = { ...original, id: "shared" };
+  const [page, concurrent] = await twoTabs(t, { guides: [source] });
+  await page.getByRole("button", { name: "Follow this guide" }).click();
+  await page.getByText("Now following this guide.").waitFor();
+
+  async function openEditor(tab) {
+    await tab.getByRole("button", { name: "Edit a copy" }).click();
+    return tab.getByRole("dialog", { name: "Edit a copy" });
+  }
+  async function edit(dialog, questId, operation) {
+    await dialog.getByRole("button", { name: "Change quest order" }).click();
+    const quests = dialog.getByRole("combobox", { name: "Quest block" });
+    await quests.selectOption(String(questId));
+    await dialog.getByRole("button", { name: operation }).click();
+    await quests.waitFor({ state: "hidden" });
+  }
+  const dialog = await openEditor(page);
+  await edit(dialog, 333, "Exclude quest");
+  await edit(dialog, 33, "Move later");
+  await dialog.getByRole("heading", { name: "Changed stops" }).waitFor();
+  await dialog.getByRole("button", { name: "Save edited copy" }).click();
+  await page.getByRole("heading", { name: "Northshire errands (edited)", exact: true }).waitFor();
+  const copyId = page.url().split("/").at(-1);
+  await page.reload();
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  const library = async () => JSON.parse(unpack(await page.evaluate(() => localStorage.getItem("questrelay.v1.guides"))));
+  const [untouched, copy] = await library();
+  assert.deepEqual(untouched.steps, source.steps.map(step => JSON.parse(JSON.stringify(step))));
+  assert.equal(copy.id, copyId);
+  assert.deepEqual(copy.steps.filter(s => s.kind === "turnin").map(s => s.questId), [91741, 33, 332, 334, 2158]);
+  assert.ok(copy.steps.every(s => s.questId !== 333));
+  assert.equal(copy.summary.reachedLevel, 3);
+  assert.notEqual(copy.summary.estimatedMinutes, source.summary.estimatedMinutes);
+  const progress = await page.evaluate(id => JSON.parse(localStorage.getItem("questrelay.v1.progress"))[id], copyId);
+  assert.equal(progress.currentStepId, copy.steps[0].id);
+  assert.equal(await page.locator(".replay-position strong").innerText(), copy.steps[0].title);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("questrelay.v1.active"))), source.id);
+
+  // Check the real browser transfer through the game's parser, including each destination.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+    writeText: text => { window.copiedGuide = text; return Promise.resolve(); },
+  } }));
+  await page.getByRole("button", { name: "Copy addon string" }).click();
+  await page.waitForFunction(() => window.copiedGuide?.startsWith("QRZ1:"));
+  const payload = await page.evaluate(() => window.copiedGuide);
+  const rows = execFileSync("luajit", ["-e", [
+    'time=os.time; SlashCmdList={}; LibDeflate=dofile("addon/QuestRelay_Guide/Libs/LibDeflate/LibDeflate.lua")',
+    'dofile("addon/QuestRelay_Guide/Core.lua"); dofile("addon/QuestRelay_Guide/Walking.lua"); dofile("addon/QuestRelay_Guide/Commands.lua")',
+    'function UnitName() return "Player" end; function GetRealmName() return "Test" end',
+    'function QuestRelay:Print() end; function QuestRelay:RefreshAll() end',
+    'QuestRelay:InitDB(); assert(QuestRelay:ImportGuideString(io.read("*a")))',
+    'print(QuestRelay:CurrentStep().id)',
+    'for _, s in ipairs(QuestRelay:GetGuide().steps) do print(s.id, s.kind, s.quest, s.zone, s.x or "", s.y or "") end',
+  ].join("\n")], { input: payload, encoding: "utf8" }).trimEnd().split(/\r?\n/);
+  assert.equal(rows.shift(), progress.currentStepId);
+  assert.deepEqual(rows.map(line => line.split("\t")),
+    copy.steps.map(s => [s.id, s.kind, s.questId ?? 0, s.zone, s.x ?? "", s.y ?? ""].map(String)));
+
+  const stale = await openEditor(concurrent);
+  await edit(stale, 333, "Exclude quest");
+  await page.goto(server.resolvedUrls.local[0] + "#/guide/shared");
+  await page.getByRole("tab", { name: /^Steps/ }).click();
+  await page.getByRole("button", { name: "Mark " + source.steps[0].title + " done", exact: true }).click();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("questrelay.v1.progress")).shared?.completed.includes(id), source.steps[0].id);
+  await stale.getByRole("button", { name: "Save edited copy" }).click();
+  await stale.getByText(/could not be saved/i).waitFor();
+  assert.equal((await library()).length, 2);
+});
+
+test("compare two long saved guides, swap them and keep the library read-only", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(server.resolvedUrls.local[0] + "#/guides");
+  await page.evaluate(template => {
+    const steps = Array.from({ length: 1500 }, (_, i) => ({ id: "s" + i, kind: "turnin",
+      questId: 10000 + i, title: "Delivery " + i, zone: 1, zoneName: "Dun Morogh" }));
+    const base = { ...template, id: "baseline", name: "Morning route", steps };
+    const revised = { ...base, id: "candidate", name: "Afternoon route", steps: [
+      { ...steps[0], title: "Extra delivery", questId: 1 }, ...steps
+    ].map((step, i) => ({ ...step, id: "s" + i })) };
+    const older = { ...base, id: "older", name: "Older addon route", generationOptionsUnavailable: true,
+      summary: { ...base.summary, estimatedMinutes: 0, reputations: [] } };
+    localStorage.setItem("questrelay.v1.guides", JSON.stringify([base, revised, older]));
+    localStorage.setItem("questrelay.v1.active", JSON.stringify(base.id));
+  }, guide);
+  await page.reload();
+  const stored = () => page.evaluate(() => ["guides", "active", "progress"].map(key => localStorage.getItem("questrelay.v1." + key)));
+  const before = await stored();
+  const compare = page.getByRole("button", { name: "Compare", exact: true });
+  await compare.focus();
+  await page.keyboard.press("Enter");
+  const baseline = page.getByRole("combobox", { name: "Baseline guide" });
+  const candidate = page.getByRole("combobox", { name: "Candidate guide" });
+  assert.equal(await baseline.inputValue(), "baseline");
+  assert.equal(await candidate.inputValue(), "candidate");
+  await page.getByText("Extra delivery", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Added", { exact: true }).count(), 1);
+  await page.getByRole("button", { name: "Swap guides" }).click();
+  assert.equal(await baseline.inputValue(), "candidate");
+  assert.equal(await page.getByText("Removed", { exact: true }).count(), 1);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const sides = await page.locator(".comparison-overview > section").evaluateAll(elements => elements.map(el => {
+    const { top, bottom, width } = el.getBoundingClientRect();
+    return { top, bottom, width };
+  }));
+  assert.equal(sides.length, 2);
+  assert.ok(sides[1].top >= sides[0].bottom && sides.every(side => side.width < 390));
+  await candidate.selectOption("older");
+  const side = page.getByRole("region", { name: "Candidate route", exact: true });
+  await side.getByRole("heading", { name: "Older addon route" }).waitFor();
+  assert.equal(await side.getByText("Predicted duration").locator("..").locator("dd").innerText(), "Unknown");
+  assert.equal(await side.getByText("Reputation goals").locator("..").locator("dd").innerText(), "Unknown");
+  assert.deepEqual(await stored(), before);
+});
 
 for (const withoutWebLocks of [false, true]) {
   test(`two tabs retain simultaneous completions and additions using ${withoutWebLocks ? "IndexedDB" : "Web Locks"}`, async t => {

@@ -55,6 +55,38 @@ name,px,py,area=captured()
 assert(area == 16544 and name == realName and not px and not py, "the City of Dalaran must retain its identity across languages")
 assert(QuestRelay:ProfileJSON():find('"zone":16544,"zoneName":"Instance","x":null,"y":null',1,true))
 currentMap, inside, realName=1434,false,"Tram des profondeurs"
+do
+  local run = {id="run1",kind="dungeon",title="Run Uldaman",dungeonId=1337}
+  local active, browsing, dead, instanceWorld = run, false, false, 70
+  local oldCurrent, oldBrowsing, oldDone = QuestRelay.CurrentStep, QuestRelay.IsBrowsing, QuestRelay.IsDone
+  QuestRelay.CurrentStep = function() return active end
+  QuestRelay.IsBrowsing = function() return browsing end
+  QuestRelay.IsDone = function() return false end
+  UnitIsDeadOrGhost = function() return dead end
+  GetInstanceInfo = function() return "Uldaman","party",0,"",5,0,false,instanceWorld end
+  assert(not QuestRelay:InsidePlannedDungeon(run), "an exterior entrance is not an arrival")
+  inside = true
+  assert(QuestRelay:InsidePlannedDungeon(run) and QuestRelay:DisplayStepTitle(run) == "Inside Uldaman")
+  instanceWorld = 189
+  assert(not QuestRelay:InsidePlannedDungeon(run), "another instance does not count")
+  instanceWorld, run.dungeonId, run.title = 429, 10022, "Run Dire Maul"
+  assert(not QuestRelay:InsidePlannedDungeon(run), "the shared map cannot establish a particular wing")
+  run.dungeonId,run.title = 1337,"Run Uldaman"
+  instanceWorld,dead = 70,true
+  assert(not QuestRelay:InsidePlannedDungeon(run), "a ghost has not arrived for a run")
+  dead,browsing = false,true
+  assert(not QuestRelay:InsidePlannedDungeon(run), "preview never reports arrival")
+  browsing = false
+  active = {id="run2",kind="dungeon",title="Run Uldaman",dungeonId=1337}
+  assert(not QuestRelay:InsidePlannedDungeon(run) and QuestRelay:InsidePlannedDungeon(active))
+  active.dungeonId = nil
+  assert(not QuestRelay:InsidePlannedDungeon(active), "old guides need an explicit ID")
+  inside = false
+  active.dungeonId = 1337
+  assert(QuestRelay:DisplayStepTitle(active) == "Run Uldaman", "outdoors restores the entrance guidance")
+  QuestRelay.CurrentStep, QuestRelay.IsBrowsing, QuestRelay.IsDone = oldCurrent, oldBrowsing, oldDone
+  UnitIsDeadOrGhost = nil
+end
 GetInstanceInfo = function() return realName, "none", 0, "", 0, 0, false, 369 end
 name,px,py,area=captured()
 assert(area == 2257 and not px and not py, "the tram interior cannot reuse outdoor coordinates")

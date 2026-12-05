@@ -85,8 +85,8 @@ function inflatePrintable(text: string, out?: Uint8Array): Uint8Array {
 }
 
 /** The guide as compressed, printable text the addon decodes with LibDeflate. */
-export function encodeGuide(guide: Guide, withPlannerSnapshot = true): string {
-  const packed = deflateSync(strToU8(encodeGuideText(guide, withPlannerSnapshot)), { level: 9 });
+export function encodeGuide(guide: Guide, withPlannerSnapshot = true, progress?: GuideProgress): string {
+  const packed = deflateSync(strToU8(encodeGuideText(guide, withPlannerSnapshot, progress)), { level: 9 });
   return wrap(COMPRESSED_PREFIX + encodeForPrint(packed));
 }
 
@@ -202,9 +202,23 @@ function decodeKillGroups(field: string | undefined): GuideStep["killGroups"] {
 }
 
 /** Compact, line-oriented text the addon can parse without a JSON library. */
-export function encodeGuideText(guide: Guide, withPlannerSnapshot = false): string {
+export function encodeGuideText(guide: Guide, withPlannerSnapshot = false, progress?: GuideProgress): string {
   const header = ["QR1", clean(guide.name), guide.summary.startLevel, guide.summary.targetLevel, guide.steps.length];
   if (withPlannerSnapshot) header.push(plannerSnapshot(guide));
+  if (guide.editedCopy && progress?.guideId === guide.id) {
+    const completed = new Set(progress.completed);
+    header[5] ??= "";
+    header[6] = JSON.stringify({ completed: progress.completed, currentStepId: progress.currentStepId }).replace(/~/g, "\\u007e");
+    // The game reads positional indices without needing a JSON parser.
+    const cursor = guide.steps.findIndex(step => step.id === progress.currentStepId) + 1;
+    header[7] = [cursor, ...guide.steps.flatMap((s, i) => completed.has(s.id) ? [i + 1] : [])].join(",");
+  }
+  if (guide.editedCopy || guide.steps.some(s => s.personalNote || s.trainerLesson || s.vendorPurchase || s.dungeonId)) {
+    header[5] ??= "";
+    header[6] ??= "";
+    header[7] ??= "";
+    header[8] = guide.editedCopy ? "copy1" : "notes1";
+  }
   const lines = guide.steps.map((step) => {
     const rep = checkedReputationTarget(step.reputationTarget);
     const landing = (step.kind === "transport" || step.kind === "fly") && checkedLanding(step.arrival);
@@ -248,6 +262,10 @@ export function encodeGuideText(guide: Guide, withPlannerSnapshot = false): stri
       deliveryCount(step.kind, step.questId, step.deliveryCount) ?? "",
       step.shoppingItem?.bundleItems?.map(row => [row.id, row.count, row.result].filter(n => n != null).join(":")).join(",") ?? "",
       step.kind === "travel" && step.walkOnly ? "1" : "",
+      step.kind === "dungeon" ? step.dungeonId ?? "" : "",
+      step.trainerLesson ? [step.trainerLesson.trainerId, step.trainerLesson.spellId].join(":") : "",
+      step.vendorPurchase ? [step.vendorPurchase.npcId, step.vendorPurchase.itemId, step.vendorPurchase.bagTarget].join(":") : "",
+      step.personalNote ? "!" + escapeFieldName(step.personalNote) + "!" : "",
     ];
     while (fields.length > 20 && fields.at(-1) === "") fields.pop();
     return fields.join("~");
@@ -325,6 +343,11 @@ function parseAddonGuide(text: string, maxBytes?: number) {
       }
       const [item, bagTarget, quantity] = (fields[19] ?? "").split(":").map(Number);
       const perCredit = Number(fields[29]);
+      const dungeonId = Number(fields[35]);
+      const lesson = parsePositiveFields(fields[36], 2);
+      const purchase = parsePositiveFields(fields[37], 3);
+      const note = fields[38]?.startsWith("!") && fields[38].endsWith("!") && unescapeFieldName(fields[38].slice(1, -1));
+      if (note && note.length > 2000) throw new Error("A step note exceeds 2,000 characters.");
       const bundleItems = decodeBundleItems(fields[33], item, bagTarget);
       const quote = kind === "fly" && /^\d+$/.test(fields[30] ?? "") ? Number(fields[30]) : undefined;
       const killTarget = Number(fields[20]);
@@ -339,6 +362,10 @@ function parseAddonGuide(text: string, maxBytes?: number) {
       return {
         id: stepId,
         kind: (kind || "note") as GuideStep["kind"],
+        ...(kind === "dungeon" && Number.isSafeInteger(dungeonId) && dungeonId > 0 && { dungeonId }),
+        ...(lesson && { trainerLesson: { trainerId: lesson[0], spellId: lesson[1] } }),
+        ...(purchase && { vendorPurchase: { npcId: purchase[0], itemId: purchase[1], bagTarget: purchase[2] } }),
+        ...(note && { personalNote: note }),
         zone: Number(zone) || 0,
         zoneName: zoneName || "Azeroth",
         x: mapCoordinate(x),
@@ -383,8 +410,16 @@ function parseAddonGuide(text: string, maxBytes?: number) {
     targetLevel: Number(header[3]) || 60,
     plannerSnapshot: header[5] || undefined,
     progressJson: header[6] || undefined,
+    editedCopy: header[8] === "copy1" || /^\d+(?:,\d+)*$/.test(header[7] ?? ""),
+    noteMetadata: header[8] === "copy1" || header[8] === "notes1",
     steps,
   };
+}
+
+function parsePositiveFields(field: string | undefined, length: number) {
+  if (!field || !/^\d+(?::\d+)*$/.test(field)) return;
+  const values = field.split(":").map(Number);
+  return values.length === length && values.every(n => Number.isSafeInteger(n) && n > 0) ? values : undefined;
 }
 
 function clean(value: string): string {
@@ -392,7 +427,8 @@ function clean(value: string): string {
 }
 
 function luaString(value: string): string {
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "\\n")}"`;
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, c => "\\" + String(c.charCodeAt(0)).padStart(3, "0"))}"`;
 }
 
 function luaNumber(value: number | undefined | null): string {
@@ -446,9 +482,13 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
     lines.push(`    name = ${luaString(guide.name)},`);
     lines.push(`    libraryId = ${luaString(guide.id)},`);
     lines.push(`    id = ${luaString(guide.routeRevision ? guide.id + "/" + guide.routeRevision : guide.id)},`);
+    lines.push("    stepDataVersion = 1,");
     lines.push(`    character = { name = ${luaString(guide.character.name)}, realm = ${luaString(guide.character.realm ?? "")} },`);
     lines.push(`    startLevel = ${luaNumber(guide.summary.startLevel)},`);
     lines.push(`    targetLevel = ${luaNumber(guide.summary.targetLevel)},`);
+    const resume = guide.editedCopy && progress?.[guide.id]?.currentStepId;
+    if (guide.editedCopy) lines.push("    editedCopy = true,");
+    if (resume && guide.steps.some(s => s.id === resume)) lines.push(`    resumeStep = ${luaString(resume)},`);
     lines.push(`    plannerSnapshot = ${luaString(plannerSnapshot(guide))},`);
     lines.push(`    quests = ${luaNumber(guide.summary.questCount)},`);
     lines.push(`    minutes = ${luaNumber(guide.summary.estimatedMinutes)},`);
@@ -474,7 +514,13 @@ export function guideToLua(guides: Guide[], activeId: string | null, progress?: 
       const payment = step.kind === "fly" && step.observedFare ? undefined : routePayment(step);
       const deliveries = deliveryCount(step.kind, step.questId, step.deliveryCount);
       const deliveryField = deliveries ? `deliveryCount=${deliveries}, ` : "";
-      const paymentField = payment != null ? `routePaymentCopper=${payment}, ` : "";
+      const extras = [
+        step.kind === "dungeon" && step.dungeonId && `dungeonId=${luaNumber(step.dungeonId)}`,
+        step.trainerLesson && `trainerLesson={trainerId=${luaNumber(step.trainerLesson.trainerId)},spellId=${luaNumber(step.trainerLesson.spellId)}}`,
+        step.vendorPurchase && `vendorPurchase={npcId=${luaNumber(step.vendorPurchase.npcId)},itemId=${luaNumber(step.vendorPurchase.itemId)},bagTarget=${luaNumber(step.vendorPurchase.bagTarget)}}`,
+        step.personalNote && `personalNote=${luaString(step.personalNote)}`,
+      ].filter(Boolean).join(", ");
+      const paymentField = (extras ? extras + ", " : "") + (payment != null ? `routePaymentCopper=${payment}, ` : "");
       const bundle = shopping?.bundleItems?.map(r => `{id=${luaNumber(r.id)},count=${luaNumber(r.count)}${r.result ? ",result=" + luaNumber(r.result) : ""}}`).join(",");
       const shoppingField = shopping ? `shoppingItem={id=${luaNumber(shopping.id)},bagTarget=${luaNumber(shopping.bagTarget)}${shopping.quantity ? ",quantity=" + luaNumber(shopping.quantity) : ""}${shopping.perObjectiveCredit ? ",perObjectiveCredit=" + luaNumber(shopping.perObjectiveCredit) : ""}${bundle ? ",bundleItems={" + bundle + "}" : ""}}, ` : "";
       const objectives = refs.length ? `objectives={${refs.map(ref =>
@@ -506,7 +552,7 @@ export const DATA_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 Guides.lua
 `;
 
-export const GUIDE_ADDON_VERSION = "0.0.75";
+export const GUIDE_ADDON_VERSION = "0.0.76";
 
 export const GUIDE_ADDON_TOC = `## Interface: 11508, 11509, 16001, 20505, 20506
 ## Title: Quest Relay Guide
@@ -544,6 +590,7 @@ Compass.lua
 Profile.lua
 TaxiFares.lua
 Gear.lua
+Trainers.lua
 Automation.lua
 Commands.lua
 `;

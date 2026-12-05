@@ -267,3 +267,46 @@ olderDisk.minutes, olderDisk.quests = 134.5, 30
 assert(unpackGuide():find('"summary":{"estimatedMinutes":134.5,"questCount":30}',1,true),
   "legacy desktop guides still know their total time and quest count")
 print("Addon exports preserve the original planner snapshot and current player's progress")
+
+local edited = { name="Edited itinerary", startLevel=42, targetLevel=50, steps={
+  { id="e1", kind="dungeon", zone=3, title="Run Uldaman", dungeonId=1337 },
+  { id="e2", kind="collect", zone=215, title="Buy supplies", personalNote="兩件 ~ 50%\r\n",
+    shoppingItem={id=34,bagTarget=6}, vendorPurchase={npcId=12,itemId=34,bagTarget=6} },
+  { id="e3", kind="talk", zone=215, title="Train", trainerLesson={trainerId=3690,spellId=33388} }
+} }
+local function editedText()
+  return (QuestRelay:EncodeGuideText(edited):gsub("\n", "~~~3,1\n", 1))
+end
+assert(QuestRelay:ImportGuideString(editedText()))
+local restored = QuestRelay:GetGuide()
+assert(restored.steps[2].personalNote == edited.steps[2].personalNote and restored.steps[2].vendorPurchase.npcId == 12)
+assert(restored.steps[1].dungeonId == 1337 and restored.steps[3].trainerLesson.spellId == 33388)
+assert(QuestRelay:IsDone("e1") and QuestRelay:CurrentStep().id == "e3")
+local savedState = QuestRelay:State()
+savedState.current, savedState.done.e2 = "e3", true
+edited.steps[2].personalNote = nil
+restored.steps[1].detail = "Later map correction"
+assert(QuestRelay:ImportGuideString(editedText()))
+assert(QuestRelay:GetGuide() == restored and not restored.steps[2].personalNote and QuestRelay:State() == savedState)
+local reexport = QuestRelay:EncodeGuide()
+player = "Edited copy recipient"
+assert(QuestRelay:ImportGuideString(reexport))
+assert(QuestRelay:IsDone("e1") and QuestRelay:IsDone("e2") and QuestRelay:CurrentStep().id == "e3")
+local completedCursor = QuestRelay:EncodeGuideText(edited):gsub("Edited itinerary", "Completed cursor")
+completedCursor = completedCursor:gsub("\n", "~~~1,1\n", 1)
+assert(QuestRelay:ImportGuideString(completedCursor))
+QuestRelay:ResumeProgress()
+assert(QuestRelay:CurrentStep().id == "e1" and QuestRelay:IsBrowsing(), "world entry must keep an explicitly selected completed card")
+QuestRelay:SetCurrent("e2",true)
+QuestRelay:ResumeProgress()
+assert(not QuestRelay:IsBrowsing() and QuestRelay:CurrentStep().id == "e2")
+
+local earlier = {name="Vendor visit",startLevel=1,targetLevel=2,steps={{id="v1",kind="collect",zone=215,title="Buy supplies"}}}
+assert(QuestRelay:ImportGuideString(QuestRelay:EncodeGuideText(earlier)))
+local merchantProgress = QuestRelay:State()
+merchantProgress.done.v1 = true
+earlier.steps[1].shoppingItem = {id=34,bagTarget=6}
+earlier.steps[1].vendorPurchase = {npcId=12,itemId=34,bagTarget=6}
+assert(QuestRelay:ImportGuideString(QuestRelay:EncodeGuideText(earlier)))
+assert(QuestRelay:State() == merchantProgress and QuestRelay:IsDone("v1") and QuestRelay:GetGuide().steps[1].shoppingItem.id == 34)
+print("Edited copies retain notes, service targets, cursor and completion through export and reimport")

@@ -21,6 +21,46 @@ function route(): Guide {
   };
 }
 
+it("transfers edit notes, service targets, dungeon identity and a copied route's resume position", () => {
+  const guide = route();
+  const note = "Wait ~ here 50% |\r\n買い物\u3000";
+  guide.steps = [
+    { id: "n1", kind: "talk", zone: 215, zoneName: "Mulgore", title: "Train", personalNote: note, trainerLesson: { trainerId: 3690, spellId: 33388 } },
+    { id: "n2", kind: "collect", zone: 215, zoneName: "Mulgore", title: "Buy", vendorPurchase: { npcId: 12, itemId: 34, bagTarget: 5 } },
+    { id: "n3", kind: "dungeon", zone: 3, zoneName: "Badlands", title: "Run Uldaman", dungeonId: 1337 },
+  ];
+  guide.editedCopy = true;
+  const progress = {guideId:guide.id, completed:["n1"], currentStepId:"n3", source:"manual" as const, level:41, xp:0, updatedAt:guide.createdAt};
+  const encoded = encodeGuideText(guide, false, progress);
+  const imported = readAddonRoute(encoded);
+  expect(imported.guide.steps[0]).toMatchObject({ personalNote: note, trainerLesson: guide.steps[0].trainerLesson });
+  expect(imported.guide.steps[1].vendorPurchase).toEqual(guide.steps[1].vendorPurchase);
+  expect(imported.guide.steps[2].dungeonId).toBe(1337);
+  expect(imported.progress).toMatchObject({ completed: ["n1"], currentStepId: "n3" });
+  expect(imported.guide.editedCopy).toBe(true);
+  expect(readAddonRoute(encodeGuide(imported.guide, true, imported.progress)).progress?.currentStepId).toBe("n3");
+  const lua = guideToLua([guide],guide.id,{[guide.id]:progress});
+  for (const field of ["personalNote=", "dungeonId=1337", "trainerLesson=", "vendorPurchase=", 'resumeStep = "n3"']) expect(lua).toContain(field);
+});
+
+it("keeps refreshed playable notes and service metadata when the addon retains an older planner snapshot", () => {
+  const original = route();
+  original.editedCopy = true;
+  original.steps[0].personalNote = "Old note";
+  original.steps[0].dungeonId = 1337; // Attached dungeon work can also appear on non-run cards.
+  const fresh = {...original, steps: original.steps.map(step => ({...step, personalNote: undefined}))};
+  fresh.steps[1].vendorPurchase = { npcId: 999, itemId: 123, bagTarget: 5 };
+  fresh.steps[1].shoppingItem = { id: 123, bagTarget: 5 };
+  const [header, ...rows] = encodeGuideText(fresh).split("\n");
+  const fields = header.split("~");
+  fields[5] = encodeGuideText(original, true).split("\n")[0].split("~")[5];
+  const imported = readAddonRoute([fields.join("~"), ...rows].join("\n")).guide;
+  expect(imported.steps[0].personalNote).toBeUndefined();
+  expect(imported.steps[0].dungeonId).toBe(1337);
+  expect(imported.steps[1]).toMatchObject({vendorPurchase: fresh.steps[1].vendorPurchase, shoppingItem: fresh.steps[1].shoppingItem});
+  expect(imported.summary).toEqual(original.summary);
+});
+
 function withProgress(raw: string, progress: unknown) {
   const [header, ...rows] = raw.split("\n");
   return [header + (header.split("~").length === 5 ? "~~" : "~") + JSON.stringify(progress), ...rows].join("\n");

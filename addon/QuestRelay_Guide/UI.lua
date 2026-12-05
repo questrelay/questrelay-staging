@@ -544,6 +544,7 @@ local function trackerData(self, guide, step)
   if logNotice then data.kind = data.kind .. "  ·  " .. logNotice .. ". Turn in a quest to free a slot." end
   if step.shoppingItem then data.kind = data.kind .. "  ·  " .. self:ShoppingProgressText(step) end
   data.title = self:DisplayStepTitle(step, "Next step")
+  data.personalNote = step.personalNote
   data.standing = self:FarmStandingText(step)
   if data.standing and self.FarmRateText then
     local pace, breakdown = self:FarmRateText(step)
@@ -610,6 +611,9 @@ local function trackerData(self, guide, step)
     end
   end
   local xp = math.min(step.xp or 0, data.xpLimit or math.huge)
+  local instruction = self.TrainerText and step.trainerLesson and self:TrainerText(step)
+    or self.MerchantShoppingText and step.vendorPurchase and self:MerchantShoppingText(step)
+  if instruction then data.detail = instruction .. (data.detail ~= "" and ("\n" .. data.detail) or "") end
   if xp > 0 then data.reward = "+" .. comma(xp) .. " XP" end
   if data.money then data.reward = (data.reward and data.reward .. "  ·  " or "") .. data.money end
   if QuestRelayDB.settings.compass == false then
@@ -699,7 +703,7 @@ local function layoutCard(self, data, width)
     for _, entry in ipairs(data.focused) do objectiveRow(entry) end
   end
 
-  local hasExtra = data.farmBreakdown or data.detailOnExpand or #data.others > 0 or #data.rewards > 0 or #data.next > 0
+  local hasExtra = data.personalNote or data.farmBreakdown or data.detailOnExpand or #data.others > 0 or #data.rewards > 0 or #data.next > 0
   local button = self.DetailsButton
   local inlineButton = hasExtra and width >= 180
   button:SetWidth(math.min(width, 84))
@@ -708,6 +712,9 @@ local function layoutCard(self, data, width)
   local detail = (not data.detailOnExpand or self.TrackerExpanded) and data.detail
   if self.TrackerExpanded and data.farmBreakdown then
     detail = data.farmBreakdown .. (detail and detail ~= "" and ("\n" .. detail) or "")
+  end
+  if self.TrackerExpanded and data.personalNote then
+    detail = (detail and detail ~= "" and detail .. "\n" or "") .. "My note: " .. data.personalNote:gsub("|", "||")
   end
   local detailHeight = putText(self.StepDetail, body, 0, y, inlineDetail and contextWidth or width, detail)
   if not inlineDetail and detailHeight > 0 then y = y + detailHeight + 3 end
@@ -1195,6 +1202,46 @@ function QuestRelay:CreateSettingsWindow()
   checkbox(automation, -60, "Turn in completed quests automatically", "autoTurnIn")
   checkbox(automation, -90, "Sell junk automatically at vendors", "autoSellJunk")
   checkbox(automation, -120, "Repair equipment at vendors", "autoRepair")
+  if self.TrainingSettings then
+    local check = CreateFrame("CheckButton", nil, automation, "UICheckButtonTemplate")
+    check:SetPoint("TOPLEFT", 0, -150)
+    check:SetSize(24, 24)
+    local label = check:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    label:SetPoint("LEFT", check, "RIGHT", 6, 0)
+    label:SetText("Automatically buy planned training")
+    if check.SetHitRectInsets then check:SetHitRectInsets(0, -(label:GetStringWidth()+10), 0, 0) end
+    check:SetScript("OnClick", function()
+      local settings = self:TrainingSettings()
+      if settings then settings.enabled = check:GetChecked() and true or false end
+    end)
+    self.TrainingCheck = check
+    local amount = automation:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    amount:SetPoint("TOPLEFT", 5, -184)
+    amount:SetText("Remaining training allowance (copper)")
+    local edit = CreateFrame("EditBox", nil, automation, "InputBoxTemplate")
+    edit:SetSize(114,24)
+    edit:SetPoint("TOPLEFT", 9, -207)
+    edit:SetAutoFocus(false)
+    edit:SetMaxLetters(15)
+    self.TrainingEdit = edit
+    local function save()
+      local value = edit:GetText()
+      if not value:match("^%d+$") or not self:SetTrainingAllowance(tonumber(value)) then
+        self:Print("Enter a whole number of copper. Resolve any pending payment first.")
+      end
+      if edit.ClearFocus then edit:ClearFocus() end
+      self:RefreshTrainingControls(true)
+    end
+    edit:SetScript("OnEnterPressed", save)
+    local saveButton = makeButton(automation, "Set allowance", 110, save)
+    saveButton:SetPoint("TOPLEFT", 135, -207)
+    self.TrainingPending = automation:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+    self.TrainingPending:SetPoint("TOPLEFT", 5, -240)
+    self.TrainingSpent = makeButton(automation, "Confirm spent", 115, function() self:ResolveTrainingPayment(true) end)
+    self.TrainingRefund = makeButton(automation, "Return to budget", 135, function() self:ResolveTrainingPayment(false) end)
+    self.TrainingSpent:SetPoint("TOPLEFT", 5, -262)
+    self.TrainingRefund:SetPoint("TOPLEFT", 126, -262)
+  end
 
   local gear = self.SettingsPages.gear
   checkbox(gear, 0, "Pick the most valuable quest reward", "autoReward")
@@ -1320,10 +1367,25 @@ function QuestRelay:ShowWeights()
   if self.WeightsEdit and self.WeightsEdit.SetFocus then self.WeightsEdit:SetFocus() end
 end
 
+function QuestRelay:RefreshTrainingControls(force)
+  if not self.TrainingCheck or self.SettingsCategory ~= "automation" then return end
+  local settings = self:TrainingSettings()
+  if not settings then return end
+  self.TrainingCheck:SetChecked(settings.enabled == true)
+  if force or not (self.TrainingEdit.HasFocus and self.TrainingEdit:HasFocus()) then
+    self.TrainingEdit:SetText(tostring(settings.allowance))
+  end
+  local pending = settings.pending
+  self.TrainingPending:SetText(pending and ("Training payment pending: " .. pending.amount .. " copper") or "")
+  self.TrainingSpent:SetShown(pending ~= nil)
+  self.TrainingRefund:SetShown(pending ~= nil)
+end
+
 function QuestRelay:ShowSettings(category)
   self:CreateSettingsWindow()
   category = self.SettingsPages[category] and category or self.SettingsCategory or "general"
   self.SettingsCategory = category
+  if category == "automation" then self:RefreshTrainingControls(true) end
   for key, tab in pairs(self.SettingsTabs) do
     local selected = key == category
     self.SettingsPages[key]:SetShown(selected)

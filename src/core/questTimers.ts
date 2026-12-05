@@ -15,14 +15,14 @@ export function importedQuestTimer(entry: QuestLogEntry, quest: Quest | undefine
 }
 
 /** Latest real-world start that leaves time for every hand-in already on the character's clock. */
-export function timedRouteStartBy(world: Dataset, profile: CharacterProfile, steps: readonly GuideStep[]): number | undefined {
+export function timedRouteStartBy(world: Dataset, profile: CharacterProfile, steps: readonly GuideStep[], now = Date.now()): number | undefined {
   const captured = Date.parse(profile.updatedAt ?? "");
   if (!Number.isFinite(captured)) return;
   const timers = new Map<number, number>();
   for (const entry of profile.questLog ?? []) {
     if (entry.failed || entry.timeLeftSeconds == null) continue;
     const id = carriedQuestId(world, entry, profile);
-    const timer = id && importedQuestTimer(entry, world.questById.get(id), captured, Date.now());
+    const timer = id && importedQuestTimer(entry, world.questById.get(id), captured, now);
     if (id && timer) timers.set(id, timer.expires);
   }
   if (!timers.size) return;

@@ -123,7 +123,27 @@ example, 300 Skinning with a +10 bonus qualifies for a 310-skill Core Hound.
 Sync while your gathering gear or lure is active. Earlier addon exports
 provide the trained rank only.
 
+### Compare or edit a saved guide
+
+In **My guides**, choose **Compare** to see how two routes perform against
+their level, dungeon and reputation goals. Open a guide's **Steps** tab,
+select a step, and choose **Edit a copy** to attach a personal note.
+
+For a newly generated route with a reproducible sequence, **Change quest
+order** lets you move adjacent independent quests or exclude one. The
+planner recalculates the result and checks your goals before you save.
+Older guides and linked quest steps still support notes. **Save edited copy**
+opens a separate guide. Choose **Use this copy** when you're ready to follow
+it. Edited copies carry their notes, completed steps and cursor into the addon.
+
 ## Using the addon
+
+On the active dungeon step the tracker recognizes entry and keeps the run
+open for its objectives. At the planned merchant it shows the outstanding
+quantity and the price of the lots needed. In **Settings → Automation** you
+can enable **Automatically buy planned training** and set the character's
+allowance in copper. Exact, verified Apprentice Riding offers are supported
+at four trainers. Other lessons are bought manually. [Riding trainer coverage](docs/riding-quests.md)
 
 ### Desktop (automatic)
 
@@ -432,8 +452,7 @@ guards for optional modern APIs.
 
 ## Known limits
 
-- **Forever first.** Classic Era and TBC are not selectable yet.
-- **English first.** The UI and guide data are English.
+- **Supported edition and language.** Quest Relay targets WoW Forever. The interface and guide data are in English.
 - **Heuristic routes.** The planner compares candidate routes within the
   search budget. A faster route may still exist.
 - **Travel estimates.** Outdoor paths account for terrain, obstacles and swimming.
@@ -456,20 +475,33 @@ guards for optional modern APIs.
   Other repeatables list the materials needed. Daily resets, material
   availability and Forever-specific rates can affect the result. The guide
   reports remaining shortfalls for each target.
-- **Professions are light.** Their quests can appear as optional steps; skill
-  curves and trainers are not simulated.
+- **Profession and class training.** The planner reads profession ranks and
+  bonuses, checks quest and gathering requirements, and routes specific trainer
+  lessons and class unlocks. A full profession skill-up route or a schedule
+  for learning every class ability is outside its current coverage.
 - **Character sync is desktop-first.** The browser accepts a pasted profile.
 - **No accounts, no cloud, no telemetry.** Guides are local; share them as
   files or addon strings.
 
 ## Roadmap
 
-- Better zone scheduling and travel estimates (flight paths, boats).
-- Professions, trainers and class unlock chains.
-- Manual step editing and route comparison.
-- More game versions and languages.
-- Richer addon automation (quest log objective matching, dungeon entry, vendor
-  and trainer helpers).
+Development focuses on WoW Forever.
+
+- **Zone order and travel time.** Compare zone visits using measured taxi
+  times for the exact direction and itinerary. For ships and zeppelins,
+  account separately for the walk to the dock, the wait and the ride.
+  [Forever transport timing sources](docs/passenger-transit.md#timing-sources-for-zone-scheduling)
+- **Profession and class coverage.** Existing routes cover individual
+  lessons such as Camping 101, riding fees and class chains such as the
+  shaman's Air Totem. Broader profession leveling and routine class training
+  are separate possible extensions.
+- **Manual editing and comparison.** Saved-route comparison, notes and
+  validated edits to independent quest blocks are implemented.
+  [Route editing and comparison plan](docs/superpowers/plans/2026-12-05-route-editing-and-comparison.md)
+- **In-game addon automation.** Dungeon arrival, planned vendor purchases and
+  budgeted training assistance build on the existing objective tracking,
+  repairs and junk sales. Additional trainer services require verified Forever data.
+  [Addon automation plan](docs/superpowers/plans/2026-12-05-addon-automation.md)
 
 ## License
 

@@ -124,7 +124,7 @@ export function GuidePage({ id }: { id: string }) {
   };
   const copyAddon = async () => {
     try {
-      await copyAddonGuide(guide, dataset);
+      await copyAddonGuide(guide, dataset, progress);
       notify("Addon string copied. In game, type /qr import and paste it.", "success");
     } catch {
       notify("Could not copy to the clipboard.", "error");
@@ -147,7 +147,7 @@ export function GuidePage({ id }: { id: string }) {
         actions={
           <>
             {reached < guide.summary.targetLevel && <Badge tone="red">Reached level {reached}</Badge>}
-            {!active && <Button variant="secondary" onClick={async () => { if (await setActiveId(guide.id)) notify("Now following this guide.", "success"); }} icon={<Play size={16} />}>Follow this guide</Button>}
+            {!active && !guide.editedCopy && <Button variant="secondary" onClick={async () => { if (await setActiveId(guide.id)) notify("Now following this guide.", "success"); }} icon={<Play size={16} />}>Follow this guide</Button>}
             <Button variant="secondary" onClick={() => navigate(`regenerate/${guide.id}`)} icon={<RefreshCw size={16} />}>Regenerate</Button>
             <Button variant="secondary" onClick={() => exportGuideFile(guide)} icon={<Download size={16} />}>Export</Button>
             <Button variant="secondary" onClick={copyAddon} icon={<Clipboard size={16} />}>Copy addon string</Button>
@@ -162,7 +162,7 @@ export function GuidePage({ id }: { id: string }) {
         <div className="guide-banner">
           <Play size={16} />
           <span>This guide is not active. The dashboard and addon still point at another guide.</span>
-          <Button size="sm" variant="primary" onClick={() => setActiveId(guide.id)}>Make active</Button>
+          <Button size="sm" variant="primary" onClick={() => setActiveId(guide.id)}>{guide.editedCopy ? "Use this copy" : "Make active"}</Button>
         </div>
       )}
 

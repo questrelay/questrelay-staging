@@ -291,7 +291,9 @@ local function updateBearing(self, step)
   local destination = self:NavigationStep(step)
   local point, index, points, status, phase
   local turn, distance, bearing, reason, exitPortal
-  if self:IsBagPickupStep(step) then
+  if step.kind == "dungeon" and self:InsidePlannedDungeon(step) then
+    status = "Inside dungeon"
+  elseif self:IsBagPickupStep(step) then
     status, reason = "Use item", "In your bags"
   elseif self.WalkingTarget then
     point, index, points, status, phase = self:WalkingTarget(step)
@@ -656,6 +658,10 @@ local function turnOnPlayerMap(point, map)
 end
 
 function QuestRelay:SetWaypoint(step, point, status, resolved)
+  if step and step.kind == "dungeon" and self:InsidePlannedDungeon(step) then
+    self:ClearNavigationWaypoint()
+    return false
+  end
   if not resolved and self.WalkingTarget then
     local target, _, _, suppressed = self:WalkingTarget(step)
     point, status = target, suppressed

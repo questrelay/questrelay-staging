@@ -57,7 +57,7 @@ export function AddonPage() {
   const copyGuide = async () => {
     if (!activeGuide) return;
     try {
-      await copyAddonGuide(activeGuide, dataset);
+      await copyAddonGuide(activeGuide, dataset, progressMap[activeGuide.id]);
       notify("Addon guide string copied. In game, type /qr import and paste it.", "success");
     } catch {
       notify("Could not copy to the clipboard.", "error");

@@ -32,6 +32,7 @@ it("charges Barkeep Dobbins's recorded 6s75c when buying rum for Dry Times", asy
   const rest = { 1262: 1, 1941: 1, 1942: 1 };
   const route = await purchase(116, 1, 465, 675, rest);
   expect(route.find(s => s.shoppingItem?.id === 1939)).toMatchObject({ npcId: 465, vendorCopper: 675 });
+  expect(route.find(s => s.shoppingItem?.id === 1939)?.vendorPurchase).toEqual({ npcId: 465, itemId: 1939, bagTarget: 1 });
   expect(route.at(-1)).toMatchObject({ questId: 116, kind: "turnin" });
   expect((await purchase(116, 1, 465, 674, rest)).some(s => s.kind === "turnin")).toBe(false);
   expect((await purchase(116, 1, 465, 0, { ...rest, 1939: 1 })).at(-1)?.kind).toBe("turnin");

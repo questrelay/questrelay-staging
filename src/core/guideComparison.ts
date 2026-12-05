@@ -1,6 +1,7 @@
 import { startingReputation } from "./reputationSources";
 import { hasMapPosition } from "./mapWalks";
-import type { Dataset, Guide, RepeatableQuest, ReputationContribution, ReputationResult } from "./types";
+import { standingPoints } from "./guide";
+import type { Dataset, Guide, GuideStep, RepeatableQuest, ReputationContribution, ReputationResult } from "./types";
 
 interface Amount extends ReputationContribution { estimated?: boolean }
 interface ComparisonStanding {
@@ -117,4 +118,151 @@ export function compareStandings(saved: Map<number, ComparisonStanding>, next: M
   }
   return rows.sort((a, b) => Number(a.delta === null) - Number(b.delta === null)
     || (a.delta ?? 0) - (b.delta ?? 0) || a.name.localeCompare(b.name));
+}
+
+export function routeFigures(guide: Guide) {
+  const { steps, preferences, summary } = guide;
+  const legacy = guide.generationOptionsUnavailable;
+  const runs = new Set(steps.flatMap(step => step.kind === "dungeon" && step.dungeonId ? [step.dungeonId] : []));
+  const mandatory = new Set(preferences.mandatoryDungeons);
+  const optional = new Set([...(preferences.dungeons ?? []), ...runs].filter(id => !mandatory.has(id)));
+  const visits = (ids: Set<number>) => [...ids].map(id => ({ id, visited: runs.has(id) }));
+  const results = new Map((summary.reputations ?? []).map(row => [row.factionId, row]));
+  const goals = new Map([...results].map(([id, goal]) => [id, goal.target]));
+  for (const goal of preferences.reputationGoals ?? []) goals.set(goal.factionId, goal.target);
+  let turnIns = 0;
+  for (const step of steps) {
+    if (step.kind === "turnin") turnIns++;
+    if (step.kind === "reputation") {
+      if (step.deliveryCount) turnIns += step.deliveryCount;
+      else if (step.title.startsWith("Turn in ")) {
+        const count = step.title.match(/ ×([\d,]+)$/);
+        turnIns += count ? Number(count[1].replaceAll(",", "")) : 1;
+      }
+    }
+  }
+  return {
+    finishLevel: legacy ? null : summary.reachedLevel ?? null,
+    minutes: legacy && !summary.estimatedMinutes ? null : summary.estimatedMinutes ?? null,
+    xp: legacy ? null : summary.totalXp ?? null, turnIns,
+    mandatory: legacy ? null : visits(mandatory),
+    optional: legacy ? null : visits(optional),
+    reputations: legacy ? null : [...goals].map(([factionId, target]) => {
+      const result = results.get(factionId);
+      const required = result?.target === target && Number.isFinite(result.targetPoints) ? result.targetPoints : standingPoints(target);
+      return { factionId, target, result, shortfall: result && Number.isFinite(result.earned)
+        ? Math.max(0, required - result.earned) : null };
+    }),
+  };
+}
+
+/** Stable across JSON import, which may serialize object fields in a different order. */
+function recordKey(value: unknown) {
+  return JSON.stringify(value, (_, field) => field && typeof field === "object" && !Array.isArray(field)
+    ? Object.fromEntries(Object.keys(field).sort().map(key => [key, field[key]])) : field);
+}
+
+export function comparisonInputDifferences(saved: Guide, candidate: Guide): string[] {
+  if (saved.generationOptionsUnavailable || candidate.generationOptionsUnavailable)
+    return ["The original profile and planning settings are unavailable for an older addon import."];
+  const differences = [];
+  if (recordKey(saved.character) !== recordKey(candidate.character)) differences.push("Starting character profiles differ.");
+  if (recordKey(saved.preferences) !== recordKey(candidate.preferences)) differences.push("Selected goals or route preferences differ.");
+  if (recordKey(saved.generationSettings) !== recordKey(candidate.generationSettings))
+    differences.push(saved.generationSettings && candidate.generationSettings ? "Search settings differ." : "One guide omits its search settings.");
+  const a = saved.replayRecipe, b = candidate.replayRecipe;
+  if (a && b && (a.dataVersion !== b.dataVersion || a.dataBuiltAt !== b.dataBuiltAt)) {
+    differences.push("The guides used different world data.");
+  } else if (Boolean(a) !== Boolean(b)) {
+    differences.push("The world data version is recorded for only one guide.");
+  }
+  return differences;
+}
+
+type StopStatus = "Added" | "Removed" | "Order changed" | "Changed" | "Compare manually";
+export interface StopChange { step: GuideStep; position: number; status: StopStatus }
+
+function objectiveIds(step: GuideStep) {
+  const refs = step.objectiveRefs?.map(ref => [ref.questId, ref.index]) ??
+    (step.questId && step.objectiveIndex ? [[step.questId, step.objectiveIndex]] : []);
+  return refs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+function stopKey(step: GuideStep): string {
+  if (step.kind === "dungeon" && step.dungeonId) return recordKey([step.kind, step.dungeonId]);
+  const refs = objectiveIds(step);
+  if (refs.length || step.questId) return recordKey([step.kind, refs.length ? refs : step.questId]);
+  const point = (p?: { zone?: number | null; x?: number | null; y?: number | null }) =>
+    p?.zone && p.x != null && p.y != null ? [p.zone, p.x, p.y] : undefined;
+  const pin = point(step);
+  if (pin && (step.kind === "fly" || step.kind === "transport") && (step.flightTo || point(step.arrival)))
+    return recordKey([step.kind, pin, step.flightTo || point(step.arrival)]);
+  const from = point(step.journeyOrigin) ?? point(step.walkFrom);
+  if (pin && from && (step.kind === "travel" || step.kind === "hearth")) return recordKey([step.kind, from, pin]);
+  // Text and a pin can establish equal recorded cards but cannot establish a move.
+  return "text/" + recordKey([step.kind, step.title, step.zone, step.x, step.y]);
+}
+
+function cardContent(step: GuideStep, other: GuideStep) {
+  const { id, time, group, objectiveRefs, ...card } = step;
+  // Export fills these fields for the addon. Compare a recorded trail when both guides have one.
+  for (const field of ["walkPath", "arrivalPath", "farmInfo"] as const) if (other[field] == null) delete card[field];
+  if (card.arrival && other.arrival?.mapID == null) card.arrival = { ...card.arrival, mapID: undefined };
+  return recordKey({ ...card, objectiveRefs: objectiveRefs?.slice().sort((a, b) => a.questId - b.questId || a.index - b.index) });
+}
+
+function indexStops(steps: GuideStep[]) {
+  const groups = new Map<string, number[]>();
+  steps.forEach((step, index) => {
+    const key = stopKey(step), group = groups.get(key);
+    if (group) group.push(index);
+    else groups.set(key, [index]);
+  });
+  return groups;
+}
+
+/** Only a reversal in relative order signals a move. Inserting a stop renumbers all later step IDs. */
+export function compareStops(before: GuideStep[], after: GuideStep[]) {
+  const left = indexStops(before), right = indexStops(after);
+  const oldStatus = new Map<number, StopStatus>(), newStatus = new Map<number, StopStatus>();
+  const pairs = new Map<number, { next: number; unique: boolean }>();
+  for (const key of new Set([...left.keys(), ...right.keys()])) {
+    const a = left.get(key) ?? [], b = right.get(key) ?? [];
+    const identified = !key.startsWith("text/");
+    if (a.length !== b.length) {
+      for (const i of a) oldStatus.set(i, b.length || !identified ? "Compare manually" : "Removed");
+      for (const j of b) newStatus.set(j, a.length || !identified ? "Compare manually" : "Added");
+      continue;
+    }
+    a.forEach((i, occurrence) => {
+      const j = b[occurrence], unique = identified && a.length === 1;
+      pairs.set(i, { next: j, unique });
+      if (cardContent(before[i], after[j]) !== cardContent(after[j], before[i])) {
+        oldStatus.set(i, unique ? "Changed" : "Compare manually");
+        newStatus.set(j, unique ? "Changed" : "Compare manually");
+      }
+    });
+  }
+  // Prefix maxima and suffix minima find inversions in two passes, even for long guides.
+  let max = -1, min = after.length;
+  const inspect = (i: number, backwards: boolean) => {
+    const pair = pairs.get(i);
+    if (!pair) return;
+    const j = pair.next;
+    if (backwards ? j > min : j < max) {
+      const status = pair.unique ? "Order changed" : "Compare manually";
+      oldStatus.set(i, status);
+      newStatus.set(j, status);
+    }
+    if (backwards) min = Math.min(min, j);
+    else max = Math.max(max, j);
+  };
+  for (let i = 0; i < before.length; i++) inspect(i, false);
+  for (let i = before.length - 1; i >= 0; i--) inspect(i, true);
+  const changes = (steps: GuideStep[], statuses: Map<number, StopStatus>): StopChange[] =>
+    steps.flatMap((step, i) => {
+      const status = statuses.get(i);
+      return status ? [{ step, position: i + 1, status }] : [];
+    });
+  return { baseline: changes(before, oldStatus), candidate: changes(after, newStatus) };
 }

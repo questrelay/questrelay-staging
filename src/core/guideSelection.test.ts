@@ -18,6 +18,15 @@ describe("matching a synced profile to a guide", () => {
   const forever = guide("forever", "Forever");
   const other = guide("other", "Classic", "Oda");
 
+  it("keeps an inactive character's original guide selected until the player activates its edited copy", () => {
+    for (const original of [forever, legacy]) {
+      const copy = {...original, id:"new", editedCopy:true as const, editedFromId:original.id};
+      const library = [other, original, copy];
+      expect(guideForProfile(library, original.character, other.id)).toBe(original);
+      expect(guideForProfile(library, original.character, copy.id)).toBe(copy);
+    }
+  });
+
   it("prefers the named realm even when a legacy guide is active and comes first", () => {
     expect(guideForProfile([legacy, forever, classic], player(" CLASSIC ", "  mara "), legacy.id)).toBe(classic);
   });

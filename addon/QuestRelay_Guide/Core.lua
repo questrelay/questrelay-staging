@@ -349,10 +349,21 @@ local function inheritRouteData(imported, written)
   for index, step in ipairs(a) do
     if not hasWalks then step.walkPath, step.arrivalPath = b[index].walkPath, b[index].arrivalPath end
     step.farmInfo = step.farmInfo or b[index].farmInfo
+    local source = b[index]
+    if written.stepDataVersion == 1 or source.dungeonId then step.dungeonId = source.dungeonId end
+    if written.stepDataVersion == 1 and (step.trainerLesson or source.trainerLesson) then
+      step.routePaymentCopper = source.routePaymentCopper
+    end
+    if written.stepDataVersion == 1 or source.trainerLesson then step.trainerLesson = source.trainerLesson end
+    if written.stepDataVersion == 1 or source.vendorPurchase then
+      if source.vendorPurchase or step.vendorPurchase then step.shoppingItem = source.shoppingItem end
+      step.vendorPurchase = source.vendorPurchase
+    end
     if step.routePaymentCopper == nil then step.routePaymentCopper = b[index].routePaymentCopper end
     if step.kind == "transport" or step.kind == "fly" then step.arrival = step.arrival or b[index].arrival end
     if step.kind == "dungeon" then step.rewards = step.rewards or b[index].rewards end
   end
+  if written.stepDataVersion == 1 then imported.stepDataVersion = 1 end
   comparisons[written] = true
   return true
 end
@@ -475,6 +486,7 @@ function QuestRelay:State()
     end
   end
   local progress = records[key]
+  local firstLoad = progress == nil
   if not progress then
     progress = { done = {}, current = nil, started = time() }
     records[key] = progress
@@ -495,6 +507,11 @@ function QuestRelay:State()
       end
     end
     progress.desktopDone = written
+    if firstLoad and guide.resumeStep then
+      progress.current = guide.resumeStep
+      progress.browsing = written[guide.resumeStep] == true
+      progress.resumeBrowse = progress.browsing and guide.resumeStep or nil
+    end
     syncedDesktopProgress[guide] = progress
   end
   if progress.browsing == nil then progress.browsing = false end
@@ -541,6 +558,9 @@ end
 function QuestRelay:DisplayStepTitle(step, fallback)
   step = self:NavigationStep(step)
   local title = step.title or fallback
+  if step.kind == "dungeon" and self:InsidePlannedDungeon(step) then
+    return "Inside " .. self.InstanceDungeonNames[step.dungeonId]
+  end
   if step.kind == "reputation" and title and title:find(" → ", 1, true) then
     return (title:gsub(" → ", " to "))
   end
@@ -636,7 +656,7 @@ end
 
 function QuestRelay:ResumeProgress()
   local state = self:State()
-  if state then state.browsing = false end
+  if state and (not state.resumeBrowse or state.resumeBrowse ~= state.current) then state.browsing = false end
 end
 
 function QuestRelay:NextSteps(count)
@@ -672,6 +692,7 @@ function QuestRelay:MarkDone(stepId, silent)
   local step = stepId and self:StepById(stepId) or self:CurrentStep()
   if not state or not step then return end
   state.done[step.id] = true
+  state.resumeBrowse = nil
   state.browsing = false
   local nextStep = self:FirstUndone()
   state.current = nextStep and nextStep.id or nil
@@ -686,6 +707,7 @@ function QuestRelay:Unmark(stepId)
   local state = self:State()
   if not state or not stepId then return end
   state.done[stepId] = nil
+  state.resumeBrowse = nil
   local counts = state.deliveries and state.deliveries[self:CharacterKey()]
   if counts then counts[stepId] = nil end
   state.current = stepId
@@ -700,6 +722,7 @@ function QuestRelay:SetCurrent(stepId, browsing)
   -- Prev/Next and clicking a step are deliberate navigation: keep the chosen step
   -- even when it is already marked done.
   state.browsing = browsing == true
+  state.resumeBrowse = nil
   self:RefreshAll()
 end
 
@@ -1286,6 +1309,29 @@ function QuestRelay:QuestNameFor(questId)
   return nil
 end
 
+local function instanceArea(self)
+  if GetInstanceInfo and self.InstanceAreas then
+    local ok, _, _, _, _, _, _, _, world = pcall(GetInstanceInfo)
+    if ok and publicNumber(world) then return self.InstanceAreas[world] end
+  end
+end
+
+function QuestRelay:InsidePlannedDungeon(step)
+  if not step or step.kind ~= "dungeon" or not step.dungeonId or self:IsBrowsing() or step ~= self:CurrentStep()
+    or self:IsDone(step.id) or not IsInInstance or not IsInInstance()
+    or not UnitIsDeadOrGhost or UnitIsDeadOrGhost("player") then return false end
+  local name = self.InstanceDungeonNames and self.InstanceDungeonNames[step.dungeonId]
+  return name and step.title == "Run " .. name and instanceArea(self) == step.dungeonId
+end
+
+function QuestRelay:InteractionNpcId()
+  if not UnitGUID then return end
+  local ok, guid = pcall(UnitGUID, "npc")
+  if ok and not (issecretvalue and issecretvalue(guid)) and type(guid) == "string" then
+    return tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+  end
+end
+
 function QuestRelay:PlayerPos()
   -- GetRealZoneText gives the parent zone the guides use ("Durotar"); GetZoneText can
   -- return a subzone ("Valley of Trials") inside it.
@@ -1293,11 +1339,8 @@ function QuestRelay:PlayerPos()
   local zoneName = (realZone and realZone ~= "" and realZone)
     or (GetZoneText and GetZoneText())
     or "Unknown"
-  if GetInstanceInfo and self.InstanceAreas then
-    local ok, _, _, _, _, _, _, _, world = pcall(GetInstanceInfo)
-    local area = ok and world and self.InstanceAreas[world]
-    if area then return zoneName, nil, nil, area end
-  end
+  local instance = instanceArea(self)
+  if instance then return zoneName, nil, nil, instance end
   if IsInInstance and IsInInstance() then return zoneName, nil, nil end
   local x, y, area
   local function usable(px, py)

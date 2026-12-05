@@ -55,6 +55,7 @@ it("charges for Apprentice Riding once and awards the racial mount separately", 
     const training = steps.filter(s => s.title.includes("Train Apprentice Riding"));
     expect(training).toHaveLength(1);
     expect(training[0].detail).toContain(fee);
+    expect(training[0].trainerLesson).toEqual({ trainerId: 7953, spellId: 33388 });
   }
 });
 it.each([33388, 33391])("accepts an already trained rider with spell %i and no cash", async spell => {
@@ -75,4 +76,5 @@ it("reserves class mount gold and lets a returning warlock learn by summoning th
   expect(await trollRoute({ class: 9, moneyCopper: 1000000 })).toHaveLength(0);
   const recovered = await trollRoute({ class: 9, moneyCopper: 0, questsDone: [4490], knownSpells: [5784] });
   expect(recovered.some(s => s.title.includes("Summon your Felsteed") && s.ridingFee === 0)).toBe(true);
+  expect(recovered.every(s => !s.trainerLesson)).toBe(true);
 });

@@ -51,12 +51,14 @@ import type {
   Quest,
   QuestObjective,
   RepeatableQuest,
+  RouteReplayAction,
+  RouteReplayRecipe,
   ReputationContribution,
   Standing,
   StepKind,
   ZoneSummary,
 } from "./types";
-import { filterExclusiveGoals, formatMoney, reputationStanding, standingFor, standingLabel, standingPoints } from "./guide";
+import { filterExclusiveGoals, formatMoney, reputationStanding, standingFor, standingLabel, standingPoints, stepQuestIds } from "./guide";
 import { applyPlanningOverrides } from "./planningOverrides";
 import { normalizeProfessions } from "./professions";
 import { carriedQuestId, isCarriedQuestPickup, missingQuestItems, openingBagItems, missingTurnInMaterials, wornQuestMaterials, questLogReady, questStarterProblem, summonReagentCosts } from "./questInventory";
@@ -103,6 +105,9 @@ function isBagPickup(place: Point | null): place is BagPickup {
 }
 
 interface PlannerState {
+  evaluatedAt: number;
+  replayTail?: { action: RouteReplayAction; previous?: PlannerState["replayTail"] };
+  lockQuestOrder?: true;
   dataset: Dataset;
   index: PlannerQuestIndex;
   flights: FlightRoutes;
@@ -284,6 +289,8 @@ function mulberry32(seed: number): () => number {
 }
 
 interface PlanOptions {
+  /** Strict playback bypasses optimizer substitutions and stops after the last recorded decision. */
+  replay?: RouteReplayRecipe;
   onProgress?: (p: PlanProgress) => void;
   signal?: AbortSignal;
   variation?: RouteVariation;
@@ -361,6 +368,22 @@ function executeCandidate(state: PlannerState, best: Candidate, exactDungeonStop
 
 function actionKey(candidate: Candidate): string {
   return `${candidate.kind}/${candidate.quest?.id ?? 0}/${candidate.dungeon?.id ?? 0}`;
+}
+
+function requireReplayCandidate(state: PlannerState, action: RouteReplayAction, choices: Candidate[], urgent: Candidate[]): Candidate {
+  const available = choices.find(c => actionKey(c) === action.key);
+  if (available && (!urgent.length || urgent.includes(available))) return available;
+  const id = Number(action.key.split("/")[1]);
+  const quest = state.dataset.questById.get(id);
+  const label = quest?.name ?? action.key;
+  if (urgent.length && available) {
+    const next = urgent[0];
+    throw new Error(`${label} must follow ${next.quest?.name ?? next.dungeon?.name ?? "the urgent action"}.`);
+  }
+  const needed = quest?.preAll.find(parent => !state.done.has(parent));
+  if (needed) throw new Error(`${label} requires the hand-in for ${state.dataset.questById.get(needed)?.name ?? "quest " + needed}.`);
+  const reason = quest ? inspectQuestCandidate(state, id)[0] : "The dungeon is unavailable at this point";
+  throw new Error(`${label}: ${reason ?? "This action is unavailable here"}.`);
 }
 
 function checkpointRoute(trace: RouteTrace, at: number, state: PlannerState): void {
@@ -514,6 +537,7 @@ export function createRoutePlanner(dataset: Dataset, request: PlanRequest) {
     return guide;
   }
   return async (options: PlanOptions = {}): Promise<Guide> => {
+    if (options.replay) return run(options);
     let guide: Guide;
     try {
       guide = await evaluate(options);
@@ -697,7 +721,7 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   const importedDeadlines = new Map<number, number>();
   const unmeasuredTimers = new Set<number>();
   const captured = Date.parse(character.updatedAt ?? "");
-  const now = Date.now();
+  const now = options.replay?.evaluatedAt ?? Date.now();
   const snapshotAge = Number.isFinite(captured) ? Math.max(0, (now - captured) / 1000) : 0;
   for (const entry of request.character.questLog ?? []) {
     if (entry.failed) continue;
@@ -729,6 +753,8 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     }
   }
   let state: PlannerState = {
+    evaluatedAt: now,
+    lockQuestOrder: options.replay?.lockQuestOrder,
     dataset,
     index,
     flights,
@@ -836,7 +862,8 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
   const examinedBeforeAction = new Map<string, number>();
   // Each replay has its own budget of late farming that can be moved earlier.
   const nearby = options.nearbyFarm && { ...options.nearbyFarm, budgets: options.nearbyFarm.budgets.map(budget => ({ ...budget })) };
-  while (state.level < target && state.steps.length < MAX_STEPS) {
+  while (state.level < target && state.steps.length < MAX_STEPS &&
+    (!options.replay || iterations < options.replay.actions.length)) {
     throwIfAborted(state);
     const at = iterations;
     if (trace) checkpointRoute(trace, at, state);
@@ -878,6 +905,10 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
       const window = Math.min(8, candidates.length);
       best = candidates[Math.floor(state.rng() * window)];
     }
+    const forced = options.replay?.actions[at];
+    if (forced) {
+      best = requireReplayCandidate(state, forced, allCandidates, expiring.length ? expiring : candidates.filter(c => c.score === Infinity));
+    }
     if (!best) break;
     if (options.batchLookahead) best = chooseQuestBatchCandidate(state, candidates, best, target, options.batchLookahead);
     const canChange = candidates.length > 1 && candidates[0].score !== Infinity;
@@ -897,6 +928,8 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     }
     const exactStops = options.exactDungeonStops ?? !dataset.inns.length;
     const levelBeforeAction = state.level;
+    const first = state.stepId + 1;
+    const from = state.steps.length;
     if (options.levelingDeficits && examinedBeforeAction.get(actionKey(best)) !== levelBeforeAction) {
       const after = forkPlannerState(state);
       executeCandidate(after, best, exactStops);
@@ -913,6 +946,13 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
       executeCandidate(state, best, exactStops);
     }
     examinedBeforeAction.clear();
+    const affected = new Set<number>();
+    for (let i = from; i < state.steps.length; i++) for (const id of stepQuestIds(state.steps[i])) affected.add(id);
+    const questIds = [...affected].sort((a, b) => a - b);
+    if (forced && (forced.questIds.length !== questIds.length || forced.questIds.some((id, i) => id !== questIds[i]))) {
+      throw new Error(`The linked quests for ${best.quest?.name ?? best.dungeon?.name ?? best.kind} changed.`);
+    }
+    state.replayTail = { previous: state.replayTail, action: { key: actionKey(best), first, last: state.stepId, questIds } };
 
     const progressEvery = options.background ? 400 : 6;
     if (iterations % progressEvery === 0) {
@@ -933,6 +973,9 @@ async function generateRoute(dataset: Dataset, index: PlannerQuestIndex, flights
     }
   }
 
+  if (options.replay && iterations !== options.replay.actions.length) {
+    throw new Error("The edited route would stop leveling before the remaining planned work.");
+  }
   if (state.level >= target) {
     finishDeferredDungeons(state, options.exactDungeonStops ?? !dataset.inns.length, options.levelingDeficits);
     finishDeferredQuests(state, options.levelingDeficits);
@@ -968,6 +1011,17 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
   addHammerfallReminder(state.dataset, state.steps);
   addArrivalRidingDirections(state.dataset, state.steps);
   const summary = summarize(state);
+  // Early inserted reputation farms are decisions outside the ordinary leveling
+  // loop. Only offer editing for recipes whose full decision stream is available.
+  let replayRecipe: RouteReplayRecipe | undefined;
+  if (state.replayTail && !options.nearbyFarm && !options.levelingDeficits && !options.delayedQuestIds) {
+    const actions: RouteReplayAction[] = [];
+    for (let node: PlannerState["replayTail"] = state.replayTail; node; node = node.previous) actions.push(node.action);
+    replayRecipe = { version: 1, dataVersion: dataset.meta.dataVersion, dataBuiltAt: dataset.meta.builtAt,
+      terrain: Boolean(dataset.terrain), evaluatedAt: state.evaluatedAt, preferences: request.preferences,
+      startingFlightPoint: request.startingFlightPoint, exactDungeonStops, reputationSeed: options.reputationSeed,
+      preserveDeficits: options.preserveDeficits && [...options.preserveDeficits], actions: actions.reverse(), lockQuestOrder: state.lockQuestOrder };
+  }
   throwIfAborted(state);
   state.onProgress?.({
     phase: "finish",
@@ -987,7 +1041,8 @@ function finishGuide(state: PlannerState, options: PlanOptions): Guide {
     id: makeId(),
     name: request.name?.trim() || defaultName(dataset, request.character, target),
     createdAt: new Date().toISOString(),
-    timedStartBy: timedRouteStartBy(dataset, request.character, state.steps),
+    timedStartBy: timedRouteStartBy(dataset, request.character, state.steps, state.evaluatedAt),
+    ...(replayRecipe && { replayRecipe }),
     edition: "forever",
     character: cloneCharacter(request.character),
     preferences: { ...state.prefs, targetLevel: target },
@@ -1513,11 +1568,11 @@ function finishTravel(state: PlannerState): string | undefined {
     state.steps = steps;
     state.minutes = steps.at(-1)?.time ?? 0;
   }
-  polishRoute(state);
+  if (!state.lockQuestOrder) polishRoute(state);
   applyHearthstone(state);
   const validate = () => {
     budgetRouteFlights(state);
-    return validateRoute(state.dataset, state.character, state.index, state.steps, state.importedDeadlines);
+    return validateRoute(state.dataset, state.character, state.index, state.steps, state.importedDeadlines, state.evaluatedAt);
   };
   const failure = validate();
   if (!failure || original.steps === state.steps) return failure;
@@ -2529,6 +2584,7 @@ function prepareShadowHoldVisit(state: PlannerState, quest: Quest): boolean {
     addStep(state, { kind: "collect", title: `Buy ${supply.item.name} ×${supply.quantity} from ${supply.vendor.name}`,
       zone: supply.point.zone, x: supply.point.x, y: supply.point.y, npcId: supply.vendor.id,
       questId: quest.id, questName: quest.name, vendorCopper: supply.copper,
+      vendorPurchase: { npcId: supply.vendor.id, itemId: SHADOWY_POTION, bagTarget: supply.quantity },
       shoppingItem: { id: SHADOWY_POTION, quantity: supply.quantity, bagTarget: supply.quantity } });
     state.bagItems.set(SHADOWY_POTION, supply.quantity);
   }
@@ -3803,7 +3859,8 @@ function supplyReputationDelivery(state: PlannerState, quest: Quest, record: Rep
       zone: location.zone, x: location.x, y: location.y, questId: quest.id, questName: quest.name,
       shoppingItem: { id: item.id, quantity, bagTarget }, xp: xp || undefined,
       ...(purchase?.kind === "auction" && { auctionPurchase: true }),
-      ...(purchase?.kind === "vendor" ? { npcId: location.sourceId, npcName: purchase.name, vendorCopper: purchase.copper, vendorStanding: purchase.standing } : {}),
+      ...(purchase?.kind === "vendor" && location.sourceId != null ? { npcId: location.sourceId, npcName: purchase.name,
+        vendorPurchase: { npcId: location.sourceId, itemId: item.id, bagTarget }, vendorCopper: purchase.copper, vendorStanding: purchase.standing } : {}),
       minCombatLevel: purchase ? undefined : objectiveFightLevel(state.dataset, objective, location, outdoorCombat(state), quest.level),
     });
     addXp(state, xp ?? 0, "mobs");
@@ -5992,9 +6049,7 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       const id = objective.target;
       const quantity = Math.max(1, units);
       const bagTarget = (state.bagItems.get(id) ?? 0) + quantity;
-      if (purchase.kind === "auction" || quest.instantTurnIn || vendorItem?.vendorPackSize || vendorItem?.vendorLotCopper != null) {
-        shoppingItem = { id, quantity, bagTarget };
-      }
+      shoppingItem = { id, quantity, bagTarget };
       // Until hand-in, every purchase occupies space alongside the next one.
       state.bagItems.set(id, bagTarget);
     }
@@ -6045,6 +6100,9 @@ function addOutdoorObjectives(state: PlannerState, quest: Quest, objectives: Pla
       ...(quest.jaedenarDisguise && objective.type === "use" && objective.target === SHADOWY_POTION ? { sourceItem: SHADOWY_POTION } : {}),
       ...(purchase?.kind === "auction" && { auctionPurchase: true }),
       ...(ridingFee != null ? { ridingFee } : {}),
+      ...(ridingFee && objective.target != null ? { trainerLesson: { spellId: APPRENTICE_RIDING, trainerId: objective.target } } : {}),
+      ...(purchase?.kind === "vendor" && location.sourceId != null && shoppingItem
+        ? { vendorPurchase: { npcId: location.sourceId, itemId: shoppingItem.id, bagTarget: shoppingItem.bagTarget } } : {}),
       ...(purchase?.copper != null ? { vendorCopper: purchase.copper, vendorStanding: purchase.standing } : {}),
       objectiveRefs: (objective.containerContents ?? [objective]).map(o => ({ questId: quest.id, index: o.i, name: objective.componentOf ?? o.name ?? undefined })),
       optional: isProfessionQuest(quest),
@@ -6925,6 +6983,7 @@ function runDungeon(state: PlannerState, dungeon: Dungeon, quests: Quest[], exac
         state.bagItems.set(tool.id, 1);
         addStep(state, { kind: "collect", title: `Buy ${name} from ${vendor.name}`,
           detail: "Keep this reusable ritual tool.", vendorCopper: tool.copper,
+          vendorPurchase: { npcId: vendor.id, itemId: tool.id, bagTarget: 1 },
           questId: quest.id, questName: quest.name, npcId: vendor.id, npcName: vendor.name,
           zone: point.zone, x: point.x, y: point.y, z: point.z, shoppingItem: { id: tool.id, quantity: 1, bagTarget: 1 } });
       }

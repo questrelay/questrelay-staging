@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deflateSync, strToU8 } from "fflate";
 import { betterRoute, createRoutePlanner, RouteSearch, planRoute, optimizeRoute, scoreRoute } from "./planner";
 import { optimizeRouteParallel } from "./parallel";
+import { editQuestBlock, prepareStructuralEdits } from "./routeEditing";
 import { decodeForPrint, decodeGuide, encodeForPrint, encodeGuide, encodeGuideText, guideFromFile, guideToFile, guideToLua, parseProfile, parseProfileExport } from "./addon";
 import { applyProfile, createProgress, filterExclusiveGoals } from "./guide";
 import { located, mobXp, questXpFactor, defaultDungeons, factionAvailable, zoneDistance } from "./data";
@@ -1333,6 +1334,47 @@ const preferences: PlanPreferences = {
   includeClassQuests: true,
 };
 
+describe("strict quest edits", () => {
+  it("rejects a quicker route that loses an expiring selected reputation reward", async () => {
+    const data = dataset();
+    const favor = quest({ id: 12501, name: "First favor", level: 1, maxLevel: 1, zone: 12, xp: 20,
+      reputationRewards: [{ faction: 72, amount: 100 }] });
+    const end = npc(12502, 13, 30, 30, "Remote giver");
+    const training = quest({ id: 12502, name: "Finish training", level: 1, zone: 13, start: end, end, xp: 200 });
+    data.quests = [favor, training];
+    data.questById = new Map(data.quests.map(q => [q.id, q]));
+    const guide = await planRoute(data, { character: { ...character, zone: 12, x: 50, y: 50,
+      reputations: [{ id: 72, name: "Stormwind", standing: 4, min: 0, max: 3000, value: 2900 }] }, preferences: { ...preferences,
+      targetLevel: 2, reputationGoals: [{ factionId: 72, target: "friendly" }] } });
+    expect(guide.summary.reputations[0].reached).toBe(true);
+    const result = await editQuestBlock(data, guide, createProgress(guide), favor.id, "exclude");
+    expect(result).toHaveProperty("issue", expect.stringContaining("Stormwind"));
+  });
+
+  it("names the missing parent when moving a hand-in chain out of order", async () => {
+    const data = dataset();
+    data.quests = data.quests.slice(0, 2);
+    data.questById = new Map(data.quests.map(q => [q.id, q]));
+    const guide = await planRoute(data, { character, preferences: { ...preferences, targetLevel: 8 } });
+    const result = await editQuestBlock(data, guide, createProgress(guide), 2, "earlier");
+    expect(result).toHaveProperty("issue", expect.stringMatching(/Follow Up.*Wolves/i));
+  });
+
+  it("labels shared objectives and timed quests as indivisible work", async () => {
+    const data = dataset();
+    const wolf = data.quests[0];
+    const shared = { ...wolf, id: 111, name: "Second hunt", objectives: wolf.objectives.map(o => ({ ...o, amount: 1 })) };
+    const timed = quest({ id: 112, name: "Hasty delivery", zone: 12, level: 1, timeLimit: 300, xp: 25 });
+    data.quests = [wolf, shared, timed];
+    data.questById = new Map(data.quests.map(q => [q.id, q]));
+    const guide = await planRoute(data, { character, preferences: { ...preferences, targetLevel: 8 } });
+    const { blocks } = await prepareStructuralEdits(data, guide, createProgress(guide));
+    expect(guide.steps.some(s => s.objectiveRefs?.length === 2)).toBe(true);
+    for (const id of [wolf.id, shared.id]) expect(blocks.find(b => b.questId === id)).toMatchObject({ exclude: false, reason: expect.stringMatching(/linked/i) });
+    expect(blocks.find(b => b.questId === timed.id)).toMatchObject({ exclude: false, reason: expect.stringMatching(/timed/i) });
+  });
+});
+
 describe("objective combat readiness", () => {
   it("checks a timed delivery from pickup, and uses only the remaining timer for a carried delivery", async () => {
     const data = dataset();
@@ -1796,6 +1838,22 @@ describe("flight paths", () => {
     ]);
     return data;
   }
+
+  it("replans the return flight when a moved quest first takes the player to an unknown master", async () => {
+    const data = withFlights();
+    const home = quest({ id: 7771, name: "Home visit", level: 1, zone: 12 });
+    const away = quest({ id: 7772, name: "Westfall visit", level: 1, zone: 13 });
+    data.quests = [home, away];
+    data.questById = new Map(data.quests.map(q => [q.id, q]));
+    const source = await planRoute(data, { character: { ...character, zone: 12, x: 50, y: 50,
+      flightPoints: { known: [1], unavailable: [2] } }, preferences });
+    expect(source.steps.filter(s => s.kind === "turnin").map(s => s.questId)).toEqual([home.id, away.id]);
+    expect(source.steps.some(s => s.kind === "fly")).toBe(false);
+    const moved = await editQuestBlock(data, source, createProgress(source), away.id, "earlier");
+    if ("issue" in moved) throw Error(moved.issue);
+    expect(moved.guide.steps.filter(s => s.flightTo).map(s => [s.kind, s.flightTo])).toEqual([["talk", 2], ["fly", 1]]);
+    expect(moved.guide.steps.find(s => s.kind === "fly")).toMatchObject({ zone: 13, arrival: { zone: 12 } });
+  });
 
   it("walks a short terrain crossing and charges the measured approach to the guide", async () => {
     const data = withFlights();

@@ -36,7 +36,7 @@ function sharedStopProblem(world: Dataset, player: CharacterProfile, index: Plan
 
 /** Replay the player-visible sequence after grouping, travel and dungeon optimization. */
 export function validateRoute(world: Dataset, player: CharacterProfile, index: PlannerQuestIndex,
-  steps: readonly GuideStep[], importedDeadlines: ReadonlyMap<number, number>): string | undefined {
+  steps: readonly GuideStep[], importedDeadlines: ReadonlyMap<number, number>, now = Date.now()): string | undefined {
   const done = new Set(index.completedAtStart);
   const held = new Set<number>();
   const importedReady = new Set<number>();
@@ -55,7 +55,7 @@ export function validateRoute(world: Dataset, player: CharacterProfile, index: P
       const costs = index.itemCosts.get(id);
       const missing = quest && bags && costs && missingTurnInMaterials(quest, costs, bags, equipped);
       if (questLogReady(entry, quest, missing)) importedReady.add(id);
-      const timer = importedQuestTimer(entry, quest, captured, Date.now());
+      const timer = importedQuestTimer(entry, quest, captured, now);
       if (timer && !timer.measured) unknownCountdown.add(id);
     }
   }

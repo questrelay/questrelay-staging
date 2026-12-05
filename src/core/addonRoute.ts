@@ -9,6 +9,8 @@ interface AddonRoute {
   steps: GuideStep[];
   plannerSnapshot?: string;
   progressJson?: string;
+  editedCopy?: boolean;
+  noteMetadata?: boolean;
 }
 
 function parseField(json: string): unknown {
@@ -117,10 +119,22 @@ export function restoreAddonRoute(route: AddonRoute): { guide: Guide; progress?:
           step.id !== route.steps[i].id || step.kind !== route.steps[i].kind || (step.questId || undefined) !== route.steps[i].questId)) {
       throw new Error("The saved planner options and playable route do not match. Copy the complete guide again.");
     }
-    guide = { ...snapshot, id: makeId() };
+    const steps = snapshot.steps.map((step, i) => {
+      const row = route.steps[i];
+      if (!route.noteMetadata && !row.personalNote && !row.trainerLesson && !row.vendorPurchase && !row.dungeonId) return step;
+      return { ...step, personalNote: row.personalNote, dungeonId: step.kind === "dungeon"
+        ? row.dungeonId ?? (route.noteMetadata ? undefined : step.dungeonId) : step.dungeonId,
+        trainerLesson: row.trainerLesson, vendorPurchase: row.vendorPurchase,
+        ...(route.noteMetadata && (row.trainerLesson || step.trainerLesson) && {
+          routePaymentCopper: step.routePaymentCopper != null ? row.routePaymentCopper : undefined,
+          ridingFee: row.trainerLesson ? row.routePaymentCopper : undefined }),
+        ...(row.vendorPurchase && row.shoppingItem && { shoppingItem: { ...step.shoppingItem, ...row.shoppingItem } }) };
+    });
+    guide = { ...snapshot, steps, id: makeId() };
   } else {
     guide = legacyGuide(route, metadata);
   }
+  if (route.editedCopy) guide.editedCopy = true;
   const hasGenerationOptions = guide.generationOptionsUnavailable !== true;
   if (!metadata) return { guide, hasGenerationOptions };
 

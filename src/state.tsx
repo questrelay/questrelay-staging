@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { addonStatus as fetchAddonStatus, installAddon as writeAddon, isDesktop, readProfile, saveTextFile, pickTextFile } from "./core/desktop";
 import { loadDataset } from "./core/data";
 import { routeTimerExpired } from "./core/questTimers";
-import { applyProfile, createProgress, defaultSettings, latestSnapshot, olderThanGuideProgress, progressAfterRegeneration, progressFraction, retainBreadcrumbHistory } from "./core/guide";
+import { applyProfile, createProgress, defaultSettings, latestSnapshot, makeId, olderThanGuideProgress, progressAfterRegeneration, progressFraction, retainBreadcrumbHistory } from "./core/guide";
 import { changeLibrary, readLibrary, withLibraryLock, type GuideLibrary } from "./core/libraryTransactions";
 import { questItemRequirements } from "./core/questItems";
 import { GUIDE_ADDON_VERSION, parseProfile } from "./core/addon";
@@ -74,6 +74,7 @@ interface AppContextValue {
   notify: (message: string, tone?: Toast["tone"]) => void;
   dismissToast: (id: number) => void;
   addGuide: (guide: Guide, origin: "generated" | "copy") => Promise<boolean>;
+  saveEditedCopy: (source: Guide, draft: Guide, epoch: string | null, atStart: GuideProgress, structural: boolean) => Promise<Guide | null>;
   removeGuide: (id: string) => Promise<boolean>;
   libraryEpoch: string | null;
   replaceGuide: (original: Guide, next: Guide, originalEpoch: string | null, profileAtStart: CharacterProfile | null) => Promise<Guide | null>;
@@ -590,6 +591,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const addGuide = useCallback(async (guide: Guide, origin: "generated" | "copy") =>
     Boolean(await saveGuide(guide, origin)), [saveGuide]);
 
+  const saveEditedCopy = useCallback(async (source: Guide, draft: Guide, epoch: string | null, atStart: GuideProgress, structural: boolean) => {
+    const id = makeId();
+    const check = structural ? (await import("./core/routeEditing")).structuralProgressIssue : undefined;
+    const library = await saveLibrary(current => {
+      const stored = current.guides.find(g => g.id === source.id);
+      if (!stored || stored.routeRevision !== source.routeRevision || stored.createdAt !== source.createdAt) return null;
+      const latest = current.progress[source.id] ?? createProgress(stored, profileForGuide(current.guides, profile, stored));
+      if (check && (latest.currentStepId !== atStart.currentStepId || latest.level !== atStart.level || latest.xp !== atStart.xp ||
+        latest.completed.length !== atStart.completed.length || JSON.stringify(latest.completed) !== JSON.stringify(atStart.completed) ||
+        check(stored, draft, latest))) return null;
+      const visibleName = (value: string) => value.replace(/[~\s]+/g, " ").trim();
+      const used = new Set(current.guides.map(g => visibleName(g.name).toLowerCase()));
+      const base = visibleName(source.name) + " (edited)";
+      let name = base;
+      for (let n = 2; used.has(name.toLowerCase()); n++) name = base + " " + n;
+      const guide: Guide = { ...draft, id, routeRevision: undefined, editedCopy: true, editedFromId: stored.editedFromId ?? stored.id,
+        name, createdAt: new Date().toISOString() };
+      const marks = new Set(latest.completed);
+      const next = structural && latest.currentStepId === stored.steps.find(s => !marks.has(s.id))?.id
+        ? guide.steps.find(s => !marks.has(s.id))?.id ?? null : latest.currentStepId;
+      const progress = { ...latest, guideId: id, currentStepId: next, completed: [...latest.completed] };
+      return { ...current, guides: [...current.guides, guide], progress: { ...current.progress, [id]: progress } };
+    }, "Could not save the edited copy. Check available storage and try again.", epoch, structural ? draft.timedStartBy : undefined);
+    if (!library && structural && routeTimerExpired(draft)) {
+      throw new Error("The timed hand-in window has expired. Sync your current quest log and regenerate the guide before editing its order.");
+    }
+    return library?.guides.find(g => g.id === id) ?? null;
+  }, [profile, saveLibrary]);
+
   const removeGuide = useCallback(async (id: string) => {
     const shown = guides.find(g => g.id === id);
     const library = await saveLibrary(current => {
@@ -697,6 +727,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     notify,
     dismissToast,
     addGuide,
+    saveEditedCopy,
     removeGuide,
     libraryEpoch,
     replaceGuide,
@@ -781,9 +812,13 @@ export function guideForProfile(guides: Guide[], profile: CharacterProfile, acti
     if (exact.length) return exact.find(guide => guide.id === activeId) ?? exact[0];
   }
 
-  // A missing realm can identify a guide only when its character name is unique in the library.
-  if (namesakes.length !== 1) return undefined;
-  const guide = namesakes[0];
+  // An edited copy represents the same opening character, including on legacy realm-less profiles.
+  const guide = namesakes.find(g => g.id === activeId) ?? namesakes[0];
+  if (!guide) return undefined;
+  const origin = (g: Guide) => (g.editedCopy && g.editedFromId) || g.id;
+  if (namesakes.some(g => origin(g) !== origin(guide) || g.character.playerGuid !== guide.character.playerGuid ||
+      characterLocationKey(g.character.name, g.character.realm) !== characterLocationKey(guide.character.name, guide.character.realm) ||
+      g.character.race !== guide.character.race || g.character.class !== guide.character.class)) return undefined;
   if (!compatibleCharacters(guide.character, profile)) return undefined;
   const guideKey = characterLocationKey(guide.character.name, guide.character.realm);
   return guideKey && (guideKey === nameKey || profileKey === nameKey) ? guide : undefined;

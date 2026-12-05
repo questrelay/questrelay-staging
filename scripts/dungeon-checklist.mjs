@@ -227,6 +227,7 @@ try {
     "QuestRelay.ScriptedFlights = " + lua(scriptedFlights),
     "QuestRelay.ZoneMaps = " + lua(Object.fromEntries(base.zones.filter(z => z.map).map(z => [z.id, z.map.id]))),
     "QuestRelay.InstanceAreas = " + lua(contacts.instanceAreas),
+    "QuestRelay.InstanceDungeonNames = " + lua(Object.fromEntries(base.dungeons.filter(d => d.instanceType === 1).map(d => [d.id, d.name]))),
     "QuestRelay.InstanceDoors = " + lua(Object.fromEntries(base.dungeons.filter(d => d.exitDoors).map(d => [
       d.exitDoors.world, { area: d.id, build: d.exitDoors.build, doors: d.exitDoors.doors.map(({ id, trigger, entry }) => ({ id, trigger, entry })) },
     ]))),

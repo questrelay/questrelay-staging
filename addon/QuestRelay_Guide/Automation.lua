@@ -1034,6 +1034,53 @@ end
 
 local merchantVisit
 
+local function merchantStock(index)
+  if C_MerchantFrame and C_MerchantFrame.GetItemInfo then return C_MerchantFrame.GetItemInfo(index) end
+  if GetMerchantItemInfo then
+    local name, _, price, quantity, count, purchasable, _, extended = GetMerchantItemInfo(index)
+    return {name=name, price=price, stackCount=quantity, numAvailable=count, isPurchasable=purchasable, hasExtendedCost=extended}
+  end
+end
+
+function QuestRelay:MerchantShoppingText(step)
+  local buy, item = step and step.vendorPurchase, step and step.shoppingItem
+  if not buy or not item or not merchantVisit or self:IsBrowsing() or self:IsDone(step.id) or step ~= self:CurrentStep()
+    or buy.npcId ~= self:InteractionNpcId() or buy.npcId ~= step.npc or buy.itemId ~= item.id
+    or buy.bagTarget ~= item.bagTarget or not GetMerchantNumItems then return end
+  local have, target, bundle = self:ShoppingProgress(step)
+  if not have or bundle or have >= target then return end
+  local offers, unavailable = {}, {}
+  for i = 1, GetMerchantNumItems() do
+    local id = GetMerchantItemID and GetMerchantItemID(i)
+    if not id and GetMerchantItemLink then
+      local link = GetMerchantItemLink(i)
+      id = link and tonumber(link:match("item:(%d+)"))
+    end
+    local stock = id == buy.itemId and merchantStock(i)
+    if stock and type(stock.stackCount) == "number" and stock.stackCount >= 1 then
+      local needed = target - have
+      local lots = math.ceil(needed / stock.stackCount)
+      local cost = type(stock.price) == "number" and stock.price * lots
+      local text = string.format("%s · %d needed · %d %s of %d", stock.name or ("Item " .. id), needed,
+        lots, lots == 1 and "lot" or "lots", stock.stackCount)
+      if cost and (cost > 0 or not stock.hasExtendedCost) then
+        if lots > 1 then text = text .. " · " .. (GetMoneyString and GetMoneyString(stock.price) or (stock.price .. " copper")) .. " per lot" end
+        text = text .. " · " .. (GetMoneyString and GetMoneyString(cost) or (cost .. " copper")) .. " total"
+      end
+      if stock.hasExtendedCost then
+        text = text .. ((cost and cost > 0) and " · additional cost in vendor window" or " · currency or items required")
+      end
+      if stock.numAvailable == 0 then text = text .. " · out of stock"
+      elseif type(stock.numAvailable) == "number" and stock.numAvailable > 0 then text = text .. " · " .. stock.numAvailable .. " in stock" end
+      if stock.isPurchasable == false then text = text .. " · unavailable" end
+      local choices = (stock.isPurchasable == false or stock.numAvailable == 0) and unavailable or offers
+      choices[#choices+1] = text
+    end
+  end
+  if #offers > 0 then return table.concat(offers,"\n") end
+  if #unavailable > 0 then return table.concat(unavailable,"\n") end
+end
+
 -- Older QR1 guides carried generated prices only in the detail line. Match
 -- complete planner phrases so counts, estimated rewards and free-form text
 -- never become a bill. Unrecognized local formats remain unknown.
@@ -1071,11 +1118,15 @@ local function plannedPayment(step)
   end
 end
 
-local function nextRoutePayment()
-  local state = QuestRelay:State()
+function QuestRelay:NextRoutePayment(after)
+  local state = self:State()
   if not state then return end
   local steps = QuestRelay:Steps()
-  local start = not state.browsing and QuestRelay:StepIndex(state.current) or nil
+  local start = not state.browsing and self:StepIndex(state.current) or nil
+  if after then
+    if not start or steps[start] ~= after then return end
+    start = start + 1
+  end
   -- Prev/Next can preview distant or completed payments. Use actual progress.
   for i = start or 1, #steps do
     local step = steps[i]
@@ -1109,7 +1160,7 @@ local function repairAtMerchant(visit)
   if money < cost then
     visit.unpaid = "Skipped repairs. You need " .. price .. " to repair all equipment."
   elseif repairable then
-    local reserve, title = nextRoutePayment()
+    local reserve, title = QuestRelay:NextRoutePayment()
     if reserve and money - cost < reserve then
       local amount = GetMoneyString and GetMoneyString(reserve) or (reserve .. " copper")
       visit.unpaid = "Skipped repairs to keep " .. amount .. " for " .. (title or "the next guide payment") .. "."
@@ -1290,6 +1341,11 @@ frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 frame:RegisterEvent("PLAYER_TARGET_CHANGED")
 frame:RegisterEvent("MERCHANT_SHOW")
 frame:RegisterEvent("MERCHANT_CLOSED")
+frame:RegisterEvent("MERCHANT_UPDATE")
+for _, event in ipairs({"TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "TRAINER_SERVICE_INFO_NAME_UPDATE",
+    "SPELLS_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "ADDON_ACTION_BLOCKED"}) do
+  pcall(frame.RegisterEvent, frame, event)
+end
 frame:RegisterEvent("PLAYER_MONEY")
 
 frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
@@ -1306,6 +1362,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   elseif event == "PLAYER_ENTERING_WORLD" then
     QuestRelay.flightTravelRestricted = nil
     if QuestRelay.Frame then
+      if QuestRelay.UpdateTrainer then QuestRelay:UpdateTrainer(event) end
       QuestRelay:ResumeProgress()
       checkReputationFarms(QuestRelay:CurrentStep())
       QuestRelay:UpdateProfile()
@@ -1318,6 +1375,9 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
   elseif event == "ZONE_CHANGED_INDOORS" or event == "NEW_MOUNT_ADDED" then
     if event == "NEW_MOUNT_ADDED" then QuestRelay.outdoorMountsScanned = nil end
     if QuestRelay.ObserveOutdoorMounts then QuestRelay:ObserveOutdoorMounts() end
+    if event == "ZONE_CHANGED_INDOORS" and QuestRelay.Frame then QuestRelay:RefreshAll() end
+  elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+    if QuestRelay.Frame then QuestRelay:RefreshAll() end
   elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" then
     if QuestRelay.ObserveOutdoorMounts then QuestRelay:ObserveOutdoorMounts() end
     if QuestRelay.Frame then
@@ -1404,8 +1464,24 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if QuestRelay.Frame and arg1 then QuestRelay:UpdateNpcMarker(arg1) end
   elseif event == "PLAYER_TARGET_CHANGED" then
     if QuestRelay.Frame then QuestRelay:RefreshNpcMarkers() end
-  elseif event == "MERCHANT_SHOW" then
-    if QuestRelay.Frame then openMerchant() end
+  elseif event == "ADDON_ACTION_BLOCKED" then
+    if QuestRelay.TrainerPurchaseBlocked then QuestRelay:TrainerPurchaseBlocked(publicValue(arg1),publicValue(arg2)) end
+  elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" or event == "TRAINER_CLOSED" or event == "TRAINER_SERVICE_INFO_NAME_UPDATE"
+    or event == "SPELLS_CHANGED" or event == "SKILL_LINES_CHANGED" then
+    if QuestRelay.Frame and QuestRelay.UpdateTrainer then
+      QuestRelay:UpdateTrainer(event)
+      local step = QuestRelay:CurrentStep()
+      if step and step.trainerLesson then
+        if event == "SPELLS_CHANGED" or event == "SKILL_LINES_CHANGED" then QuestRelay:CheckCurrentObjectives() end
+        QuestRelay:RefreshAll()
+      end
+      if QuestRelay.RefreshTrainingControls then QuestRelay:RefreshTrainingControls() end
+    end
+  elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
+    if QuestRelay.Frame then
+      if event == "MERCHANT_SHOW" then openMerchant() end
+      if merchantVisit and QuestRelay.RefreshUI and QuestRelay.Frame:IsVisible() then QuestRelay:RefreshUI() end
+    end
   elseif event == "PLAYER_MONEY" then
     if merchantVisit and merchantVisit.unpaid and MerchantFrame and MerchantFrame:IsShown() then
       repairAtMerchant(merchantVisit)
@@ -1415,6 +1491,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
       QuestRelay:Print(merchantVisit.unpaid)
     end
     merchantVisit = nil
+    if QuestRelay.Frame and QuestRelay.RefreshUI and QuestRelay.Frame:IsVisible() then QuestRelay:RefreshUI() end
   elseif event == "PLAYER_LEVEL_UP" then
     if QuestRelay.Frame then QuestRelay:RefreshAll() end
   elseif event == "PLAYER_XP_UPDATE" then

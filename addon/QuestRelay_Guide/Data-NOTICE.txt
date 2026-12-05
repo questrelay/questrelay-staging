@@ -9,6 +9,8 @@ https://github.com/brouznouf/factoruide/blob/main/NOTICE.md
 
 Supplemental Forever observations from Efficient Games' EG Link, licensed CC BY 4.0
 Includes quest requirements and recorded quest contacts used in the dungeon checklist.
+Trainers.lua uses recorded Apprentice Riding service IDs and copper prices from
+Forever builds 70888, 70959, 71091 and 71139.
 https://github.com/JIVESCORP/eg-link-output-wowf
 https://creativecommons.org/licenses/by/4.0/
 

@@ -5,6 +5,7 @@ import { classInfo, raceInfo } from "../core/data";
 import { GUIDE_FILE_SUFFIX } from "../core/addon";
 import { confirmAction } from "../core/desktop";
 import { AddonRouteImport } from "../components/AddonRouteImport";
+import { SavedRouteComparison } from "../components/SavedRouteComparison";
 import { Badge, Button, Card, EmptyState, PageHeader, ProgressBar, SearchInput } from "../components/ui";
 import { CheckCircle2, Copy, Download, Map as MapIcon, PlusCircle, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 
@@ -12,6 +13,7 @@ export function GuidesPage() {
   const { dataset, guides, characterLocation, activeId, setActiveId, navigate, removeGuide, exportGuideFile, importGuideFile, addGuide, progressMap, notify, syncAddon, settings } = useApp();
   const [query, setQuery] = useState("");
   const [characterFilter, setCharacterFilter] = useState("all");
+  const [pair, setPair] = useState<[string, string] | null>(null);
 
   const characters = useMemo(() => {
     const map = new Map<string, { name: string; realm?: string; count: number }>();
@@ -33,6 +35,16 @@ export function GuidesPage() {
   }, [activeId, characterFilter, guides, query]);
 
   if (!dataset) return null;
+  const baseline = pair && (guides.find(guide => guide.id === pair[0]) ?? guides[0]);
+  const candidate = pair && (guides.find(guide => guide.id === pair[1] && guide.id !== baseline?.id) ??
+    guides.find(guide => guide.id !== baseline?.id));
+  const comparing = Boolean(baseline && candidate);
+  const toggleComparison = () => {
+    if (comparing) return setPair(null);
+    const first = guides.find(guide => guide.id === activeId) ?? guides[0];
+    const second = guides.find(guide => guide.id !== first?.id);
+    if (first && second) setPair([first.id, second.id]);
+  };
 
   const activate = async (id: string) => {
     if (!await setActiveId(id)) return;
@@ -48,6 +60,8 @@ export function GuidesPage() {
         subtitle="Every route you have generated or imported. The active guide is what the dashboard and the addon follow."
         actions={
           <>
+            {guides.length > 1 && <Button variant="secondary" aria-expanded={comparing}
+              onClick={toggleComparison}>{comparing ? "Close comparison" : "Compare"}</Button>}
             <Button variant="secondary" onClick={() => importGuideFile()} icon={<Upload size={16} />}>Import file</Button>
             <AddonRouteImport />
             <Button variant="primary" onClick={() => navigate("new")} icon={<PlusCircle size={16} />}>New guide</Button>
@@ -55,6 +69,24 @@ export function GuidesPage() {
         }
       />
 
+      {baseline && candidate ? <section className="library-comparison card" aria-label="Compare saved guides" tabIndex={0}>
+        <h2>Compare saved guides</h2>
+        <div className="comparison-pickers">
+          {(["Baseline", "Candidate"] as const).map(label => {
+            const isBaseline = label === "Baseline";
+            return <label className="field" key={label}>{label} guide
+              <select className="select" value={isBaseline ? baseline.id : candidate.id}
+                onChange={event => setPair(isBaseline ? [event.target.value, candidate.id] : [baseline.id, event.target.value])}>
+                {guides.map((g, index) => <option key={g.id} value={g.id} disabled={g.id === (isBaseline ? candidate.id : baseline.id)}>
+                  {index + 1}. {g.name} · {g.character.name}
+                </option>)}
+              </select>
+            </label>;
+          })}
+          <Button onClick={() => setPair([candidate.id, baseline.id])}>Swap guides</Button>
+        </div>
+        <SavedRouteComparison dataset={dataset} saved={baseline} candidate={candidate} />
+      </section> : <>
       <div className="library-toolbar">
         <SearchInput value={query} onChange={setQuery} placeholder="Search guides or characters…" />
         <div className="library-filters">
@@ -129,6 +161,7 @@ export function GuidesPage() {
         <Search size={15} />
         <span>Guides are stored locally. Use Export to share a <code>{GUIDE_FILE_SUFFIX}</code> file.</span>
       </div>
+      </>}
     </div>
   );
 }

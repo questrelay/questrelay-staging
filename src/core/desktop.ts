@@ -53,8 +53,8 @@ export async function addonStatus(wowDir?: string): Promise<AddonStatus> {
   return invoke<AddonStatus>("addon_status", { wowDir: wowDir ?? null });
 }
 
-export async function copyAddonGuide(guide: Guide, dataset: Dataset): Promise<void> {
-  const text = prepareAddonGuides([guide], dataset).then(([prepared]) => encodeGuide(prepared));
+export async function copyAddonGuide(guide: Guide, dataset: Dataset, progress?: GuideProgress): Promise<void> {
+  const text = prepareAddonGuides([guide], dataset).then(([prepared]) => encodeGuide(prepared, true, progress));
   const clipboard = navigator.clipboard;
   // Reserve the clipboard while the click still has user activation in WebKit.
   if (typeof ClipboardItem !== "undefined" && clipboard.write) {

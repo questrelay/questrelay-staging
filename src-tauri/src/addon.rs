@@ -42,6 +42,7 @@ const ADDON_FILES: &[(&str, &str)] = &[
     ("Profile.lua", include_str!("../../addon/QuestRelay_Guide/Profile.lua")),
     ("TaxiFares.lua", include_str!("../../addon/QuestRelay_Guide/TaxiFares.lua")),
     ("Gear.lua", include_str!("../../addon/QuestRelay_Guide/Gear.lua")),
+    ("Trainers.lua", include_str!("../../addon/QuestRelay_Guide/Trainers.lua")),
     ("Automation.lua", include_str!("../../addon/QuestRelay_Guide/Automation.lua")),
     ("Commands.lua", include_str!("../../addon/QuestRelay_Guide/Commands.lua")),
 ];

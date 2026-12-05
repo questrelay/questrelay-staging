@@ -174,18 +174,37 @@ local function parseBundle(field, item, target)
   if rows[1] and rows[1].id == item and rows[1].count == target and bundleField(rows) == field then return rows end
 end
 
-function QuestRelay:EncodeGuideText(guide, compareItinerary, progress)
+function QuestRelay:EncodeGuideText(guide, compareItinerary, progress, previousSteps)
   local header = { "QR1", clean(guide.name), tostring(guide.startLevel or 1), tostring(guide.targetLevel or 60),
     tostring(#(guide.steps or {})) }
   if not compareItinerary and (guide.plannerSnapshot or progress) then
     header[6] = guide.plannerSnapshot or ""
     header[7] = progress
+    if guide.editedCopy and progress then
+      local state = self:State()
+      local indices = {0}
+      for index, step in ipairs(guide.steps) do
+        if state.current == step.id then indices[1] = index end
+        if state.done[step.id] then indices[#indices + 1] = index end
+      end
+      header[8] = table.concat(indices, ",")
+    end
+  end
+  if not compareItinerary and (guide.editedCopy or guide.noteMetadata or guide.stepDataVersion == 1) then
+    header[6], header[7], header[8] = header[6] or "", header[7] or "", header[8] or ""
+    header[9] = guide.editedCopy and "copy1" or "notes1"
   end
   local lines = { table.concat(header, "~") }
-  for _, step in ipairs(guide.steps or {}) do
+  for index, step in ipairs(guide.steps or {}) do
     local refs = {}
     local killTargets = {}
     local shopping = step.shoppingItem
+    -- Single-lot vendor stops in earlier exports lacked the bag target.
+    -- Ignore only this documented enrichment when comparing with that export.
+    local old = previousSteps and previousSteps[index]
+    if compareItinerary and old and not old.shoppingItem and shopping and step.vendorPurchase and
+        step.kind == "collect" and shopping.id == step.vendorPurchase.itemId and shopping.bagTarget == step.vendorPurchase.bagTarget and
+        not shopping.bundleItems and not shopping.perObjectiveCredit then shopping = nil end
     local rep = step.reputationTarget
     for _, ref in ipairs(step.objectives or {}) do
       local name = ref.name and escapeName(ref.name)
@@ -232,6 +251,10 @@ function QuestRelay:EncodeGuideText(guide, compareItinerary, progress)
       self:DeliveryCount(step) or "",
       bundleField(self:BundleItems(step)),
       not compareItinerary and step.kind == "travel" and step.walkOnly and "1" or "",
+      not compareItinerary and step.kind == "dungeon" and step.dungeonId or "",
+      not compareItinerary and step.trainerLesson and table.concat({step.trainerLesson.trainerId, step.trainerLesson.spellId}, ":") or "",
+      not compareItinerary and step.vendorPurchase and table.concat({step.vendorPurchase.npcId, step.vendorPurchase.itemId, step.vendorPurchase.bagTarget}, ":") or "",
+      not compareItinerary and step.personalNote and ("!" .. escapeName(step.personalNote) .. "!") or "",
     }
     while #fields > 17 and fields[#fields] == "" do fields[#fields] = nil end
     lines[#lines + 1] = table.concat(fields, "~")
@@ -300,6 +323,8 @@ function QuestRelay:ImportGuideString(text)
     startLevel = tonumber(header[3]) or 1,
     targetLevel = tonumber(header[4]) or 60,
     plannerSnapshot = header[6] ~= "" and header[6] or nil,
+    editedCopy = header[9] == "copy1" or header[8] and header[8] ~= "" or nil,
+    noteMetadata = header[9] == "notes1" or header[9] == "copy1" or nil,
     steps = {},
   }
   local seen = {}
@@ -321,6 +346,11 @@ function QuestRelay:ImportGuideString(text)
       local quote = fields[2] == "fly" and tonumber((fields[31] or ""):match("^%d+$") or "")
       item, target, quantity = tonumber(item), tonumber(target), tonumber(quantity)
       local bundleItems = parseBundle(fields[34], item, target)
+      local trainer, spell = (fields[37] or ""):match("^(%d+):(%d+)$")
+      local seller, itemId, bagTarget = (fields[38] or ""):match("^(%d+):(%d+):(%d+)$")
+      trainer, spell = tonumber(trainer), tonumber(spell)
+      seller, itemId, bagTarget = tonumber(seller), tonumber(itemId), tonumber(bagTarget)
+      local dungeonId = tonumber((fields[36] or ""):match("^%d+$") or "")
       if fields[34] and fields[34] ~= "" and (not bundleItems or fields[2] ~= "use") then
         self:Print("The guide contains invalid quest box contents.")
         return false
@@ -347,6 +377,10 @@ function QuestRelay:ImportGuideString(text)
       end
       guide.steps[#guide.steps + 1] = {
         id = fields[1],
+        personalNote = fields[39] and fields[39]:sub(1,1) == "!" and fields[39]:sub(-1) == "!" and unescapeName(fields[39]:sub(2,-2)) or nil,
+        dungeonId = fields[2] == "dungeon" and dungeonId and dungeonId > 0 and dungeonId or nil,
+        trainerLesson = trainer and trainer > 0 and spell > 0 and {trainerId=trainer,spellId=spell} or nil,
+        vendorPurchase = seller and seller > 0 and itemId > 0 and bagTarget > 0 and {npcId=seller,itemId=itemId,bagTarget=bagTarget} or nil,
         kind = fields[2],
         zone = tonumber(fields[3]) or 0,
         zoneName = fields[4],
@@ -394,30 +428,69 @@ function QuestRelay:ImportGuideString(text)
   -- Saved guides can gain walking geometry or corrected loot pins after import.
   -- Keep a fingerprint of the original clipboard text across those upgrades.
   local lib = getDeflate()
-  local signature
+  local signature, itinerarySignature
   if lib and lib.Adler32 then
     -- Settings and another player's progress can change while every step stays the same.
     if header[6] then lines[1] = table.concat(header, "~", 1, 5) end
     local payload = table.concat(lines, "\n")
     signature = #payload .. "/" .. lib:Adler32(payload)
+    local itinerary = self:EncodeGuideText(guide, true)
+    itinerarySignature = #itinerary .. "/" .. lib:Adler32(itinerary)
   end
   local same = previous and self:GuideMatchesPlayer(previous) and ((signature and signature == previous.importSignature) or
-      self:EncodeGuideText(previous, true) == self:EncodeGuideText(guide, true))
+      (itinerarySignature and itinerarySignature == previous.itinerarySignature) or
+      self:EncodeGuideText(previous, true) == self:EncodeGuideText(guide, true, nil, previous.steps))
   if same then
     -- Refresh metadata on matching steps while keeping the player's completion marks.
     if guide.plannerSnapshot then previous.plannerSnapshot = guide.plannerSnapshot end
+    if guide.editedCopy then previous.editedCopy = true end
+    if guide.noteMetadata or previous.plannerSnapshot and previous.steps then
+      -- A matching legacy payload may clear the last note retained in a snapshot.
+      previous.noteMetadata = true
+    end
     for i, step in ipairs(guide.steps) do
+      if (previous.steps[i].trainerLesson or step.trainerLesson) and guide.noteMetadata then
+        previous.steps[i].routePaymentCopper = step.routePaymentCopper
+      end
+      previous.steps[i].personalNote = step.personalNote
+      previous.steps[i].dungeonId, previous.steps[i].trainerLesson, previous.steps[i].vendorPurchase =
+        step.dungeonId, step.trainerLesson, step.vendorPurchase
       if step.routePaymentCopper ~= nil then previous.steps[i].routePaymentCopper = step.routePaymentCopper end
+      if step.vendorPurchase and step.shoppingItem and not previous.steps[i].shoppingItem then previous.steps[i].shoppingItem = step.shoppingItem end
       if step.shoppingItem and step.shoppingItem.bundleItems then previous.steps[i].shoppingItem.bundleItems = step.shoppingItem.bundleItems end
       if step.deliveryCount then previous.steps[i].deliveryCount = step.deliveryCount end
       if step.walkOnly then previous.steps[i].walkOnly = true end
     end
     previous.importSignature = signature
+    previous.itinerarySignature = itinerarySignature
   else
     guide.importSignature = signature
+    guide.itinerarySignature = itinerarySignature
     guides[name] = guide
     local progress = library and library.progress or QuestRelayDB.progress
-    progress[guide.id or name] = { done = {}, current = nil, started = time() }
+    local initial = { done = {}, started = time() }
+    -- New edited copies may carry an explicit cursor and non-contiguous marks.
+    -- A matching reimport always keeps the character's own progress above.
+    local resume = header[8]
+    if resume and resume ~= "" then
+      local parts = splitFields(resume, ",")
+      local cursor = tonumber(parts[1])
+      local valid = parts[1]:match("^%d+$") and cursor <= #guide.steps
+      local done = {}
+      for i = 2, #parts do
+        local index = parts[i]:match("^%d+$") and tonumber(parts[i])
+        local step = index and guide.steps[index]
+        if not step or done[step.id] then valid = false; break end
+        done[step.id] = true
+      end
+      if valid then
+        initial.done = done
+        initial.current = guide.steps[cursor] and guide.steps[cursor].id
+        initial.browsing = initial.current and done[initial.current] or false
+        initial.resumeBrowse = initial.browsing and initial.current or nil
+      end
+    end
+    progress[guide.id or name] = initial
   end
   selectGuide(self, name, true)
   self:RefreshAll()

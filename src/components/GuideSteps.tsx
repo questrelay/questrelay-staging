@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Pencil } from "lucide-react";
 import { remainingXpToCap } from "../core/data";
 import { currentStep } from "../core/guide";
 import type { CharacterProfile, Dataset, Guide, GuideProgress, GuideStep } from "../core/types";
@@ -6,7 +7,8 @@ import { GuideStepList } from "./GuideStepList";
 import { GuideMapCard } from "./MapView";
 import { QuestRewardsButton } from "./QuestRewardsButton";
 import { RouteReplayer } from "./RouteReplayer";
-import { Card } from "./ui";
+import { Button, Card } from "./ui";
+const GuideEditDialog = lazy(() => import("./GuideEditDialog"));
 
 interface GuideStepsProps {
   guide: Guide;
@@ -21,6 +23,7 @@ interface GuideStepsProps {
 export function GuideSteps({ guide, dataset, progress, profile, onToggle, onMakeCurrent, actions }: GuideStepsProps) {
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [editing, setEditing] = useState(false);
   const current = currentStep(guide, progress);
   const currentIndex = current ? guide.steps.indexOf(current) : 0;
   const index = previewIndex ?? currentIndex;
@@ -48,7 +51,8 @@ export function GuideSteps({ guide, dataset, progress, profile, onToggle, onMake
       <Card className="steps-card guide-steps-pane">
         <div className="card-head">
           <div><span className="eyebrow">The route</span><h2>Every step, in order</h2></div>
-          <div className="step-header-actions">{actions}</div>
+          <div className="step-header-actions">{actions}<Button size="sm" variant="ghost" disabled={!selected}
+            onClick={() => { setPlaying(false); setEditing(true); }} icon={<Pencil size={14} />}>Edit a copy</Button></div>
         </div>
         <GuideStepList guide={guide} dataset={dataset} progress={progress} profile={profile} previewStepId={selected?.id}
           onSelect={step => previewStep(step.id)}
@@ -69,6 +73,9 @@ export function GuideSteps({ guide, dataset, progress, profile, onToggle, onMake
         <GuideMapCard steps={guide.steps} origin={guide.character} activeStepId={selected?.id} profile={profile}
           title="Route map" defaultMode="zone" onStepSelect={previewStep} fill />
       </RouteReplayer>
+      {editing && <Suspense fallback={<span role="status">Opening route editor…</span>}>
+        <GuideEditDialog source={guide} dataset={dataset} progress={progress} initialIndex={index} onClose={() => setEditing(false)} />
+      </Suspense>}
     </div>
   );
 }
